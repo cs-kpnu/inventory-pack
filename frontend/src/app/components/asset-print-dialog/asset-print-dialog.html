@@ -34,7 +34,7 @@
       <p role="alert" class="px-5 py-2 text-xs text-red-700">{{ error }}</p>
     }
 
-    @if (!confirmationVisible()) {
+    @if (!confirmation()) {
     <div
       class="print-dialog-settings flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 border-b border-[#D7DCE2] bg-white shrink-0"
     >
@@ -101,10 +101,10 @@
     <div
       class="print-preview-scroll flex-1 p-6 bg-[#EEF2F6] overflow-auto max-h-[60vh]"
     >
-      @if (confirmationVisible()) {
+      @if (confirmation()) {
         <div class="space-y-4 text-sm text-[#344054]">
           <h3 class="font-semibold text-[#202124]">Етикетки надруковано? <span class="font-normal text-[#667085]">({{ outputLabels().length }})</span></h3>
-          @if (partialConfirmation()) {
+          @if (confirmation() === 'partial') {
             <p class="text-xs">Виберіть надруковані:</p>
             <div class="space-y-2">
               @for (item of outputLabels(); track item.assetId; let index = $index) {
@@ -120,16 +120,16 @@
           }
           <div class="flex flex-wrap gap-2">
             <button type="button" (click)="confirmPrinted()"
-              [disabled]="printService.saving() || (partialConfirmation() && confirmationIds().size === 0)"
+              [disabled]="printService.saving() || (confirmation() === 'partial' && confirmationIds().size === 0)"
               class="rounded bg-[#202124] px-3 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-40">
-              {{ printService.saving() ? 'Збереження…' : partialConfirmation() ? 'Підтвердити (' + confirmationIds().size + ')' : 'Так, усі' }}
+              {{ printService.saving() ? 'Збереження…' : confirmation() === 'partial' ? 'Підтвердити (' + confirmationIds().size + ')' : 'Так, усі' }}
             </button>
-            @if (!partialConfirmation()) {
-              <button type="button" (click)="partialConfirmation.set(true)" [disabled]="printService.saving()"
+            @if (confirmation() !== 'partial') {
+              <button type="button" (click)="confirmation.set('partial')" [disabled]="printService.saving()"
                 class="rounded border border-[#D7DCE2] bg-white px-3 py-2 text-xs cursor-pointer disabled:opacity-40">Частково…</button>
             }
-            <button type="button" (click)="leaveUnchanged()" [disabled]="printService.saving()"
-              class="rounded border border-[#D7DCE2] bg-white px-3 py-2 text-xs cursor-pointer disabled:opacity-40">{{ partialConfirmation() ? 'Скасувати' : 'Ні' }}</button>
+            <button type="button" (click)="closeConfirmation()" [disabled]="printService.saving()"
+              class="rounded border border-[#D7DCE2] bg-white px-3 py-2 text-xs cursor-pointer disabled:opacity-40">{{ confirmation() === 'partial' ? 'Скасувати' : 'Ні' }}</button>
           </div>
         </div>
       } @else if (preparationError()) {
@@ -208,7 +208,7 @@
     </div>
 
     <!-- Footer -->
-    @if (!confirmationVisible()) {
+    @if (!confirmation()) {
     <div
       class="print-dialog-footer flex items-center justify-between px-6 py-3.5 bg-white border-t border-[#D7DCE2] shrink-0"
     >
@@ -221,7 +221,7 @@
       <div class="flex items-center gap-3">
         <button
           (click)="print('checklist')"
-          [disabled]="loading() || preparationError() || printing() || printService.saving() || outputLabels().length === 0"
+          [disabled]="!canPrint()"
           class="px-3.5 py-1.5 text-xs font-semibold text-[#475467] hover:text-[#202124] hover:bg-[#F2F4F7] rounded-md transition-colors cursor-pointer"
           title="Список A4 — друк або збереження PDF"
           type="button"
@@ -231,7 +231,7 @@
 
         <button
           (click)="print()"
-          [disabled]="loading() || preparationError() || printing() || printService.saving() || preparedLabels().length === 0"
+          [disabled]="!canPrint()"
           class="inline-flex items-center gap-2 px-4 py-1.5 bg-[#202124] hover:bg-[#303134] text-white rounded-md text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           type="button"
         >

@@ -15,7 +15,6 @@ import {
 import { LucidePrinter, LucideRotateCw, LucideX } from '@lucide/angular';
 import { PrintableLabelItem } from '../../models/printable-label.model';
 import { AssetPrintService } from '../../services/asset-print.service';
-import { LedgerSelectionService } from '../../services/ledger-selection.service';
 
 const DEFAULT_LABEL_WIDTH_MM = 72;
 const DEFAULT_LABEL_HEIGHT_MM = 40;
@@ -30,7 +29,6 @@ export class AssetPrintDialog {
   readonly dismiss = output<void>();
 
   readonly printService = inject(AssetPrintService);
-  readonly selectionService = inject(LedgerSelectionService);
 
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -51,11 +49,14 @@ export class AssetPrintDialog {
   readonly lastPrintLabels = signal<PrintableLabelItem[] | null>(null);
   readonly outputLabels = computed(() => this.lastPrintLabels() ?? this.preparedLabels());
   readonly checklistCreatedAt = new Date();
-  readonly confirmationVisible = signal(false);
-  readonly partialConfirmation = signal(false);
+  readonly confirmation = signal<'all' | 'partial' | null>(null);
   readonly confirmationIds = signal<Set<string>>(new Set());
-  readonly printing = signal(false);
-  private activePrint: 'labels' | 'checklist' | null = null;
+  private readonly activePrint = signal<'labels' | 'checklist' | null>(null);
+  readonly busy = computed(() => this.activePrint() !== null || this.printService.saving());
+  readonly canPrint = computed(() =>
+    !this.loading() && !this.preparationError() && !this.busy() && this.preparedLabels().length > 0,
+  );
+  private readonly pageSizeStyle = document.createElement('style');
   private previousTitle: string | null = null;
   private readonly previousFocus = document.activeElement as HTMLElement | null;
   readonly showMvo = signal(false);
@@ -98,18 +99,13 @@ export class AssetPrintDialog {
   }
 
   async confirmPrinted(): Promise<void> {
-    const ids = this.partialConfirmation()
-      ? Array.from(this.confirmationIds())
-      : this.outputLabels().map((label) => label.assetId);
-    if (await this.printService.setPrintConfirmation(ids, true)) {
-      this.confirmationVisible.set(false);
-      this.focusDialog();
-    }
+    if (await this.printService.setPrintConfirmation(Array.from(this.confirmationIds()), true))
+      this.closeConfirmation();
   }
 
-  leaveUnchanged(): void {
+  closeConfirmation(): void {
     if (this.printService.saving()) return;
-    this.confirmationVisible.set(false);
+    this.confirmation.set(null);
     this.printService.error.set(null);
     this.focusDialog();
   }
@@ -148,16 +144,13 @@ export class AssetPrintDialog {
   }
 
   async print(kind: 'labels' | 'checklist' = 'labels'): Promise<void> {
-    if (this.loading() || this.preparationError() || this.printing() || this.printService.saving())
-      return;
+    if (!this.canPrint()) return;
     if (kind === 'labels' || !this.lastPrintLabels()) {
       this.lastPrintLabels.set(this.preparedLabels().map((label) => ({ ...label })));
     }
-    if (this.outputLabels().length === 0) return;
     this.printService.error.set(null);
     this.printService.message.set(null);
-    this.printing.set(true);
-    this.activePrint = kind;
+    this.activePrint.set(kind);
     const width = this.labelWidthMm();
     const height = this.labelHeightMm();
 
@@ -165,18 +158,11 @@ export class AssetPrintDialog {
     document.documentElement.style.setProperty('--thermal-label-height', `${height}mm`);
     document.documentElement.setAttribute('data-print-kind', kind);
 
-    let pageSizeStyle = document.getElementById(
-      'thermal-label-page-size',
-    ) as HTMLStyleElement | null;
-    if (!pageSizeStyle) {
-      pageSizeStyle = document.createElement('style');
-      pageSizeStyle.id = 'thermal-label-page-size';
-      document.head.append(pageSizeStyle);
-    }
-    pageSizeStyle.textContent =
+    this.pageSizeStyle.textContent =
       kind === 'labels'
         ? `@page { size: ${width}mm ${height}mm; margin: 0; }`
         : '@page { size: A4 portrait; margin: 8mm; @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; } }';
+    document.head.append(this.pageSizeStyle);
     this.previousTitle = document.title;
     if (kind === 'checklist')
       document.title = `Перелік для наклеювання етикеток ${this.checklistCreatedAt.toLocaleDateString('uk-UA')}`;
@@ -193,8 +179,6 @@ export class AssetPrintDialog {
       }
       window.print();
     } catch {
-      this.activePrint = null;
-      this.printing.set(false);
       this.clearPrintLayout();
       this.printService.error.set('Не вдалося відкрити друк. Спробуйте ще раз.');
     }
@@ -202,14 +186,11 @@ export class AssetPrintDialog {
 
   @HostListener('window:afterprint')
   afterPrint(): void {
-    const kind = this.activePrint;
-    this.activePrint = null;
-    this.printing.set(false);
+    const kind = this.activePrint();
     this.clearPrintLayout();
     if (kind === 'labels') {
       this.confirmationIds.set(new Set(this.outputLabels().map((label) => label.assetId)));
-      this.partialConfirmation.set(false);
-      this.confirmationVisible.set(true);
+      this.confirmation.set('all');
       this.focusDialog();
     }
   }
@@ -220,7 +201,8 @@ export class AssetPrintDialog {
   }
 
   private clearPrintLayout(): void {
-    document.getElementById('thermal-label-page-size')?.remove();
+    this.activePrint.set(null);
+    this.pageSizeStyle.remove();
     document.documentElement.removeAttribute('data-print-kind');
     document.documentElement.style.removeProperty('--thermal-label-width');
     document.documentElement.style.removeProperty('--thermal-label-height');
@@ -235,22 +217,10 @@ export class AssetPrintDialog {
         'button:not([disabled]), input:not([disabled]), [tabindex="0"]',
       ),
     ).filter((element) => element.getClientRects().length > 0);
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (
-      event.shiftKey &&
-      (document.activeElement === first ||
-        !focusable.includes(document.activeElement as HTMLElement))
-    ) {
+    const index = focusable.indexOf(document.activeElement as HTMLElement);
+    if (index === -1 || index === (event.shiftKey ? 0 : focusable.length - 1)) {
       event.preventDefault();
-      last?.focus();
-    } else if (
-      !event.shiftKey &&
-      (document.activeElement === last ||
-        !focusable.includes(document.activeElement as HTMLElement))
-    ) {
-      event.preventDefault();
-      first?.focus();
+      focusable[event.shiftKey ? focusable.length - 1 : 0]?.focus();
     }
   }
 
@@ -260,7 +230,7 @@ export class AssetPrintDialog {
   }
 
   requestDismiss(): void {
-    if (this.printService.saving() || this.printing()) return;
+    if (this.busy()) return;
     this.dismiss.emit();
   }
 

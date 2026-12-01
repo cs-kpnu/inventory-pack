@@ -47,7 +47,6 @@ export class AssetPrintService {
               mvo: asset.registeredForMvo ?? entry.mvo,
               registeredForMvo: asset.registeredForMvo,
               allocatedAt: asset.allocatedAt,
-              printConfirmedAt: asset.printConfirmedAt,
               subaccount: entry.subaccount,
               qrDataUrl: this.qrCache.get(asset.payload),
             });

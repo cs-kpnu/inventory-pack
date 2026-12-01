@@ -173,31 +173,22 @@ export class LedgerExpansionService {
   }
 
   updatePrintConfirmations(updates: AssetPrintConfirmationDto[]): void {
-    const byId = new Map(updates.map((asset) => [asset.id, asset.printConfirmedAt]));
-    this.detailStates.update(
-      (states) =>
-        new Map(
-          Array.from(states, ([id, state]) => [
-            id,
-            state.entry
-              ? {
-                  ...state,
-                  entry: {
-                    ...state.entry,
-                    codes: state.entry.codes.map((code) => ({
-                      ...code,
-                      assets: code.assets.map((asset) =>
-                        byId.has(asset.id)
-                          ? { ...asset, printConfirmedAt: byId.get(asset.id)! }
-                          : asset,
-                      ),
-                    })),
-                  },
-                }
-              : state,
-          ]),
-        ),
-    );
+    const byId = new Map(updates.map((asset) => [asset.id, asset]));
+    this.detailStates.update((states) => {
+      const next = new Map(states);
+      for (const [id, state] of states) {
+        if (!state.entry) continue;
+        const codes = state.entry.codes.map((code) => ({
+          ...code,
+          assets: code.assets.map((asset) => {
+            const update = byId.get(asset.id);
+            return update ? { ...asset, printConfirmedAt: update.printConfirmedAt } : asset;
+          }),
+        }));
+        next.set(id, { ...state, entry: { ...state.entry, codes } });
+      }
+      return next;
+    });
   }
 
   refreshDetail(id: string, onLoaded?: (detail: LedgerEntryDetailDto) => void): void {
