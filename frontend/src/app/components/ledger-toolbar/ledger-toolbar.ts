@@ -1,9 +1,10 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, ElementRef, HostListener, inject, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { LucidePlus, LucidePrinter, LucideRotateCw } from '@lucide/angular';
 import { LedgerEntryService } from '../../services/ledger-entry.service';
 import { LedgerSelectionService } from '../../services/ledger-selection.service';
 import { LedgerExpansionService } from '../../services/ledger-expansion.service';
+import { AssetPrintService } from '../../services/asset-print.service';
 import { RegisterAssetsRequest, RegisteredAssetDto } from '../../models/ledger-entry.model';
 import { LedgerSearch } from '../ledger-search/ledger-search';
 import { StatusFilterBar } from '../status-filter/status-filter';
@@ -28,10 +29,27 @@ export class LedgerToolbar {
   readonly ledgerService = inject(LedgerEntryService);
   readonly selectionService = inject(LedgerSelectionService);
   readonly expansionService = inject(LedgerExpansionService);
+  readonly printService = inject(AssetPrintService);
 
   readonly registrationDialogOpen = signal(false);
   readonly registrationWasSuccessful = signal(false);
   readonly printDialogOpen = signal(false);
+  private readonly selectionActions = viewChild<ElementRef<HTMLDetailsElement>>('selectionActions');
+
+  @HostListener('document:click', ['$event'])
+  closeActionsOutside(event: MouseEvent): void {
+    const menu = this.selectionActions()?.nativeElement;
+    if (menu && !menu.contains(event.target as Node)) menu.open = false;
+  }
+
+  @HostListener('document:keydown.escape')
+  closeActions(): void {
+    const menu = this.selectionActions()?.nativeElement;
+    if (menu?.open) {
+      menu.open = false;
+      menu.querySelector('summary')?.focus();
+    }
+  }
 
   readonly unlistedSelectedCodeCount = computed(() => {
     const selection = this.selectionService.selectedCodesByEntry();
@@ -83,7 +101,13 @@ export class LedgerToolbar {
   }
 
   openPrintDialog(): void {
+    this.printService.error.set(null);
+    this.printService.message.set(null);
     this.printDialogOpen.set(true);
+  }
+
+  updatePrintMarks(printed: boolean): void {
+    void this.printService.setPrintConfirmation(Array.from(this.selectionService.selectedAssetIds()), printed);
   }
 
   closePrintDialog(): void {

@@ -25,6 +25,8 @@
 
   /* Hide app chrome during print */
   header,
+  app-root > div > div,
+  main > div,
   app-ledger-toolbar > div,
   app-ledger-table,
   app-ledger-pagination,
@@ -64,6 +66,24 @@
     width: var(--thermal-label-width) !important;
     margin: 0 !important;
     padding: 0 !important;
+  }
+
+  html[data-print-kind="checklist"],
+  html[data-print-kind="checklist"] body,
+  html[data-print-kind="checklist"] app-root,
+  html[data-print-kind="checklist"] app-root > div,
+  html[data-print-kind="checklist"] main,
+  html[data-print-kind="checklist"] app-ledger-toolbar,
+  html[data-print-kind="checklist"] app-asset-print-dialog {
+    width: 100% !important;
+  }
+
+  html[data-print-kind="checklist"] #thermal-print-output {
+    display: none !important;
+  }
+
+  html[data-print-kind="checklist"] #checklist-print-output {
+    display: block !important;
   }
 
   .thermal-label-page {

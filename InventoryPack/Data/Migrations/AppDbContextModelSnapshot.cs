@@ -29,6 +29,9 @@ namespace InventoryPack.Data.Migrations
                     b.Property<Guid>("CodeGroupId")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("PrintConfirmedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("RegisteredForMvo")
                         .HasMaxLength(150)
                         .HasColumnType("TEXT");

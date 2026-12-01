@@ -35,14 +35,17 @@ public class GetLedgerEntryHandler(AppDbContext db)
             .Where(a => codeGroupIds.Contains(a.CodeGroupId))
             .OrderBy(a => a.AllocatedAt)
             .ThenBy(a => a.Id)
-            .Select(a => new { a.CodeGroupId, a.Id, a.AllocatedAt, a.RegisteredForMvo })
+            .Select(a => new { a.CodeGroupId, a.Id, a.AllocatedAt, a.RegisteredForMvo, a.PrintConfirmedAt })
             .ToListAsync(ct);
 
         return assets.ToLookup(a => a.CodeGroupId, a => new RegisteredAssetDto(
             a.Id,
             TagPayloadFormatter.Format(a.Id),
             DateTime.SpecifyKind(a.AllocatedAt, DateTimeKind.Utc),
-            a.RegisteredForMvo));
+            a.RegisteredForMvo,
+            a.PrintConfirmedAt is { } confirmedAt
+                ? DateTime.SpecifyKind(confirmedAt, DateTimeKind.Utc)
+                : null));
     }
 
     private static LedgerEntryDetailCodeDto CreateDetailCode(

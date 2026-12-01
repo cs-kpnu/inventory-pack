@@ -1,5 +1,6 @@
 import { inject, Injectable, signal } from '@angular/core';
 import {
+  AssetPrintConfirmationDto,
   DetailState,
   LedgerEntryDetailDto,
   LedgerEntrySummaryDto,
@@ -169,6 +170,34 @@ export class LedgerExpansionService {
         );
       },
     });
+  }
+
+  updatePrintConfirmations(updates: AssetPrintConfirmationDto[]): void {
+    const byId = new Map(updates.map((asset) => [asset.id, asset.printConfirmedAt]));
+    this.detailStates.update(
+      (states) =>
+        new Map(
+          Array.from(states, ([id, state]) => [
+            id,
+            state.entry
+              ? {
+                  ...state,
+                  entry: {
+                    ...state.entry,
+                    codes: state.entry.codes.map((code) => ({
+                      ...code,
+                      assets: code.assets.map((asset) =>
+                        byId.has(asset.id)
+                          ? { ...asset, printConfirmedAt: byId.get(asset.id)! }
+                          : asset,
+                      ),
+                    })),
+                  },
+                }
+              : state,
+          ]),
+        ),
+    );
   }
 
   refreshDetail(id: string, onLoaded?: (detail: LedgerEntryDetailDto) => void): void {

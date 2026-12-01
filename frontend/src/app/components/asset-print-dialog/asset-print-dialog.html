@@ -5,7 +5,9 @@
 >
   <div
     (click)="$event.stopPropagation()"
-    class="print-dialog-modal bg-white rounded-lg shadow-xl border border-[#D7DCE2] w-full max-w-lg flex flex-col max-h-[90vh] overflow-hidden"
+    (keydown)="onDialogKeydown($event)"
+    role="dialog" aria-modal="true" aria-labelledby="print-dialog-title" tabindex="-1"
+    class="print-dialog-modal bg-white rounded-lg shadow-xl border border-[#D7DCE2] w-full max-w-lg flex flex-col max-h-[90vh] overflow-hidden outline-none"
   >
     <!-- Header -->
     <div
@@ -15,7 +17,7 @@
         <div class="p-2 rounded-md bg-[#F2F4F7] text-[#202124]">
           <svg [size]="18" lucidePrinter></svg>
         </div>
-        <h2 class="text-base font-semibold text-[#202124]">Друк етикеток</h2>
+        <h2 id="print-dialog-title" class="text-base font-semibold text-[#202124]">Друк етикеток</h2>
       </div>
 
       <button
@@ -28,6 +30,11 @@
       </button>
     </div>
 
+    @if (printService.error(); as error) {
+      <p role="alert" class="px-5 py-2 text-xs text-red-700">{{ error }}</p>
+    }
+
+    @if (!confirmationVisible()) {
     <div
       class="print-dialog-settings flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 border-b border-[#D7DCE2] bg-white shrink-0"
     >
@@ -88,15 +95,52 @@
         <span>Показувати МВО</span>
       </label>
     </div>
+    }
 
     <!-- Preview Canvas -->
     <div
-      class="print-preview-scroll flex-1 p-6 bg-[#EEF2F6] overflow-auto max-h-[60vh] min-h-[220px]"
+      class="print-preview-scroll flex-1 p-6 bg-[#EEF2F6] overflow-auto max-h-[60vh]"
     >
-      @if (loading()) {
+      @if (confirmationVisible()) {
+        <div class="space-y-4 text-sm text-[#344054]">
+          <h3 class="font-semibold text-[#202124]">Етикетки надруковано? <span class="font-normal text-[#667085]">({{ outputLabels().length }})</span></h3>
+          @if (partialConfirmation()) {
+            <p class="text-xs">Виберіть надруковані:</p>
+            <div class="space-y-2">
+              @for (item of outputLabels(); track item.assetId; let index = $index) {
+                <label class="flex items-start gap-2 rounded border border-[#D7DCE2] bg-white p-2 cursor-pointer">
+                  <input type="checkbox" [checked]="confirmationIds().has(item.assetId)"
+                    [disabled]="printService.saving()" (change)="toggleConfirmation(item.assetId, $event)" class="mt-1 accent-[#202124]" />
+                  <span class="min-w-0 text-xs">{{ index + 1 }}. {{ item.code }} · {{ item.name }}
+                    <span class="block font-mono text-[10px] break-all text-[#667085]">{{ item.payload }}</span>
+                  </span>
+                </label>
+              }
+            </div>
+          }
+          <div class="flex flex-wrap gap-2">
+            <button type="button" (click)="confirmPrinted()"
+              [disabled]="printService.saving() || (partialConfirmation() && confirmationIds().size === 0)"
+              class="rounded bg-[#202124] px-3 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-40">
+              {{ printService.saving() ? 'Збереження…' : partialConfirmation() ? 'Підтвердити (' + confirmationIds().size + ')' : 'Так, усі' }}
+            </button>
+            @if (!partialConfirmation()) {
+              <button type="button" (click)="partialConfirmation.set(true)" [disabled]="printService.saving()"
+                class="rounded border border-[#D7DCE2] bg-white px-3 py-2 text-xs cursor-pointer disabled:opacity-40">Частково…</button>
+            }
+            <button type="button" (click)="leaveUnchanged()" [disabled]="printService.saving()"
+              class="rounded border border-[#D7DCE2] bg-white px-3 py-2 text-xs cursor-pointer disabled:opacity-40">{{ partialConfirmation() ? 'Скасувати' : 'Ні' }}</button>
+          </div>
+        </div>
+      } @else if (preparationError()) {
+        <div role="alert" class="text-sm text-red-700">
+          Не вдалося підготувати всі вибрані етикетки.
+          <button type="button" (click)="retryPreparation()" class="block mt-2 underline cursor-pointer">Спробувати ще раз</button>
+        </div>
+      } @else if (loading()) {
         <div class="flex flex-col items-center justify-center h-48 gap-3 text-[#667085]">
           <svg [size]="24" class="animate-spin text-[#202124]" lucideRotateCw></svg>
-          <span class="text-xs font-medium">Підготовка етикеток та генерація QR-кодів...</span>
+          <span class="text-xs font-medium">Підготовка етикеток…</span>
         </div>
       } @else if (preparedLabels().length === 0) {
         <div class="flex flex-col items-center justify-center h-48 text-[#667085]">
@@ -164,26 +208,30 @@
     </div>
 
     <!-- Footer -->
+    @if (!confirmationVisible()) {
     <div
       class="print-dialog-footer flex items-center justify-between px-6 py-3.5 bg-white border-t border-[#D7DCE2] shrink-0"
     >
-      <span class="text-xs text-[#667085]">
-        До друку:
-        <span class="font-bold text-[#202124]">{{ preparedLabels().length }} шт.</span>
-      </span>
+      @if (printService.message()) {
+        <span role="status" class="text-xs text-emerald-700">✓ Друк підтверджено</span>
+      } @else {
+        <span class="text-xs text-[#667085]">{{ preparedLabels().length }} шт.</span>
+      }
 
       <div class="flex items-center gap-3">
         <button
-          (click)="requestDismiss()"
+          (click)="print('checklist')"
+          [disabled]="loading() || preparationError() || printing() || printService.saving() || outputLabels().length === 0"
           class="px-3.5 py-1.5 text-xs font-semibold text-[#475467] hover:text-[#202124] hover:bg-[#F2F4F7] rounded-md transition-colors cursor-pointer"
+          title="Список A4 — друк або збереження PDF"
           type="button"
         >
-          Скасувати
+          Список PDF
         </button>
 
         <button
           (click)="print()"
-          [disabled]="loading() || preparedLabels().length === 0"
+          [disabled]="loading() || preparationError() || printing() || printService.saving() || preparedLabels().length === 0"
           class="inline-flex items-center gap-2 px-4 py-1.5 bg-[#202124] hover:bg-[#303134] text-white rounded-md text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           type="button"
         >
@@ -192,12 +240,13 @@
         </button>
       </div>
     </div>
+    }
   </div>
 </div>
 
 <!-- Dedicated Print Sheet for window.print() -->
 <div class="hidden" id="thermal-print-output">
-  @for (item of preparedLabels(); track item.assetId) {
+  @for (item of outputLabels(); track item.assetId) {
     <div
       [class.scale-label-content]="scaleContent()"
       [style.--label-content-scale]="contentScale()"
@@ -245,4 +294,35 @@
       </div>
     </div>
   }
+</div>
+
+<div class="hidden" id="checklist-print-output">
+  <div class="checklist-document">
+    <div class="checklist-heading">
+      <h1>Список етикеток</h1>
+      <span>{{ checklistCreatedAt | date: 'dd.MM.yyyy HH:mm' }} · {{ outputLabels().length }} шт.</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th class="checklist-number">№</th>
+          <th class="checklist-check">✓</th>
+          <th class="checklist-code">Код</th>
+          <th>Найменування</th>
+          <th class="checklist-mvo">МВО</th>
+          <th class="checklist-id">ID етикетки</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (item of outputLabels(); track item.assetId; let index = $index) {
+          <tr>
+            <td>{{ index + 1 }}</td><td></td>
+            <td>{{ item.code }}</td><td>{{ item.name }}</td>
+            <td>{{ item.registeredForMvo || '—' }}</td>
+            <td class="checklist-payload">{{ item.payload }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
 </div>

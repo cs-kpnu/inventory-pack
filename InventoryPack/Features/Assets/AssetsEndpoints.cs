@@ -11,10 +11,29 @@ public static partial class AssetsEndpoints
             .WithTags("Assets")
             .WithSummary("Register physical asset identities under a code group");
 
+        app.MapPatch("/api/assets/print-confirmation", UpdatePrintConfirmationAsync)
+            .WithTags("Assets")
+            .WithSummary("Confirm label printing or clear the printed mark for selected assets");
+
         app.MapPost("/api/assets/import", ImportAssetsAsync)
             .WithTags("Assets")
             .WithSummary("Import assets from spreadsheet or ledger file")
             .DisableAntiforgery();
+    }
+
+    private static async Task<IResult> UpdatePrintConfirmationAsync(
+        UpdatePrintConfirmationRequest request,
+        UpdatePrintConfirmationHandler handler,
+        CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(request, ct);
+        return result switch
+        {
+            UpdatePrintConfirmationResult.Success success => Results.Ok(success.Assets),
+            UpdatePrintConfirmationResult.BadRequest badRequest => Results.BadRequest(new { error = badRequest.Message }),
+            UpdatePrintConfirmationResult.NotFound notFound => Results.NotFound(new { error = notFound.Message }),
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
+        };
     }
 
     private static async Task<IResult> RegisterAssetsAsync(

@@ -1,6 +1,25 @@
 @codeGroupId = 00000000-0000-0000-0000-000000000000
 @assetRequestId = 11111111-1111-1111-1111-111111111111
+@assetId = 00000000-0000-0000-0000-000000000000
 @rejectedRowId = 00000000-0000-0000-0000-000000000000
+
+### Confirm label printing (set assetId to an existing registered identity)
+PATCH {{HostAddress}}/api/assets/print-confirmation
+Content-Type: application/json
+
+{
+    "assetIds": ["{{assetId}}"],
+    "printed": true
+}
+
+### Clear the printed mark (identity and registration metadata remain unchanged)
+PATCH {{HostAddress}}/api/assets/print-confirmation
+Content-Type: application/json
+
+{
+    "assetIds": ["{{assetId}}"],
+    "printed": false
+}
 
 ### Health: Root check
 GET {{HostAddress}}/

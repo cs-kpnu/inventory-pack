@@ -4,5 +4,6 @@ public record RegisteredAssetDto(
     Guid Id,
     string Payload,
     DateTime AllocatedAt,
-    string? RegisteredForMvo
+    string? RegisteredForMvo,
+    DateTime? PrintConfirmedAt
 );

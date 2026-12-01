@@ -111,7 +111,10 @@ public class RegisterAssetsHandler(AppDbContext db)
                 a.Id,
                 TagPayloadFormatter.Format(a.Id),
                 DateTime.SpecifyKind(a.AllocatedAt, DateTimeKind.Utc),
-                a.RegisteredForMvo
+                a.RegisteredForMvo,
+                a.PrintConfirmedAt is { } confirmedAt
+                    ? DateTime.SpecifyKind(confirmedAt, DateTimeKind.Utc)
+                    : null
             ))
             .ToList();
     }

@@ -16,4 +16,6 @@ public class Asset
     public Guid? RegisteredFromLedgerEntryId { get; set; }
 
     public DateTime AllocatedAt { get; set; } = DateTime.UtcNow;
+
+    public DateTime? PrintConfirmedAt { get; set; }
 }

@@ -4,6 +4,73 @@
   }
 }
 
+.checklist-document {
+  color: #000;
+  font:
+    8.5pt Arial,
+    sans-serif;
+  line-height: 1.2;
+}
+
+.checklist-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4mm;
+  margin-bottom: 2mm;
+}
+
+.checklist-document h1 {
+  font-size: 11pt;
+  font-weight: bold;
+}
+
+.checklist-document table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.checklist-document th,
+.checklist-document td {
+  border: 1px solid #888;
+  padding: 0.6mm 0.8mm;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.checklist-document th {
+  font-size: 8pt;
+}
+.checklist-document tr {
+  break-inside: avoid;
+}
+.checklist-document tbody tr {
+  height: 5.5mm;
+}
+.checklist-document thead {
+  display: table-header-group;
+}
+.checklist-number {
+  width: 6mm;
+}
+.checklist-check {
+  width: 7mm;
+  text-align: center !important;
+}
+.checklist-code {
+  width: 21mm;
+}
+.checklist-mvo {
+  width: 25mm;
+}
+.checklist-id {
+  width: 56mm;
+}
+.checklist-payload {
+  font: 7pt monospace;
+  white-space: nowrap;
+}
+
 /* Only the opt-in experiment overrides the existing label sizes. */
 .label-preview-card.scale-label-content {
   padding: 0 calc(2.5mm * var(--label-content-scale)) calc(2.5mm * var(--label-content-scale));

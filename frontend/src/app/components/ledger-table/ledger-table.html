@@ -300,6 +300,12 @@
                                 >
                                   {{ asset.payload }}
                                 </span>
+                                @if (asset.printConfirmedAt; as confirmedAt) {
+                                  <span class="ml-3 text-[10px] text-emerald-700"
+                                    [title]="'Друк підтверджено: ' + (confirmedAt | date: 'dd.MM.yyyy HH:mm')">
+                                    ✓ {{ confirmedAt | date: 'dd.MM.yyyy HH:mm' }}
+                                  </span>
+                                }
                               </div>
                             } @empty {
                               <div class="py-1 px-2.5 text-xs text-[#7C8796] italic">Об'єктів немає</div>

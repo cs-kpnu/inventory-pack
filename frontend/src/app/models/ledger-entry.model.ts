@@ -31,6 +31,12 @@ export interface RegisteredAssetDto {
   payload: string;
   allocatedAt: string;
   registeredForMvo: string | null;
+  printConfirmedAt: string | null;
+}
+
+export interface AssetPrintConfirmationDto {
+  id: string;
+  printConfirmedAt: string | null;
 }
 
 export interface LedgerEntryDetailCodeDto {
