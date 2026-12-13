@@ -175,7 +175,12 @@ describe('App Routes', () => {
     expect(header).not.toBeNull();
     expect(header.textContent).toContain('Завантажити Excel');
     expect(header.textContent).toContain('Адмін Тест');
+
+    const userMenuButton = header.querySelector('[data-user-menu] button') as HTMLButtonElement;
+    userMenuButton.click();
+    appFixture.detectChanges();
     expect(header.textContent).toContain('Адміністратор');
+    expect(header.textContent).toContain('Вийти');
 
     authUserSignal.set(operatorUser);
     appFixture.detectChanges();
