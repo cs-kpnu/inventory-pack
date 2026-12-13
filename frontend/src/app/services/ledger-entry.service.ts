@@ -1,6 +1,5 @@
-import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { Params, Router } from '@angular/router';
 import { LedgerEntrySummaryDto, StatusFilter } from '../models/ledger-entry.model';
 import { LedgerApiService } from './ledger-api.service';
 import { LedgerExpansionService } from './ledger-expansion.service';
@@ -35,16 +34,8 @@ export class LedgerEntryService {
     return this.entries().find((e) => e.id === id) ?? null;
   });
   private readonly router = inject(Router);
-  private readonly route = inject(ActivatedRoute);
-  private readonly destroyRef = inject(DestroyRef);
   private readonly api = inject(LedgerApiService);
   private initialized = false;
-
-  constructor() {
-    this.route.queryParams.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
-      this.handleQueryParams(params);
-    });
-  }
 
   // Backward compatibility getters for selection
   get selectedAssetIds() {
@@ -179,6 +170,15 @@ export class LedgerEntryService {
   resetAfterImport(): void {
     this.selection.clearSelection();
 
+    const onCatalogRoute = this.router.url.split('?')[0].split('#')[0] === '/catalog';
+    if (!onCatalogRoute) {
+      this.initialized = false;
+      this.search.set('');
+      this.status.set('all');
+      this.page.set(1);
+      return;
+    }
+
     if (this.search() !== '' || this.status() !== 'all' || this.page() !== 1) {
       this.updateUrl({ search: '', status: 'all', page: 1 });
       return;
@@ -189,6 +189,10 @@ export class LedgerEntryService {
 
   getEntryDetail(id: string) {
     return this.api.getEntryDetail(id);
+  }
+
+  syncQueryParams(params: Params): void {
+    this.handleQueryParams(params);
   }
 
   private updateUrl(changes: {
@@ -209,22 +213,22 @@ export class LedgerEntryService {
       pageSize: targetPageSize !== 25 ? targetPageSize : null,
     };
 
-    this.router.navigate([], {
+    this.router.navigate(['/catalog'], {
       queryParams,
     });
   }
 
-  private handleQueryParams(params: Record<string, string | undefined>): void {
-    const rawSearch = (params['search'] ?? '').trim();
+  private handleQueryParams(params: Params): void {
+    const rawSearch = (typeof params['search'] === 'string' ? params['search'] : '').trim();
 
     const rawStatus = params['status'] as StatusFilter;
     const validStatuses: StatusFilter[] = ['all', 'unregistered', 'partial', 'registered'];
     const nextStatus: StatusFilter = validStatuses.includes(rawStatus) ? rawStatus : 'all';
 
-    const rawPage = parseInt(params['page'] ?? '1', 10);
+    const rawPage = parseInt(String(params['page'] ?? '1'), 10);
     const nextPage = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
 
-    const rawPageSize = parseInt(params['pageSize'] ?? '25', 10);
+    const rawPageSize = parseInt(String(params['pageSize'] ?? '25'), 10);
     const validPageSizes = [10, 25, 50, 100];
     const nextPageSize = validPageSizes.includes(rawPageSize) ? rawPageSize : 25;
 
@@ -252,7 +256,7 @@ export class LedgerEntryService {
       params['pageSize'] === '25';
 
     if (hasRedundantDefaults) {
-      this.router.navigate([], {
+      this.router.navigate(['/catalog'], {
         queryParams: {
           search: rawSearch || null,
           status: nextStatus !== 'all' ? nextStatus : null,

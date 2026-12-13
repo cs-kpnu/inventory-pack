@@ -1,16 +1,15 @@
 import { Component, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { CommonModule } from '@angular/common';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map, startWith } from 'rxjs';
 import { LucideUpload, LucideX } from '@lucide/angular';
 import { LedgerEntryService } from './services/ledger-entry.service';
 import { AssetImportService } from './services/asset-import.service';
-import { LedgerToolbar } from './components/ledger-toolbar/ledger-toolbar';
-import { LedgerTable } from './components/ledger-table/ledger-table';
-import { LedgerPagination } from './components/ledger-pagination/ledger-pagination';
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, LucideUpload, LucideX, LedgerToolbar, LedgerTable, LedgerPagination],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideUpload, LucideX],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -21,7 +20,17 @@ export class App {
     kind: 'success' | 'warning' | 'error';
     message: string;
   } | null>(null);
+  private readonly router = inject(Router);
   private readonly assetImportService = inject(AssetImportService);
+
+  readonly showShellHeader = toSignal(
+    this.router.events.pipe(
+      filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+      map((event) => !this.isLoginPath(event.urlAfterRedirects)),
+      startWith(!this.isLoginPath(this.router.url)),
+    ),
+    { initialValue: !this.isLoginPath(this.router.url) },
+  );
 
   uploadExcel(event: Event): void {
     const input = event.target as HTMLInputElement;
@@ -64,6 +73,11 @@ export class App {
 
   dismissImportNotice(): void {
     this.importNotice.set(null);
+  }
+
+  private isLoginPath(url: string): boolean {
+    const path = url.split('?')[0].split('#')[0];
+    return path === '/login';
   }
 
   private getImportErrorMessage(error: unknown): string {
