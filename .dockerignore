@@ -8,6 +8,7 @@
 **/.vscode
 **/*.*proj.user
 **/bin
+**/compose.yaml
 **/obj
 **/node_modules
 **/npm-debug.log

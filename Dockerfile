@@ -18,4 +18,4 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 COPY --from=backend-build /app/publish ./
 COPY --from=frontend-build /frontend/dist/frontend/browser ./wwwroot
-CMD ["sh", "-c", "ASPNETCORE_URLS=http://+:${PORT:-8080} dotnet InventoryPack.dll"]
+CMD ["sh", "-c", "ASPNETCORE_HTTP_PORTS=${PORT:-8080} exec dotnet InventoryPack.dll"]
