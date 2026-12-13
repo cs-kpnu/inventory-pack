@@ -100,7 +100,11 @@ public static partial class AuthEndpoints
                     Audience = [clientId]
                 });
         }
-        catch (InvalidJwtException ex)
+        catch (Exception ex) when (ex is InvalidJwtException
+                                       or FormatException
+                                       or ArgumentException
+                                       or Newtonsoft.Json.JsonException
+                                       or System.Text.Json.JsonException)
         {
             LogInvalidGoogleToken(loggerFactory.CreateLogger(typeof(AuthEndpoints)), ex);
             return Results.Json(
