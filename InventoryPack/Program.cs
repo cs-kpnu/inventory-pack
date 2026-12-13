@@ -11,8 +11,16 @@ using InventoryPack.Features.LedgerEntries.Handlers;
 using InventoryPack.Features.RejectedRows;
 using InventoryPack.Features.RejectedRows.Handlers;
 using InventoryPack.Features.Reports;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 builder.Services.AddOpenApi();
 builder.Services.AddApplicationDatabase(builder.Configuration);
@@ -30,6 +38,8 @@ builder.Services.AddReportsFeature();
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseMiddleware<DevBypassAuthMiddleware>();
@@ -43,10 +53,15 @@ else
 
 await app.InitializeDatabaseAsync();
 
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
 app.MapAssetsEndpoints();
 app.MapLedgerEntriesEndpoints();
 app.MapRejectedRowsEndpoints();
 app.MapInventoryEndpoints();
 app.MapReportsEndpoints();
+app.Map("/api/{**slug}", () => Results.NotFound());
+app.MapFallbackToFile("index.html");
 
 app.Run();
