@@ -1,0 +1,59 @@
+<div class="w-full max-w-sm rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+  <div class="flex flex-col items-center text-center">
+    <div
+      class="flex h-10 w-10 items-center justify-center rounded-lg bg-[#202124] text-sm font-bold tracking-tight text-white"
+    >
+      UA
+    </div>
+    <h1 class="mt-3 text-lg font-semibold text-zinc-900">Вхід у UniAccounting</h1>
+    <p class="mt-1 text-xs leading-relaxed text-zinc-500">
+      Увійдіть за допомогою облікового запису Google, внесеного до списку дозволених користувачів.
+    </p>
+  </div>
+
+  @if (errorMessage(); as error) {
+    <div
+      role="alert"
+      class="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800"
+    >
+      <svg [size]="15" class="mt-0.5 shrink-0 text-red-600" lucideAlertCircle></svg>
+      <span>{{ error }}</span>
+    </div>
+  }
+
+  <div class="mt-5 flex flex-col items-center">
+    @if (loadingConfig()) {
+      <div class="py-3 text-xs text-zinc-500">Завантаження параметрів входу…</div>
+    } @else if (signingIn()) {
+      <div class="py-3 text-xs font-medium text-zinc-700">Перевірка облікового запису…</div>
+    } @else if (googleClientId()) {
+      <div #googleButtonHost class="flex min-h-[44px] w-full items-center justify-center"></div>
+      @if (scriptLoadError()) {
+        <p class="mt-2 text-center text-xs text-amber-700">
+          Не вдалося завантажити кнопку Google Sign-In. Перевірте підключення до інтернету та
+          оновіть сторінку.
+        </p>
+      }
+    } @else {
+      <div
+        class="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-center text-xs text-amber-900"
+      >
+        Авторизацію через Google ще не налаштовано (<code class="font-mono">GOOGLE_CLIENT_ID</code>
+        не задано).
+      </div>
+    }
+  </div>
+
+  @if (devBypassActive()) {
+    <div class="mt-5 border-t border-zinc-200 pt-4">
+      <button
+        (click)="continueWithDevBypass()"
+        [disabled]="signingIn()"
+        class="w-full cursor-pointer rounded-md border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:cursor-wait disabled:opacity-50"
+        type="button"
+      >
+        Продовжити у локальному режимі розробки
+      </button>
+    </div>
+  }
+</div>

@@ -3,17 +3,19 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
-import { LucideUpload, LucideX } from '@lucide/angular';
+import { LucideLogOut, LucideUpload, LucideX } from '@lucide/angular';
 import { LedgerEntryService } from './services/ledger-entry.service';
 import { AssetImportService } from './services/asset-import.service';
+import { AuthService } from './services/auth.service';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideUpload, LucideX],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideLogOut, LucideUpload, LucideX],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
 export class App {
+  readonly authService = inject(AuthService);
   readonly ledgerService = inject(LedgerEntryService);
   readonly importingExcel = signal(false);
   readonly importNotice = signal<{
@@ -83,6 +85,10 @@ export class App {
   private getImportErrorMessage(error: unknown): string {
     if (!(error instanceof HttpErrorResponse)) {
       return 'Не вдалося імпортувати файл.';
+    }
+
+    if (error.status === 403) {
+      return 'Імпорт Excel доступний лише адміністраторам.';
     }
 
     if (error.status === 409) {
