@@ -266,3 +266,65 @@ Accept: application/json
 ### Rejected rows: Invalid reason filter (400 Bad Request check)
 GET {{HostAddress}}/api/rejected-rows?reason=invalid_reason
 Accept: application/json
+
+###
+
+# ===================================================================
+# Inventory Sessions & QR Scanning API
+# ===================================================================
+
+@inventorySessionId = 00000000-0000-0000-0000-000000000000
+@scanPayload = UA1:00000000000000000000000000000001
+
+### Inventory: Create session scoped to an MVO (201 Created)
+POST {{HostAddress}}/api/inventory-sessions
+Content-Type: application/json
+
+{
+    "title": "Інвентаризація — Іванчук М.І.",
+    "scopeMvo": "Іванчук М.І.",
+    "scopeSubaccount": null
+}
+
+> {%
+    if (response.body && response.body.id) {
+        client.global.set("inventorySessionId", response.body.id);
+    }
+%}
+
+### Inventory: List sessions ordered by StartedAt desc
+GET {{HostAddress}}/api/inventory-sessions
+Accept: application/json
+
+### Inventory: Session detail with counters and scan feed
+GET {{HostAddress}}/api/inventory-sessions/{{inventorySessionId}}
+Accept: application/json
+
+### Inventory: Record QR scan (201 Created on first scan, 200 OK Duplicate on repeat)
+POST {{HostAddress}}/api/inventory-sessions/{{inventorySessionId}}/scans
+Content-Type: application/json
+
+{
+    "payload": "{{scanPayload}}"
+}
+
+### Inventory: Invalid QR format (400 Bad Request)
+POST {{HostAddress}}/api/inventory-sessions/{{inventorySessionId}}/scans
+Content-Type: application/json
+
+{
+    "payload": "INVALID"
+}
+
+### Inventory: Unknown asset QR (404 Not Found)
+POST {{HostAddress}}/api/inventory-sessions/{{inventorySessionId}}/scans
+Content-Type: application/json
+
+{
+    "payload": "UA1:00000000000000000000000000000001"
+}
+
+### Inventory: Complete session (200 OK, idempotent)
+PATCH {{HostAddress}}/api/inventory-sessions/{{inventorySessionId}}/complete
+Accept: application/json
+
