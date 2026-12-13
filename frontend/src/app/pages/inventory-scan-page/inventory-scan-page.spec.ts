@@ -1,0 +1,307 @@
+import { TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject, of, throwError } from 'rxjs';
+import { vi } from 'vitest';
+import { InventoryScanPage } from './inventory-scan-page';
+import { InventoryApiService } from '../../services/inventory-api.service';
+import {
+  InventoryScanItemDto,
+  InventorySessionDetailDto,
+  InventorySessionSummaryDto,
+  RecordInventoryScanResponse,
+} from '../../models/inventory.model';
+
+describe('InventoryScanPage', () => {
+  const validPayload = 'UA1:11111111222233334444555555555555';
+  const foreignPayload = 'UA1:ABCDEF0123456789ABCDEF0123456789';
+
+  const existingScan: InventoryScanItemDto = {
+    scanId: 'scan-1',
+    assetId: 'asset-1',
+    payload: 'UA1:00000000000000000000000000000002',
+    code: '1113001',
+    name: 'Стілець офісний',
+    registeredForMvo: 'Іванчук М.І.',
+    outcome: 'Matched',
+    scannedByName: 'Оператор',
+    scannedAt: '2026-12-13T10:05:12Z',
+  };
+
+  const baseSession: InventorySessionDetailDto = {
+    id: 'session-1',
+    title: 'Інвентаризація — Іванчук М.І.',
+    scopeMvo: 'Іванчук М.І.',
+    scopeSubaccount: '1113',
+    status: 'Open',
+    createdByName: 'Адміністратор',
+    startedAt: '2026-12-13T10:00:00Z',
+    completedAt: null,
+    expectedLedgerRows: 12,
+    registeredInScopeAssets: 4,
+    matchedScans: 1,
+    outOfScopeScans: 0,
+    scans: [existingScan],
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function setup(options?: {
+    session?: InventorySessionDetailDto;
+    recordScanImpl?: ReturnType<typeof vi.fn>;
+    completeSessionImpl?: ReturnType<typeof vi.fn>;
+  }) {
+    const paramMap$ = new BehaviorSubject(convertToParamMap({ id: options?.session?.id ?? 'session-1' }));
+    const getSession = vi.fn().mockReturnValue(of(options?.session ?? baseSession));
+    const recordScan =
+      options?.recordScanImpl ??
+      vi.fn().mockReturnValue(
+        of<RecordInventoryScanResponse>({
+          outcome: 'Matched',
+          scan: {
+            scanId: 'scan-2',
+            assetId: 'asset-2',
+            payload: validPayload,
+            code: '1014002',
+            name: 'Ноутбук Lenovo',
+            registeredForMvo: 'Іванчук М.І.',
+            outcome: 'Matched',
+            scannedByName: 'Оператор',
+            scannedAt: '2026-12-13T10:06:00Z',
+          },
+        }),
+      );
+    const completeSession =
+      options?.completeSessionImpl ??
+      vi.fn().mockReturnValue(
+        of<InventorySessionSummaryDto>({
+          id: 'session-1',
+          title: baseSession.title,
+          scopeMvo: baseSession.scopeMvo,
+          scopeSubaccount: baseSession.scopeSubaccount,
+          status: 'Completed',
+          createdByName: baseSession.createdByName,
+          startedAt: baseSession.startedAt,
+          completedAt: '2026-12-13T11:00:00Z',
+          totalScans: 1,
+          matchedScans: 1,
+          outOfScopeScans: 0,
+          registeredInScopeAssets: 4,
+        }),
+      );
+
+    TestBed.configureTestingModule({
+      imports: [InventoryScanPage],
+      providers: [
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: paramMap$.asObservable() },
+        },
+        {
+          provide: InventoryApiService,
+          useValue: {
+            getSession,
+            recordScan,
+            completeSession,
+          },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(InventoryScanPage);
+    fixture.detectChanges();
+
+    return {
+      fixture,
+      component: fixture.componentInstance,
+      spies: { getSession, recordScan, completeSession },
+    };
+  }
+
+  it('loads session details, KPI progress, and chronological scan feed', () => {
+    const { fixture, spies } = setup();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(spies.getSession).toHaveBeenCalledWith('session-1');
+    expect(text).toContain('Інвентаризація — Іванчук М.І.');
+    expect(text).toContain('1113');
+    expect(text).toContain('Триває');
+    expect(text).toContain('25%');
+    expect(text).toContain('Стілець офісний');
+    expect(text).toContain('1113001');
+  });
+
+  it('polls every 3 seconds when Open and visible, skips when hidden, and stops when Completed', () => {
+    vi.useFakeTimers();
+    const hiddenSpy = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+
+    const { component, spies } = setup();
+    expect(spies.getSession).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(3000);
+    expect(spies.getSession).toHaveBeenCalledTimes(2);
+
+    // Hidden tab skips polling tick
+    hiddenSpy.mockReturnValue(true);
+    vi.advanceTimersByTime(3000);
+    expect(spies.getSession).toHaveBeenCalledTimes(2);
+
+    // Completed session stops polling even when tab is visible
+    hiddenSpy.mockReturnValue(false);
+    component.session.update((s) => (s ? { ...s, status: 'Completed' } : s));
+    vi.advanceTimersByTime(6000);
+    expect(spies.getSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('validates UA1 format client-side without calling the API', () => {
+    const { fixture, component, spies } = setup();
+
+    component.onManualPayloadInput('INVALID-CODE');
+    component.submitManualScan(new Event('submit'));
+    fixture.detectChanges();
+
+    expect(spies.recordScan).not.toHaveBeenCalled();
+    expect(component.lastFeedback()?.kind).toBe('Error');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Невірний формат QR-коду',
+    );
+  });
+
+  it('records Matched scan, clears input, shows emerald banner, and merges locally', () => {
+    const { fixture, component, spies } = setup();
+
+    // Prevent follow-up background poll from overwriting local merge check before assertion
+    spies.getSession.mockReturnValue(
+      of({
+        ...baseSession,
+        matchedScans: 2,
+        scans: [
+          {
+            scanId: 'scan-2',
+            assetId: 'asset-2',
+            payload: validPayload,
+            code: '1014002',
+            name: 'Ноутбук Lenovo',
+            registeredForMvo: 'Іванчук М.І.',
+            outcome: 'Matched',
+            scannedByName: 'Оператор',
+            scannedAt: '2026-12-13T10:06:00Z',
+          },
+          existingScan,
+        ],
+      }),
+    );
+
+    component.onManualPayloadInput(`  ${validPayload.toLowerCase()}  `);
+    component.submitManualScan(new Event('submit'));
+    fixture.detectChanges();
+
+    expect(spies.recordScan).toHaveBeenCalledWith('session-1', { payload: validPayload });
+    expect(component.manualPayloadInput()).toBe('');
+    expect(component.lastFeedback()?.kind).toBe('Matched');
+    expect(component.session()?.matchedScans).toBe(2);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Знайдено: Ноутбук Lenovo');
+  });
+
+  it('shows Duplicate banner without incrementing matchedScans', () => {
+    const recordScan = vi.fn().mockReturnValue(
+      of<RecordInventoryScanResponse>({
+        outcome: 'Duplicate',
+        scan: existingScan,
+      }),
+    );
+    const { fixture, component } = setup({ recordScanImpl: recordScan });
+
+    component.submitScanPayload(existingScan.payload, 'manual');
+    fixture.detectChanges();
+
+    expect(component.lastFeedback()?.kind).toBe('Duplicate');
+    expect(component.session()?.matchedScans).toBe(1);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Вже відскановано раніше',
+    );
+  });
+
+  it('shows amber OutOfScopeMvo banner and increments outOfScopeScans', () => {
+    const foreignScan: InventoryScanItemDto = {
+      scanId: 'scan-foreign',
+      assetId: 'asset-foreign',
+      payload: foreignPayload,
+      code: '1014999',
+      name: 'Проєктор Epson',
+      registeredForMvo: 'Свідрук О.О.',
+      outcome: 'OutOfScopeMvo',
+      scannedByName: 'Оператор',
+      scannedAt: '2026-12-13T10:07:00Z',
+    };
+
+    const recordScan = vi.fn().mockReturnValue(
+      of<RecordInventoryScanResponse>({
+        outcome: 'OutOfScopeMvo',
+        scan: foreignScan,
+      }),
+    );
+
+    const { fixture, component, spies } = setup({ recordScanImpl: recordScan });
+    spies.getSession.mockReturnValue(
+      of({
+        ...baseSession,
+        outOfScopeScans: 1,
+        scans: [foreignScan, existingScan],
+      }),
+    );
+
+    component.submitScanPayload(foreignPayload, 'camera');
+    fixture.detectChanges();
+
+    expect(component.lastFeedback()?.kind).toBe('OutOfScopeMvo');
+    expect(component.session()?.outOfScopeScans).toBe(1);
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Зафіксовано поза межами сесії');
+    expect(text).toContain('Свідрук О.О.');
+  });
+
+  it('displays server 404 error message in red feedback banner', () => {
+    const recordScan = vi.fn().mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 404,
+            error: { error: "Об'єкт з таким QR-кодом не зареєстровано в базі даних." },
+          }),
+      ),
+    );
+    const { fixture, component } = setup({ recordScanImpl: recordScan });
+
+    component.submitScanPayload(validPayload, 'manual');
+    fixture.detectChanges();
+
+    expect(component.lastFeedback()?.kind).toBe('Error');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      "Об'єкт з таким QR-кодом не зареєстровано в базі даних.",
+    );
+  });
+
+  it('completes session via inline confirmation and closes camera', () => {
+    const { fixture, component, spies } = setup();
+
+    component.toggleCamera();
+    expect(component.cameraOpen()).toBe(true);
+
+    component.requestCompleteConfirmation();
+    fixture.detectChanges();
+    expect(component.confirmCompleteOpen()).toBe(true);
+
+    component.confirmCompleteSession();
+    fixture.detectChanges();
+
+    expect(spies.completeSession).toHaveBeenCalledWith('session-1');
+    expect(component.session()?.status).toBe('Completed');
+    expect(component.confirmCompleteOpen()).toBe(false);
+    expect(component.cameraOpen()).toBe(false);
+  });
+});

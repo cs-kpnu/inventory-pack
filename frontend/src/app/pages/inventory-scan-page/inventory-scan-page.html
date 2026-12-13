@@ -1,0 +1,776 @@
+<!-- Top Toolbar (matches Catalog / Inventory List spreadsheet chrome) -->
+<div
+  class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 bg-[#F8F9FB] border-b border-[#D7DCE2] shrink-0 text-[#344054]"
+>
+  <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+    <a
+      class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#D7DCE2] hover:bg-[#E9EDF2] hover:text-[#20262E] rounded-md text-xs font-medium text-[#344054] shadow-2xs transition-colors shrink-0 whitespace-nowrap"
+      routerLink="/inventory"
+    >
+      <svg [size]="13" lucideArrowLeft></svg>
+      <span>До списку</span>
+    </a>
+
+    @if (session(); as current) {
+      <div class="hidden sm:block h-4 w-px bg-[#D7DCE2] shrink-0"></div>
+
+      <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+        <h1
+          [title]="current.title"
+          class="text-xs sm:text-sm font-semibold text-[#20262E] truncate max-w-[240px] sm:max-w-[360px] lg:max-w-[460px]"
+        >
+          {{ current.title }}
+        </h1>
+
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          @if (current.status === 'Open') {
+            <span
+              class="inline-flex items-center gap-1.5 px-2 py-0.5 bg-white border border-[#D7DCE2] rounded-md font-medium text-[#20262E] whitespace-nowrap"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse shrink-0"></span>
+              <span>Триває</span>
+            </span>
+          } @else {
+            <span
+              class="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#E9EDF2] border border-[#D7DCE2] rounded-md font-medium text-[#475467] whitespace-nowrap"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-[#98A2B3] shrink-0"></span>
+              <span>Завершено</span>
+            </span>
+          }
+
+          <span
+            class="inline-flex items-center gap-1 px-2 py-0.5 bg-[#E9EDF2]/80 border border-[#D7DCE2] rounded-md text-[#344054] whitespace-nowrap"
+          >
+            <span class="text-[#667085]">МВО:</span>
+            <span class="font-medium text-[#20262E]">{{ current.scopeMvo || 'Усі МВО' }}</span>
+          </span>
+
+          @if (current.scopeSubaccount) {
+            <span
+              class="inline-flex items-center gap-1 px-2 py-0.5 bg-[#E9EDF2]/80 border border-[#D7DCE2] rounded-md text-[#344054] whitespace-nowrap"
+            >
+              <span class="text-[#667085]">Рах.:</span>
+              <span class="font-mono font-medium text-[#20262E]">{{ current.scopeSubaccount }}</span>
+            </span>
+          }
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- Right Controls -->
+  @if (session(); as current) {
+    <div class="flex items-center gap-2 shrink-0 ml-auto">
+      @if (lastSyncedAt(); as syncedAt) {
+        <span class="hidden lg:inline text-[11px] font-mono text-[#7C8796] whitespace-nowrap">
+          Оновлено {{ syncedAt | date: 'HH:mm:ss' }}
+        </span>
+      }
+
+      <button
+        (click)="refreshNow()"
+        [disabled]="refreshing() || loading()"
+        aria-label="Оновити дані сесії"
+        class="p-1.5 text-[#475467] hover:text-[#20262E] bg-white border border-[#D7DCE2] hover:bg-[#E9EDF2] rounded-md shadow-2xs transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+        title="Оновити"
+        type="button"
+      >
+        <svg [class.animate-spin]="refreshing()" [size]="14" lucideRotateCw></svg>
+      </button>
+
+      @if (current.status === 'Open') {
+        <button
+          (click)="requestCompleteConfirmation()"
+          [disabled]="completing() || confirmCompleteOpen()"
+          class="inline-flex items-center gap-1.5 px-3 py-1 bg-[#202124] hover:bg-[#303134] text-white rounded-md text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          type="button"
+        >
+          <svg [size]="13" lucideCheck></svg>
+          <span>Завершити інвентаризацію</span>
+        </button>
+      }
+    </div>
+  }
+</div>
+
+<!-- Inline Completion Confirmation Bar -->
+@if (confirmCompleteOpen()) {
+  <div
+    class="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2 bg-[#F8F9FB] border-b border-[#C8D0D9] text-xs text-[#20262E] shrink-0"
+    role="region"
+    aria-label="Підтвердження завершення інвентаризації"
+  >
+    <div class="flex items-center gap-2 min-w-0">
+      <svg [size]="15" class="text-amber-600 shrink-0" lucideTriangleAlert></svg>
+      <span>
+        Завершити інвентаризацію? Після завершення додавання нових сканів буде заблоковано.
+      </span>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0 ml-auto">
+      <button
+        (click)="cancelCompleteConfirmation()"
+        [disabled]="completing()"
+        class="px-3 py-1 bg-white border border-[#D7DCE2] hover:bg-[#E9EDF2] text-[#344054] rounded-md text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40"
+        type="button"
+      >
+        Скасувати
+      </button>
+      <button
+        (click)="confirmCompleteSession()"
+        [disabled]="completing()"
+        class="inline-flex items-center gap-1.5 px-3 py-1 bg-[#202124] hover:bg-[#303134] text-white rounded-md text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+        type="button"
+      >
+        @if (completing()) {
+          <svg [size]="13" class="animate-spin" lucideRotateCw></svg>
+          <span>Завершення…</span>
+        } @else {
+          <svg [size]="13" lucideCheck></svg>
+          <span>Підтвердити завершення</span>
+        }
+      </button>
+    </div>
+  </div>
+}
+
+<!-- Complete Error Banner -->
+@if (completeError(); as error) {
+  <div
+    class="px-4 py-2 bg-red-100/80 border-b border-red-200 text-red-900 text-xs font-medium flex items-center justify-between gap-3 shrink-0"
+    role="alert"
+  >
+    <div class="flex items-center gap-1.5">
+      <svg [size]="14" class="shrink-0" lucideAlertCircle></svg>
+      <span>{{ error }}</span>
+    </div>
+    <button
+      (click)="completeError.set(null)"
+      aria-label="Закрити повідомлення"
+      class="p-0.5 text-red-700 hover:text-red-950 cursor-pointer"
+      type="button"
+    >
+      <svg [size]="14" lucideX></svg>
+    </button>
+  </div>
+}
+
+<!-- Background Poll Warning (non-blocking) -->
+@if (pollError(); as pError) {
+  <div
+    class="px-4 py-1.5 bg-amber-50 border-b border-amber-200 text-amber-900 text-xs font-medium flex items-center justify-between gap-3 shrink-0"
+    role="status"
+  >
+    <div class="flex items-center gap-1.5">
+      <svg [size]="14" class="shrink-0 text-amber-600" lucideTriangleAlert></svg>
+      <span>{{ pError }}</span>
+    </div>
+    <button
+      (click)="refreshNow()"
+      class="underline hover:no-underline font-semibold cursor-pointer shrink-0"
+      type="button"
+    >
+      Повторити зараз
+    </button>
+  </div>
+}
+
+<!-- Initial Loading / Error State -->
+@if (loading() && !session()) {
+  <div class="flex-1 flex items-center justify-center bg-white px-4">
+    <div class="inline-flex items-center gap-2 text-xs text-[#667085]">
+      <svg [size]="16" class="animate-spin" lucideRotateCw></svg>
+      <span>Завантаження сесії інвентаризації…</span>
+    </div>
+  </div>
+} @else if (loadError(); as error) {
+  <div class="flex-1 flex items-center justify-center bg-white px-4">
+    <div class="max-w-sm w-full text-center border border-[#D7DCE2] rounded-lg bg-[#F8F9FB] p-6">
+      <div
+        class="inline-flex p-2.5 rounded-full bg-red-100 text-red-700 mb-3"
+      >
+        <svg [size]="20" lucideAlertCircle></svg>
+      </div>
+      <div class="text-sm font-semibold text-[#20262E]">
+        {{ notFound() ? 'Сесію не знайдено' : 'Помилка завантаження' }}
+      </div>
+      <p class="mt-1 text-xs text-[#667085]">{{ error }}</p>
+      <div class="mt-4 flex items-center justify-center gap-2">
+        <a
+          class="px-3 py-1.5 bg-white border border-[#D7DCE2] hover:bg-[#E9EDF2] text-[#344054] rounded-md text-xs font-semibold transition-colors"
+          routerLink="/inventory"
+        >
+          До списку сесій
+        </a>
+        @if (!notFound()) {
+          <button
+            (click)="refreshNow()"
+            class="px-3 py-1.5 bg-[#202124] hover:bg-[#303134] text-white rounded-md text-xs font-semibold transition-colors cursor-pointer"
+            type="button"
+          >
+            Повторити
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+} @else if (session(); as current) {
+  <!-- Main Workspace (scrolls as a whole on mobile so camera + feed fit comfortably; locked spreadsheet scroll on desktop) -->
+  <div class="flex-1 min-h-0 flex flex-col overflow-y-auto md:overflow-hidden">
+  <!-- KPI Progress Strip -->
+  <section
+    aria-label="Показники прогресу інвентаризації"
+    class="px-4 py-2.5 bg-white border-b border-[#D7DCE2] shrink-0"
+  >
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+      <!-- KPI 1: Matched In-Scope Assets -->
+      <div class="px-3 py-2 rounded-md border border-[#D7DCE2] bg-[#F8F9FB]">
+        <div class="flex items-baseline justify-between gap-2">
+          <span class="text-[11px] font-medium text-[#667085]">Знайдено своїх міток</span>
+          @if (current.registeredInScopeAssets > 0) {
+            <span
+              [class]="isFullyMatched() ? 'text-emerald-700' : 'text-[#667085]'"
+              class="font-mono text-[11px] font-semibold"
+            >
+              {{ progressPercent() }}%
+            </span>
+          }
+        </div>
+        <div class="mt-0.5 flex items-baseline gap-1 font-mono">
+          <span
+            [class]="isFullyMatched() ? 'text-emerald-700' : 'text-[#20262E]'"
+            class="text-lg sm:text-xl font-bold leading-tight"
+          >
+            {{ current.matchedScans | number }}
+          </span>
+          <span class="text-xs text-[#7C8796]">
+            / {{ current.registeredInScopeAssets | number }}
+          </span>
+        </div>
+        @if (current.registeredInScopeAssets > 0) {
+          <div
+            aria-label="Прогрес сканування зареєстрованих міток"
+            class="mt-1.5 h-1.5 w-full rounded-full bg-[#E1E5EA] overflow-hidden"
+            role="progressbar"
+            [attr.aria-valuenow]="progressPercent()"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
+            <div
+              [class]="isFullyMatched() ? 'bg-emerald-600' : 'bg-[#202124]'"
+              [style.width.%]="progressPercent()"
+              class="h-full rounded-full transition-all duration-300"
+            ></div>
+          </div>
+        } @else {
+          <div class="mt-1 text-[11px] text-[#7C8796]">Немає зареєстрованих QR-міток у межах</div>
+        }
+      </div>
+
+      <!-- KPI 2: Out-of-Scope / Foreign MVO -->
+      <div
+        [class]="
+          current.outOfScopeScans > 0
+            ? 'border-amber-200 bg-amber-50/60'
+            : 'border-[#D7DCE2] bg-[#F8F9FB]'
+        "
+        class="px-3 py-2 rounded-md border transition-colors"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span
+            [class]="current.outOfScopeScans > 0 ? 'text-amber-900' : 'text-[#667085]'"
+            class="text-[11px] font-medium"
+          >
+            Чужа МВО / Поза списком
+          </span>
+          @if (current.outOfScopeScans > 0) {
+            <span
+              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold"
+            >
+              <svg [size]="11" lucideTriangleAlert></svg>
+              <span>Потребує уваги</span>
+            </span>
+          }
+        </div>
+        <div class="mt-0.5 flex items-baseline gap-1.5 font-mono">
+          <span
+            [class]="current.outOfScopeScans > 0 ? 'text-amber-900' : 'text-[#20262E]'"
+            class="text-lg sm:text-xl font-bold leading-tight"
+          >
+            {{ current.outOfScopeScans | number }}
+          </span>
+          <span class="font-sans text-[11px] text-[#7C8796]">зафіксовано</span>
+        </div>
+      </div>
+
+      <!-- KPI 3: Expected Ledger Rows -->
+      <div class="px-3 py-2 rounded-md border border-[#D7DCE2] bg-[#F8F9FB]">
+        <div class="text-[11px] font-medium text-[#667085]">Позицій за обліком</div>
+        <div class="mt-0.5 flex items-baseline gap-1.5 font-mono">
+          <span class="text-lg sm:text-xl font-bold leading-tight text-[#20262E]">
+            {{ current.expectedLedgerRows | number }}
+          </span>
+          <span class="font-sans text-[11px] text-[#7C8796]">рядків у межах сесії</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Last-Scan Feedback & Manual/USB Scanner Bar -->
+  @if (current.status === 'Open' || lastFeedback()) {
+    <section
+      aria-label="Сканування QR-міток"
+      class="px-4 py-2.5 bg-[#F8F9FB] border-b border-[#D7DCE2] shrink-0 space-y-2.5"
+    >
+      <!-- Last-Scan Feedback Banner -->
+      @if (lastFeedback(); as feedback) {
+        @switch (feedback.kind) {
+          @case ('Matched') {
+            <div
+              aria-live="polite"
+              class="flex items-start justify-between gap-3 px-3 py-2 rounded-md border border-emerald-200 border-l-[3px] border-l-emerald-600 bg-emerald-50 text-emerald-950 text-xs"
+              role="status"
+            >
+              <div class="flex items-start gap-2 min-w-0">
+                <svg [size]="15" class="shrink-0 mt-0.5 text-emerald-600" lucideCircleCheck></svg>
+                <div class="min-w-0">
+                  <div class="font-semibold leading-snug">
+                    ✓ Знайдено: {{ feedback.scan.name }}
+                    <span class="font-mono font-medium text-emerald-800">
+                      ({{ feedback.scan.code }})
+                    </span>
+                  </div>
+                  <div class="mt-0.5 font-mono text-[11px] text-emerald-800/80 truncate">
+                    {{ feedback.scan.payload }} · {{ feedback.scan.scannedAt | date: 'HH:mm:ss' }}
+                  </div>
+                </div>
+              </div>
+              <button
+                (click)="dismissFeedback()"
+                aria-label="Закрити результат сканування"
+                class="p-0.5 text-emerald-700 hover:text-emerald-950 cursor-pointer shrink-0"
+                type="button"
+              >
+                <svg [size]="14" lucideX></svg>
+              </button>
+            </div>
+          }
+
+          @case ('Duplicate') {
+            <div
+              aria-live="polite"
+              class="flex items-start justify-between gap-3 px-3 py-2 rounded-md border border-sky-200 border-l-[3px] border-l-sky-600 bg-sky-50 text-sky-950 text-xs"
+              role="status"
+            >
+              <div class="flex items-start gap-2 min-w-0">
+                <svg [size]="15" class="shrink-0 mt-0.5 text-sky-600" lucideRotateCw></svg>
+                <div class="min-w-0">
+                  <div class="font-semibold leading-snug">
+                    ⟳ Вже відскановано раніше ({{ feedback.scan.scannedAt | date: 'HH:mm:ss' }}):
+                    {{ feedback.scan.name }}
+                    <span class="font-mono font-medium text-sky-800">
+                      ({{ feedback.scan.code }})
+                    </span>
+                  </div>
+                  <div class="mt-0.5 text-[11px] text-sky-800/85 truncate">
+                    Повторний скан не збільшує лічильник ·
+                    <span class="font-mono">{{ feedback.scan.payload }}</span>
+                  </div>
+                </div>
+              </div>
+              <button
+                (click)="dismissFeedback()"
+                aria-label="Закрити результат сканування"
+                class="p-0.5 text-sky-700 hover:text-sky-950 cursor-pointer shrink-0"
+                type="button"
+              >
+                <svg [size]="14" lucideX></svg>
+              </button>
+            </div>
+          }
+
+          @case ('OutOfScopeMvo') {
+            <div
+              aria-live="polite"
+              class="flex items-start justify-between gap-3 px-3 py-2 rounded-md border border-amber-200 border-l-[3px] border-l-amber-500 bg-amber-50 text-amber-950 text-xs"
+              role="status"
+            >
+              <div class="flex items-start gap-2 min-w-0">
+                <svg [size]="15" class="shrink-0 mt-0.5 text-amber-600" lucideTriangleAlert></svg>
+                <div class="min-w-0">
+                  <div class="font-semibold leading-snug">
+                    ⚠ Зафіксовано поза межами сесії (МВО:
+                    {{ feedback.scan.registeredForMvo || 'Не вказано' }}):
+                    {{ feedback.scan.name }}
+                    <span class="font-mono font-medium text-amber-900">
+                      ({{ feedback.scan.code }})
+                    </span>
+                  </div>
+                  <div class="mt-0.5 font-mono text-[11px] text-amber-900/80 truncate">
+                    {{ feedback.scan.payload }} · {{ feedback.scan.scannedAt | date: 'HH:mm:ss' }}
+                  </div>
+                </div>
+              </div>
+              <button
+                (click)="dismissFeedback()"
+                aria-label="Закрити результат сканування"
+                class="p-0.5 text-amber-700 hover:text-amber-950 cursor-pointer shrink-0"
+                type="button"
+              >
+                <svg [size]="14" lucideX></svg>
+              </button>
+            </div>
+          }
+
+          @case ('OutOfScopeSubaccount') {
+            <div
+              aria-live="polite"
+              class="flex items-start justify-between gap-3 px-3 py-2 rounded-md border border-amber-200 border-l-[3px] border-l-amber-500 bg-amber-50 text-amber-950 text-xs"
+              role="status"
+            >
+              <div class="flex items-start gap-2 min-w-0">
+                <svg [size]="15" class="shrink-0 mt-0.5 text-amber-600" lucideTriangleAlert></svg>
+                <div class="min-w-0">
+                  <div class="font-semibold leading-snug">
+                    ⚠ Зафіксовано поза межами сесії (інший субрахунок):
+                    {{ feedback.scan.name }}
+                    <span class="font-mono font-medium text-amber-900">
+                      ({{ feedback.scan.code }})
+                    </span>
+                  </div>
+                  <div class="mt-0.5 font-mono text-[11px] text-amber-900/80 truncate">
+                    {{ feedback.scan.payload }} · {{ feedback.scan.scannedAt | date: 'HH:mm:ss' }}
+                  </div>
+                </div>
+              </div>
+              <button
+                (click)="dismissFeedback()"
+                aria-label="Закрити результат сканування"
+                class="p-0.5 text-amber-700 hover:text-amber-950 cursor-pointer shrink-0"
+                type="button"
+              >
+                <svg [size]="14" lucideX></svg>
+              </button>
+            </div>
+          }
+
+          @case ('Error') {
+            <div
+              aria-live="assertive"
+              class="flex items-start justify-between gap-3 px-3 py-2 rounded-md border border-red-200 border-l-[3px] border-l-red-600 bg-red-50 text-red-950 text-xs"
+              role="alert"
+            >
+              <div class="flex items-start gap-2 min-w-0">
+                <svg [size]="15" class="shrink-0 mt-0.5 text-red-600" lucideAlertCircle></svg>
+                <div class="min-w-0">
+                  <div class="font-semibold leading-snug">{{ feedback.message }}</div>
+                  @if (feedback.payload) {
+                    <div class="mt-0.5 font-mono text-[11px] text-red-800/80 truncate">
+                      {{ feedback.payload }}
+                    </div>
+                  }
+                </div>
+              </div>
+              <button
+                (click)="dismissFeedback()"
+                aria-label="Закрити повідомлення про помилку"
+                class="p-0.5 text-red-700 hover:text-red-950 cursor-pointer shrink-0"
+                type="button"
+              >
+                <svg [size]="14" lucideX></svg>
+              </button>
+            </div>
+          }
+        }
+      }
+
+      <!-- Manual / USB Keyboard-Wedge UA1 Input Row + Camera Toggle -->
+      @if (current.status === 'Open') {
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <form
+            (submit)="submitManualScan($event)"
+            class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 min-w-0"
+            novalidate
+          >
+            <div class="relative flex items-center flex-1 min-w-0">
+              <div
+                class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-[#7C8796]"
+              >
+                <svg [size]="15" lucideQrCode></svg>
+              </div>
+
+              <input
+                #manualPayloadInputEl
+                (input)="onManualPayloadInput($any($event.target).value)"
+                [disabled]="submittingScan()"
+                [value]="manualPayloadInput()"
+                aria-label="Код QR-мітки UA1"
+                autocomplete="off"
+                class="w-full pl-8 pr-7 py-2 sm:py-1.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] font-mono text-xs text-[#20262E] placeholder:font-sans placeholder-[#7C8796] rounded-md shadow-2xs focus:outline-none transition-all disabled:bg-[#F8F9FB] disabled:opacity-60"
+                enterkeyhint="done"
+                placeholder="Введіть або відскануйте UA1:..."
+                spellcheck="false"
+                type="text"
+              />
+
+              @if (manualPayloadInput().length > 0 && !submittingScan()) {
+                <button
+                  (click)="clearManualPayloadInput()"
+                  aria-label="Очистити поле QR-коду"
+                  class="absolute inset-y-0 right-0 pr-2 flex items-center text-[#7C8796] hover:text-[#20262E] transition-colors cursor-pointer"
+                  title="Очистити"
+                  type="button"
+                >
+                  <svg [size]="14" lucideX></svg>
+                </button>
+              }
+            </div>
+
+            <button
+              [class]="
+                canSubmitManualScan()
+                  ? 'bg-[#202124] hover:bg-[#303134] text-white cursor-pointer shadow-2xs'
+                  : 'bg-zinc-200 text-zinc-400 cursor-not-allowed'
+              "
+              [disabled]="!canSubmitManualScan()"
+              class="inline-flex items-center justify-center gap-1.5 px-4 py-2 sm:py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+              type="submit"
+            >
+              @if (submittingScan()) {
+                <svg [size]="13" class="animate-spin" lucideRotateCw></svg>
+                <span>Фіксація…</span>
+              } @else {
+                <svg [size]="13" lucideCheck></svg>
+                <span>Зафіксувати</span>
+              }
+            </button>
+          </form>
+
+          <button
+            (click)="toggleCamera()"
+            [attr.aria-expanded]="cameraOpen()"
+            [class]="
+              cameraOpen()
+                ? 'bg-[#202124] hover:bg-[#303134] text-white border-[#202124]'
+                : 'bg-white hover:bg-[#E9EDF2] text-[#20262E] border-[#D7DCE2]'
+            "
+            class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 border rounded-md text-xs font-semibold shadow-2xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            type="button"
+          >
+            @if (cameraOpen()) {
+              <svg [size]="14" lucideCameraOff></svg>
+              <span>Вимкнути камеру</span>
+            } @else {
+              <svg [size]="14" lucideCamera></svg>
+              <span>Увімкнути камеру</span>
+            }
+          </button>
+        </div>
+
+        <!-- Mobile / Webcam QR Scanner Panel -->
+        @if (cameraOpen()) {
+          <app-qr-camera-scanner
+            (scanned)="onQrDetected($event)"
+            [disabled]="submittingScan()"
+          />
+        }
+      }
+    </section>
+  }
+
+  <!-- Desktop / Projector Chronological Scan Feed Table -->
+  <div
+    class="hidden md:block flex-1 min-h-0 overflow-auto bg-white focus:outline-none"
+    style="scrollbar-gutter: stable"
+  >
+    <table class="w-full min-w-[900px] table-fixed text-left border-collapse text-xs">
+      <thead class="sticky top-0 bg-[#E9EDF2] border-b border-[#C8D0D9] z-10">
+        <tr class="text-[11px] font-semibold text-[#344054] uppercase tracking-wider whitespace-nowrap">
+          <th class="py-2.5 pl-4 pr-2 w-10 font-normal text-[#667085]">#</th>
+          <th class="py-2.5 px-3 w-52">Результат</th>
+          <th class="py-2.5 px-3">Найменування</th>
+          <th class="py-2.5 px-3 w-36">Інв. код</th>
+          <th class="py-2.5 px-3 w-64">QR-мітка</th>
+          <th class="py-2.5 px-3 w-24">Час</th>
+          <th class="py-2.5 pl-3 pr-4 w-40">Сканував</th>
+        </tr>
+      </thead>
+
+      <tbody class="divide-y divide-[#E1E5EA] bg-white">
+        @for (scan of current.scans; track scan.scanId; let idx = $index) {
+          <tr
+            [class]="
+              isOutOfScope(scan)
+                ? 'bg-amber-50/35 hover:bg-amber-50/60 border-l-amber-500'
+                : 'bg-white hover:bg-[#F5F7FA] border-l-transparent'
+            "
+            class="border-l-[3px] text-[#344054] transition-colors h-10"
+          >
+            <td class="py-2 pl-4 pr-2 font-mono text-[#7C8796] text-[11px]">
+              {{ current.scans.length - idx }}
+            </td>
+
+            <td class="py-2 px-3">
+              @if (scan.outcome === 'Matched') {
+                <span
+                  class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-medium whitespace-nowrap"
+                >
+                  <svg [size]="12" class="shrink-0 text-emerald-600" lucideCircleCheck></svg>
+                  <span>Знайдено</span>
+                </span>
+              } @else {
+                <span
+                  [title]="getOutcomeLabel(scan)"
+                  class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium max-w-full"
+                >
+                  <svg [size]="12" class="shrink-0 text-amber-600" lucideTriangleAlert></svg>
+                  <span class="truncate">{{ getOutcomeLabel(scan) }}</span>
+                </span>
+              }
+            </td>
+
+            <td class="py-2 px-3 text-[#20262E]">
+              <div [title]="scan.name" class="line-clamp-1 font-semibold text-[12px]">
+                {{ scan.name }}
+              </div>
+            </td>
+
+            <td class="py-2 px-3 font-mono text-[#344054] truncate">
+              <span [title]="scan.code">{{ scan.code }}</span>
+            </td>
+
+            <td class="py-2 px-3 font-mono text-[11px] text-[#667085] truncate">
+              <span [title]="scan.payload">{{ scan.payload }}</span>
+            </td>
+
+            <td
+              [title]="scan.scannedAt | date: 'dd.MM.yyyy HH:mm:ss'"
+              class="py-2 px-3 font-mono text-[11px] text-[#475467] whitespace-nowrap"
+            >
+              {{ scan.scannedAt | date: 'HH:mm:ss' }}
+            </td>
+
+            <td class="py-2 pl-3 pr-4 text-[#667085] truncate">
+              <span [title]="scan.scannedByName">{{ scan.scannedByName }}</span>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td class="py-16 text-center text-[#7C8796]" colspan="7">
+              <div class="inline-flex p-3 rounded-full bg-[#E9EDF2] text-[#667085] mb-2">
+                <svg [size]="20" lucideInbox></svg>
+              </div>
+              <div class="text-xs font-medium text-[#20262E]">Сканів ще немає</div>
+              <div class="text-[11px] text-[#7C8796] mt-0.5">
+                @if (current.status === 'Open') {
+                  Нові скани з’являтимуться в цій стрічці автоматично кожні 3 секунди
+                } @else {
+                  У цій завершеній сесії не було зафіксовано жодного скану
+                }
+              </div>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Mobile Compact Scan Feed -->
+  <div class="md:hidden bg-white divide-y divide-[#E1E5EA]">
+    @for (scan of current.scans; track scan.scanId) {
+      <div
+        [class]="
+          isOutOfScope(scan)
+            ? 'bg-amber-50/35 border-l-amber-500'
+            : 'bg-white border-l-transparent'
+        "
+        class="px-4 py-2.5 border-l-[3px]"
+      >
+        <div class="flex items-center justify-between gap-2">
+          @if (scan.outcome === 'Matched') {
+            <span
+              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-medium"
+            >
+              <svg [size]="11" class="shrink-0 text-emerald-600" lucideCircleCheck></svg>
+              <span>Знайдено</span>
+            </span>
+          } @else {
+            <span
+              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium min-w-0"
+            >
+              <svg [size]="11" class="shrink-0 text-amber-600" lucideTriangleAlert></svg>
+              <span class="truncate">{{ getOutcomeLabel(scan) }}</span>
+            </span>
+          }
+
+          <span class="font-mono text-[11px] text-[#667085] shrink-0">
+            {{ scan.scannedAt | date: 'HH:mm:ss' }}
+          </span>
+        </div>
+
+        <div class="mt-1 text-xs font-semibold text-[#20262E] leading-snug">
+          {{ scan.name }}
+        </div>
+
+        <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#667085]">
+          <span class="font-mono text-[#344054]">{{ scan.code }}</span>
+          <span class="text-[#C8D0D9]">·</span>
+          <span class="truncate">{{ scan.scannedByName }}</span>
+        </div>
+
+        <div class="mt-0.5 font-mono text-[10px] text-[#7C8796] truncate">
+          {{ scan.payload }}
+        </div>
+      </div>
+    } @empty {
+      <div class="py-14 px-4 text-center text-[#7C8796]">
+        <div class="inline-flex p-3 rounded-full bg-[#E9EDF2] text-[#667085] mb-2">
+          <svg [size]="20" lucideInbox></svg>
+        </div>
+        <div class="text-xs font-medium text-[#20262E]">Сканів ще немає</div>
+        <div class="text-[11px] text-[#7C8796] mt-0.5">
+          @if (current.status === 'Open') {
+            Нові скани з’являтимуться автоматично кожні 3 секунди
+          } @else {
+            У цій завершеній сесії не було зафіксовано жодного скану
+          }
+        </div>
+      </div>
+    }
+  </div>
+
+  </div>
+
+  <!-- Pinned Bottom Summary Bar (matches Inventory List footer) -->
+  <div
+    class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 bg-[#F8F9FB] border-t border-[#D7DCE2] text-xs text-[#475467] shrink-0"
+  >
+    <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+      <span>
+        Всього сканів:
+        <strong class="font-bold text-[#20262E]">{{ totalScans() | number }}</strong>
+      </span>
+      <span class="text-[#D7DCE2]">·</span>
+      <span class="text-[#667085]">
+        Почато <span class="font-mono">{{ current.startedAt | date: 'dd.MM.yyyy HH:mm' }}</span>
+      </span>
+      <span class="hidden sm:inline text-[#D7DCE2]">·</span>
+      <span class="hidden sm:inline text-[#667085]">{{ current.createdByName }}</span>
+    </div>
+
+    <div class="text-[11px] text-[#667085]">
+      @if (current.status === 'Open') {
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
+          <span>Автооновлення кожні 3 с</span>
+        </span>
+      } @else if (current.completedAt) {
+        <span>
+          Завершено
+          <span class="font-mono">{{ current.completedAt | date: 'dd.MM.yyyy HH:mm' }}</span>
+        </span>
+      }
+    </div>
+  </div>
+}
