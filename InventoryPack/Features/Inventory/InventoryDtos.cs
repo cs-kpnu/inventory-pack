@@ -25,7 +25,8 @@ public record InventorySessionSummaryDto(
     DateTime? CompletedAt,
     int TotalScans,
     int MatchedScans,
-    int OutOfScopeScans
+    int OutOfScopeScans,
+    int RegisteredInScopeAssets = 0
 );
 
 public record InventoryScanItemDto(

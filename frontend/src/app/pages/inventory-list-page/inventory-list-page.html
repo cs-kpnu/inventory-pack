@@ -1,0 +1,522 @@
+<!-- Toolbar (matches Catalog LedgerToolbar) -->
+<div
+  class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-2 bg-[#F8F9FB] border-b border-[#D7DCE2] shrink-0 text-[#344054]"
+>
+  <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 flex-1 sm:flex-initial min-w-0">
+    <!-- Search Input (matches LedgerSearch) -->
+    <div class="relative flex items-center w-full sm:w-64 min-w-0">
+      <div
+        class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-[#7C8796]"
+      >
+        <svg [size]="15" lucideSearch></svg>
+      </div>
+
+      <input
+        (input)="setSearchQuery($any($event.target).value)"
+        (keydown.escape)="clearSearch()"
+        [value]="searchQuery()"
+        aria-label="Пошук сесій інвентаризації"
+        class="w-full pl-8 pr-7 py-1.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] text-xs font-normal text-[#20262E] placeholder-[#7C8796] rounded-md shadow-2xs focus:outline-none transition-all"
+        placeholder="Пошук (назва, МВО, субрахунок)..."
+        type="text"
+      />
+
+      @if (searchQuery().length > 0) {
+        <button
+          (click)="clearSearch()"
+          aria-label="Очистити пошук"
+          class="absolute inset-y-0 right-0 pr-2 flex items-center text-[#7C8796] hover:text-[#20262E] transition-colors cursor-pointer"
+          title="Очистити"
+          type="button"
+        >
+          <svg [size]="14" lucideX></svg>
+        </button>
+      }
+    </div>
+
+    <!-- Segmented Status Filter (matches StatusFilterBar) -->
+    <div
+      aria-label="Фільтр за статусом сесії"
+      class="inline-flex items-center p-0.5 bg-[#E9EDF2] border border-[#D7DCE2] rounded-lg text-xs font-medium gap-0.5 shrink-0"
+      role="group"
+    >
+      @for (option of statusOptions; track option.value) {
+        <button
+          (click)="setStatusFilter(option.value)"
+          [class]="
+            statusFilter() === option.value
+              ? 'bg-white text-[#20262E] shadow-xs font-semibold'
+              : 'text-[#475467] hover:text-[#20262E] hover:bg-[#D7DCE2]/60'
+          "
+          class="px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap"
+          type="button"
+        >
+          {{ option.label }}
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- Right Controls (matches LedgerToolbar right side) -->
+  <div
+    class="flex items-center gap-2 sm:gap-2.5 text-xs text-[#475467] flex-wrap justify-between sm:justify-end w-full sm:w-auto"
+  >
+    <button
+      (click)="openCreateModal()"
+      class="inline-flex items-center gap-1.5 px-3 py-1 bg-[#202124] hover:bg-[#303134] text-white rounded-md text-xs font-semibold shadow-2xs transition-colors cursor-pointer whitespace-nowrap"
+      type="button"
+    >
+      <svg [size]="13" lucidePlus></svg>
+      <span>Нова інвентаризація</span>
+    </button>
+
+    <div class="flex items-center gap-2 sm:gap-3 ml-auto sm:ml-0">
+      <div class="hidden sm:block h-4 w-px bg-[#D7DCE2]"></div>
+      <span class="text-[#667085] whitespace-nowrap">
+        Всього:
+        <span class="font-semibold text-[#20262E]">{{ filteredSessions().length | number }}</span>
+      </span>
+
+      <div class="h-4 w-px bg-[#D7DCE2]"></div>
+
+      <button
+        (click)="loadSessions()"
+        [disabled]="loading()"
+        aria-label="Оновити список сесій"
+        class="p-1.5 text-[#475467] hover:text-[#20262E] bg-white border border-[#D7DCE2] hover:bg-[#E9EDF2] rounded-md shadow-2xs transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+        title="Оновити"
+        type="button"
+      >
+        <svg [class.animate-spin]="loading()" [size]="14" lucideRotateCw></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Error Banner (matches CatalogPage error banner) -->
+@if (loadError(); as error) {
+  <div
+    class="px-4 py-2 bg-red-100/80 border-b border-red-200 text-red-900 text-xs font-medium flex items-center justify-between shrink-0"
+    role="alert"
+  >
+    <span>{{ error }}</span>
+    <button
+      (click)="loadSessions()"
+      class="underline hover:no-underline font-semibold cursor-pointer"
+      type="button"
+    >
+      Повторити
+    </button>
+  </div>
+}
+
+<!-- Desktop Spreadsheet Table (matches LedgerTable) -->
+<div
+  class="hidden md:block flex-1 min-h-0 overflow-auto bg-white focus:outline-none"
+  style="scrollbar-gutter: stable"
+>
+  <table class="w-full min-w-[960px] table-fixed text-left border-collapse text-xs">
+    <thead class="sticky top-0 bg-[#E9EDF2] border-b border-[#C8D0D9] z-10">
+      <tr class="text-[11px] font-semibold text-[#344054] uppercase tracking-wider whitespace-nowrap">
+        <th class="py-2.5 pl-4 pr-2 w-10 font-normal text-[#667085]">#</th>
+        <th class="py-2.5 px-3 w-20">Рахунок</th>
+        <th class="py-2.5 px-3">Назва сесії</th>
+        <th class="py-2.5 px-3 w-40">МВО</th>
+        <th class="py-2.5 px-3 w-24">Статус</th>
+        <th class="py-2.5 px-3 w-24 text-right">Знайдено</th>
+        <th class="py-2.5 px-3 w-32">Почато</th>
+        <th class="py-2.5 pl-3 pr-4 w-40">Автор</th>
+      </tr>
+    </thead>
+
+    <tbody class="divide-y divide-[#E1E5EA] bg-white">
+      @for (session of filteredSessions(); track session.id; let idx = $index) {
+        <tr
+          (click)="openSession(session.id)"
+          class="bg-white hover:bg-[#F5F7FA] border-l-[3px] border-l-transparent text-[#344054] cursor-pointer transition-colors h-10 group"
+        >
+          <td class="py-2 pl-4 pr-2 font-mono text-[#7C8796] text-[11px]">
+            {{ idx + 1 }}
+          </td>
+
+          <td class="py-2 px-3 font-mono text-[#475467]">
+            @if (session.scopeSubaccount) {
+              <span>{{ session.scopeSubaccount }}</span>
+            } @else {
+              <span class="font-sans text-[#7C8796] italic">Усі</span>
+            }
+          </td>
+
+          <td class="py-2 px-3 text-[#20262E]">
+            <a
+              (click)="$event.stopPropagation()"
+              [routerLink]="['/inventory', session.id]"
+              [title]="session.title"
+              class="line-clamp-1 font-semibold text-[12px] text-[#20262E] group-hover:underline"
+            >
+              {{ session.title }}
+            </a>
+          </td>
+
+          <td class="py-2 px-3 text-[#475467] truncate">
+            @if (session.scopeMvo) {
+              <span [title]="session.scopeMvo">{{ session.scopeMvo }}</span>
+            } @else {
+              <span class="text-[#7C8796] italic">Усі МВО</span>
+            }
+          </td>
+
+          <td class="py-2 px-3 whitespace-nowrap">
+            @if (session.status === 'Open') {
+              <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#20262E]">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0"></span>
+                <span>Триває</span>
+              </span>
+            } @else {
+              <span class="inline-flex items-center gap-1.5 text-[11px] text-[#667085]">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#98A2B3] shrink-0"></span>
+                <span>Завершено</span>
+              </span>
+            }
+          </td>
+
+          <td
+            [title]="
+              'Знайдено ' +
+              session.matchedScans +
+              ' із ' +
+              session.registeredInScopeAssets +
+              ' зареєстрованих QR-міток'
+            "
+            class="py-2 px-3 text-right font-mono whitespace-nowrap"
+          >
+            <span
+              [class]="
+                session.registeredInScopeAssets > 0 &&
+                session.matchedScans >= session.registeredInScopeAssets
+                  ? 'text-emerald-700 font-semibold'
+                  : 'text-[#20262E] font-medium'
+              "
+            >
+              {{ session.matchedScans | number }}
+            </span>
+            <span class="text-[#98A2B3]"> / {{ session.registeredInScopeAssets | number }}</span>
+          </td>
+
+          <td class="py-2 px-3 font-mono text-[11px] text-[#475467] whitespace-nowrap">
+            {{ session.startedAt | date: 'dd.MM.yyyy HH:mm' }}
+          </td>
+
+          <td class="py-2 pl-3 pr-4 text-[#667085] truncate">
+            <span [title]="session.createdByName">{{ session.createdByName }}</span>
+          </td>
+        </tr>
+      } @empty {
+        @if (loading()) {
+          <tr>
+            <td class="py-16 text-center text-[#7C8796]" colspan="8">
+              <div class="inline-flex items-center gap-2 text-xs text-[#667085]">
+                <svg [size]="15" class="animate-spin" lucideRotateCw></svg>
+                <span>Завантаження сесій інвентаризації…</span>
+              </div>
+            </td>
+          </tr>
+        } @else {
+          <tr>
+            <td class="py-16 text-center text-[#7C8796]" colspan="8">
+              <div class="inline-flex p-3 rounded-full bg-[#E9EDF2] text-[#667085] mb-2">
+                <svg [size]="20" lucideInbox></svg>
+              </div>
+              @if (hasActiveFilters()) {
+                <div class="text-xs font-medium text-[#20262E]">Сесій не знайдено</div>
+                <div class="text-[11px] text-[#7C8796] mt-0.5">
+                  Спробуйте змінити фільтр або пошуковий запит
+                </div>
+                <button
+                  (click)="resetFilters()"
+                  class="mt-2.5 text-xs font-semibold text-[#475467] hover:text-[#20262E] underline hover:no-underline cursor-pointer"
+                  type="button"
+                >
+                  Скинути фільтри
+                </button>
+              } @else {
+                <div class="text-xs font-medium text-[#20262E]">Сесій інвентаризації ще немає</div>
+                <div class="text-[11px] text-[#7C8796] mt-0.5">
+                  Натисніть «Нова інвентаризація» у панелі зверху, щоб почати сканування
+                </div>
+              }
+            </td>
+          </tr>
+        }
+      }
+    </tbody>
+  </table>
+</div>
+
+<!-- Mobile Compact List (matches quiet project palette) -->
+<div class="md:hidden flex-1 min-h-0 overflow-auto bg-white divide-y divide-[#E1E5EA]">
+  @for (session of filteredSessions(); track session.id) {
+    <a
+      [routerLink]="['/inventory', session.id]"
+      class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[#F5F7FA] active:bg-[#E9EDF2]/60 transition-colors"
+    >
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-2">
+          <span
+            [class]="session.status === 'Open' ? 'bg-emerald-600' : 'bg-[#98A2B3]'"
+            class="w-1.5 h-1.5 rounded-full shrink-0"
+          ></span>
+          <span class="font-semibold text-xs text-[#20262E] truncate">
+            {{ session.title }}
+          </span>
+        </div>
+
+        <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#475467]">
+          @if (session.scopeMvo) {
+            <span>{{ session.scopeMvo }}</span>
+          } @else {
+            <span class="text-[#7C8796] italic">Усі МВО</span>
+          }
+          @if (session.scopeSubaccount) {
+            <span class="text-[#C8D0D9]">·</span>
+            <span class="font-mono">Рах. {{ session.scopeSubaccount }}</span>
+          }
+          <span class="text-[#C8D0D9]">·</span>
+          <span class="font-mono text-[#667085]">
+            {{ session.startedAt | date: 'dd.MM.yyyy HH:mm' }}
+          </span>
+        </div>
+
+        <div class="mt-1 flex items-center gap-2 text-[11px] text-[#667085]">
+          <span>
+            Знайдено:
+            <strong
+              [class]="
+                session.registeredInScopeAssets > 0 &&
+                session.matchedScans >= session.registeredInScopeAssets
+                  ? 'text-emerald-700'
+                  : 'text-[#20262E]'
+              "
+              class="font-mono"
+            >
+              {{ session.matchedScans }}
+            </strong>
+            <span class="font-mono text-[#98A2B3]"> / {{ session.registeredInScopeAssets }}</span>
+          </span>
+          <span class="text-[#C8D0D9]">·</span>
+          <span class="truncate">{{ session.createdByName }}</span>
+        </div>
+      </div>
+
+      <svg [size]="14" class="shrink-0 text-[#98A2B3]" lucideChevronRight></svg>
+    </a>
+  } @empty {
+    <div class="py-16 px-4 text-center text-[#7C8796]">
+      @if (loading()) {
+        <div class="inline-flex items-center gap-2 text-xs text-[#667085]">
+          <svg [size]="15" class="animate-spin" lucideRotateCw></svg>
+          <span>Завантаження…</span>
+        </div>
+      } @else {
+        <div class="inline-flex p-3 rounded-full bg-[#E9EDF2] text-[#667085] mb-2">
+          <svg [size]="20" lucideInbox></svg>
+        </div>
+        <div class="text-xs font-medium text-[#20262E]">
+          {{ hasActiveFilters() ? 'Сесій не знайдено' : 'Сесій інвентаризації ще немає' }}
+        </div>
+        <div class="text-[11px] text-[#7C8796] mt-0.5">
+          {{
+            hasActiveFilters()
+              ? 'Спробуйте змінити фільтр або пошуковий запит'
+              : 'Натисніть «Нова інвентаризація», щоб почати'
+          }}
+        </div>
+      }
+    </div>
+  }
+</div>
+
+<!-- Pinned Bottom Summary Bar (matches LedgerPagination frame) -->
+<div
+  class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 bg-[#F8F9FB] border-t border-[#D7DCE2] text-xs text-[#475467] shrink-0"
+>
+  <div>
+    Показано
+    <strong class="font-bold text-[#20262E]">{{ filteredSessions().length | number }}</strong>
+    з
+    <strong class="font-bold text-[#20262E]">{{ sessions().length | number }}</strong>
+  </div>
+
+  <div class="flex items-center gap-3 text-[#667085]">
+    <span>
+      Активних:
+      <strong class="font-semibold text-[#20262E]">{{ openSessionCount() | number }}</strong>
+    </span>
+    <span class="text-[#D7DCE2]">·</span>
+    <span>
+      Завершених:
+      <strong class="font-semibold text-[#20262E]">
+        {{ sessions().length - openSessionCount() | number }}
+      </strong>
+    </span>
+  </div>
+</div>
+
+<!-- Create Session Modal (matches AssetRegistrationDialog) -->
+@if (createModalOpen()) {
+  <div
+    (click)="closeCreateModal()"
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+  >
+    <section
+      (click)="$event.stopPropagation()"
+      aria-labelledby="create-inventory-session-title"
+      aria-modal="true"
+      class="flex w-full max-w-md flex-col overflow-hidden rounded-xl border border-[#D7DCE2] bg-white shadow-2xl"
+      role="dialog"
+    >
+      <header
+        class="flex items-center justify-between border-b border-[#D7DCE2] bg-[#F8F9FB] px-5 py-3 shrink-0"
+      >
+        <div class="flex items-center gap-2.5">
+          <div
+            class="w-6 h-6 rounded bg-[#202124] text-white flex items-center justify-center font-bold text-xs"
+          >
+            <svg [size]="14" lucidePlus></svg>
+          </div>
+          <h2 class="text-sm font-semibold text-[#20262E]" id="create-inventory-session-title">
+            Нова інвентаризація
+          </h2>
+        </div>
+
+        <button
+          (click)="closeCreateModal()"
+          [disabled]="submitting()"
+          aria-label="Закрити"
+          class="rounded p-1 text-[#667085] hover:text-[#20262E] hover:bg-black/5 transition-colors cursor-pointer disabled:opacity-40"
+          type="button"
+        >
+          <svg [size]="18" lucideX></svg>
+        </button>
+      </header>
+
+      <form (submit)="submitCreateSession($event)" novalidate>
+        <div class="space-y-3.5 px-5 py-4 text-xs bg-white">
+          <!-- Scope MVO -->
+          <div>
+            <label class="block font-medium text-[#344054] mb-1" for="session-scope-mvo">
+              МВО (необов'язково)
+            </label>
+
+            @if (hasMvoDropdown()) {
+              <select
+                (change)="onMvoChange($any($event.target).value)"
+                [disabled]="submitting()"
+                [value]="scopeMvoInput()"
+                class="w-full py-1.5 px-2.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] rounded-md text-xs text-[#20262E] shadow-2xs outline-none transition-all cursor-pointer"
+                id="session-scope-mvo"
+              >
+                <option value="">Усі МВО</option>
+                @for (item of mvos()!; track item.mvo) {
+                  <option [value]="item.mvo">
+                    {{ item.mvo }} ({{ item.ledgerEntryCount }})
+                  </option>
+                }
+              </select>
+            } @else {
+              <input
+                (input)="onMvoChange($any($event.target).value)"
+                [disabled]="submitting()"
+                [value]="scopeMvoInput()"
+                class="w-full py-1.5 px-2.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] rounded-md text-xs text-[#20262E] placeholder-[#7C8796] shadow-2xs outline-none transition-all"
+                id="session-scope-mvo"
+                maxlength="150"
+                placeholder="Усі МВО (або введіть ПІБ, напр. Іванчук М.І.)"
+                type="text"
+              />
+            }
+            @if (mvosLoading()) {
+              <p class="mt-1 text-[11px] text-[#7C8796]">Завантаження списку МВО…</p>
+            }
+          </div>
+
+          <!-- Session Title -->
+          <div>
+            <label class="block font-medium text-[#344054] mb-1" for="session-title">
+              Назва сесії <span class="text-rose-600">*</span>
+            </label>
+            <input
+              (input)="onTitleChange($any($event.target).value)"
+              [disabled]="submitting()"
+              [value]="titleInput()"
+              class="w-full py-1.5 px-2.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] rounded-md text-xs text-[#20262E] placeholder-[#7C8796] shadow-2xs outline-none transition-all"
+              id="session-title"
+              maxlength="200"
+              placeholder="Наприклад: Інвентаризація — Іванчук М.І."
+              required
+              type="text"
+            />
+          </div>
+
+          <!-- Scope Subaccount -->
+          <div>
+            <label class="block font-medium text-[#344054] mb-1" for="session-scope-subaccount">
+              Рахунок / субрахунок (необов'язково)
+            </label>
+            <input
+              (input)="onSubaccountChange($any($event.target).value)"
+              [disabled]="submitting()"
+              [value]="scopeSubaccountInput()"
+              class="w-full py-1.5 px-2.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] rounded-md font-mono text-xs text-[#20262E] placeholder:font-sans placeholder-[#7C8796] shadow-2xs outline-none transition-all"
+              id="session-scope-subaccount"
+              maxlength="32"
+              placeholder="Наприклад: 1014, 1113 (порожньо — усі)"
+              type="text"
+            />
+          </div>
+
+          @if (formError(); as err) {
+            <div
+              class="flex items-center gap-1.5 text-xs font-medium text-rose-600"
+              role="alert"
+            >
+              <svg [size]="13" class="shrink-0" lucideAlertCircle></svg>
+              <span>{{ err }}</span>
+            </div>
+          }
+        </div>
+
+        <footer
+          class="flex items-center justify-end gap-2 border-t border-[#D7DCE2] bg-[#F8F9FB] px-5 py-3 shrink-0"
+        >
+          <button
+            (click)="closeCreateModal()"
+            [disabled]="submitting()"
+            class="px-3.5 py-1.5 border border-[#D7DCE2] bg-white hover:bg-[#E9EDF2] text-[#344054] rounded-md text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40"
+            type="button"
+          >
+            Скасувати
+          </button>
+
+          <button
+            [class]="
+              canSubmit()
+                ? 'bg-[#202124] hover:bg-[#303134] text-white cursor-pointer shadow-xs'
+                : 'bg-zinc-200 text-zinc-400 cursor-not-allowed border border-transparent'
+            "
+            [disabled]="!canSubmit()"
+            class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md text-xs font-semibold transition-all"
+            type="submit"
+          >
+            @if (submitting()) {
+              <svg [size]="13" class="animate-spin" lucideRotateCw></svg>
+              <span>Створення…</span>
+            } @else {
+              <span>Почати інвентаризацію</span>
+            }
+          </button>
+        </footer>
+      </form>
+    </section>
+  </div>
+}
