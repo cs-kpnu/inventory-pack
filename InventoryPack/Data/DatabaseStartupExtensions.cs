@@ -1,3 +1,4 @@
+using InventoryPack.Features.Auth;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -53,6 +54,8 @@ public static class DatabaseStartupExtensions
         {
             await db.Database.ExecuteSqlRawAsync(PostgresFunctionsSql);
         }
+
+        await UserSeeder.SeedAsync(db, app.Configuration, app.Environment.IsDevelopment());
     }
 
     internal static string BuildPostgresConnectionString(string databaseUrl)

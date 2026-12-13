@@ -4,6 +4,7 @@ using InventoryPack.Features.Assets;
 using InventoryPack.Features.Assets.Handlers;
 using InventoryPack.Features.Assets.Import;
 using InventoryPack.Features.Assets.Import.Excel;
+using InventoryPack.Features.Auth;
 using InventoryPack.Features.LedgerEntries;
 using InventoryPack.Features.LedgerEntries.Handlers;
 using InventoryPack.Features.RejectedRows;
@@ -27,6 +28,7 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
+    app.UseMiddleware<DevBypassAuthMiddleware>();
     app.MapOpenApi();
     app.MapHealthEndpoints();
 }
