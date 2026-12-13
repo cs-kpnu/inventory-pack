@@ -1,0 +1,64 @@
+namespace InventoryPack.Features.Inventory;
+
+public enum ScanOutcome
+{
+    Matched,
+    Duplicate,
+    OutOfScopeMvo,
+    OutOfScopeSubaccount
+}
+
+public record CreateInventorySessionRequest(
+    string Title,
+    string? ScopeMvo,
+    string? ScopeSubaccount
+);
+
+public record InventorySessionSummaryDto(
+    Guid Id,
+    string Title,
+    string? ScopeMvo,
+    string? ScopeSubaccount,
+    string Status,
+    string CreatedByName,
+    DateTime StartedAt,
+    DateTime? CompletedAt,
+    int TotalScans,
+    int MatchedScans,
+    int OutOfScopeScans
+);
+
+public record InventoryScanItemDto(
+    Guid ScanId,
+    Guid AssetId,
+    string Payload,
+    string Code,
+    string Name,
+    string? RegisteredForMvo,
+    string Outcome,
+    string ScannedByName,
+    DateTime ScannedAt
+);
+
+public record InventorySessionDetailDto(
+    Guid Id,
+    string Title,
+    string? ScopeMvo,
+    string? ScopeSubaccount,
+    string Status,
+    string CreatedByName,
+    DateTime StartedAt,
+    DateTime? CompletedAt,
+    int ExpectedLedgerRows,
+    int RegisteredInScopeAssets,
+    int MatchedScans,
+    int OutOfScopeScans,
+    IReadOnlyList<InventoryScanItemDto> Scans
+);
+
+public record RecordInventoryScanRequest(string Payload);
+
+public record RecordInventoryScanResponse(
+    string Outcome,
+    InventoryScanItemDto Scan
+);
