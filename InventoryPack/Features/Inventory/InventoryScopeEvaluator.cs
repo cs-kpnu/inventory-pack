@@ -38,6 +38,37 @@ internal static class InventoryScopeEvaluator
         return query;
     }
 
+    public static Task<int> CountRegisteredInScopeAssetsAsync(
+        AppDbContext db,
+        string? scopeMvo,
+        string? scopeSubaccount,
+        CancellationToken ct)
+    {
+        var inScopeLedgerEntries = ApplyLedgerEntryScope(
+            db.LedgerEntries.AsNoTracking(),
+            scopeMvo,
+            scopeSubaccount);
+
+        var inScopeCodeGroupIds = db.LedgerEntryCodes
+            .AsNoTracking()
+            .Where(lec => inScopeLedgerEntries.Any(e => e.Id == lec.LedgerEntryId))
+            .Select(lec => lec.CodeGroupId)
+            .Distinct();
+
+        var registeredAssetsQuery = db.Assets
+            .AsNoTracking()
+            .Where(a => inScopeCodeGroupIds.Contains(a.CodeGroupId));
+
+        if (scopeMvo is not null)
+        {
+            registeredAssetsQuery = registeredAssetsQuery.Where(a =>
+                a.RegisteredForMvo != null &&
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, scopeMvo));
+        }
+
+        return registeredAssetsQuery.CountAsync(ct);
+    }
+
     public static bool IsLedgerEntryInScope(
         string? entryMvo,
         string entrySubaccount,

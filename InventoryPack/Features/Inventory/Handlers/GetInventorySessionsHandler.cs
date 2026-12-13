@@ -45,9 +45,24 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
             codeGroupIds,
             ct);
 
+        Dictionary<(string MvoKey, string SubaccountKey), int> registeredCountsByScope = [];
         List<InventorySessionSummaryDto> result = new(sessions.Count);
         foreach (var session in sessions)
         {
+            var scopeKey = (
+                session.ScopeMvo?.ToUpperInvariant() ?? string.Empty,
+                session.ScopeSubaccount?.ToUpperInvariant() ?? string.Empty);
+
+            if (!registeredCountsByScope.TryGetValue(scopeKey, out var registeredInScopeAssets))
+            {
+                registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
+                    db,
+                    session.ScopeMvo,
+                    session.ScopeSubaccount,
+                    ct);
+                registeredCountsByScope[scopeKey] = registeredInScopeAssets;
+            }
+
             var matched = 0;
             var outOfScope = 0;
 
@@ -84,7 +99,8 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
                 InventoryScopeEvaluator.SpecifyUtc(session.CompletedAt),
                 session.Scans.Count,
                 matched,
-                outOfScope));
+                outOfScope,
+                registeredInScopeAssets));
         }
 
         return result;

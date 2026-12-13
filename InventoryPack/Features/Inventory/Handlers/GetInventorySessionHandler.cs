@@ -37,24 +37,11 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
 
         var expectedLedgerRows = await inScopeLedgerEntries.CountAsync(ct);
 
-        var inScopeCodeGroupIds = db.LedgerEntryCodes
-            .AsNoTracking()
-            .Where(lec => inScopeLedgerEntries.Any(e => e.Id == lec.LedgerEntryId))
-            .Select(lec => lec.CodeGroupId)
-            .Distinct();
-
-        var registeredAssetsQuery = db.Assets
-            .AsNoTracking()
-            .Where(a => inScopeCodeGroupIds.Contains(a.CodeGroupId));
-
-        if (session.ScopeMvo is not null)
-        {
-            registeredAssetsQuery = registeredAssetsQuery.Where(a =>
-                a.RegisteredForMvo != null &&
-                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, session.ScopeMvo));
-        }
-
-        var registeredInScopeAssets = await registeredAssetsQuery.CountAsync(ct);
+        var registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
+            db,
+            session.ScopeMvo,
+            session.ScopeSubaccount,
+            ct);
 
         var rawScans = await db.InventoryScans
             .AsNoTracking()

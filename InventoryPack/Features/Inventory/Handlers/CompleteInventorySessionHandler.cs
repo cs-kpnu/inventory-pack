@@ -69,6 +69,12 @@ public sealed class CompleteInventorySessionHandler(AppDbContext db)
             }
         }
 
+        var registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
+            db,
+            session.ScopeMvo,
+            session.ScopeSubaccount,
+            ct);
+
         return new InventorySessionSummaryDto(
             session.Id,
             session.Title,
@@ -80,6 +86,7 @@ public sealed class CompleteInventorySessionHandler(AppDbContext db)
             InventoryScopeEvaluator.SpecifyUtc(session.CompletedAt),
             scans.Count,
             matched,
-            outOfScope);
+            outOfScope,
+            registeredInScopeAssets);
     }
 }

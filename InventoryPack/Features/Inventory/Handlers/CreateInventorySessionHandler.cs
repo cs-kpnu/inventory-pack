@@ -74,6 +74,12 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
         db.InventorySessions.Add(session);
         await db.SaveChangesAsync(ct);
 
+        var registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
+            db,
+            session.ScopeMvo,
+            session.ScopeSubaccount,
+            ct);
+
         var dto = new InventorySessionSummaryDto(
             session.Id,
             session.Title,
@@ -85,7 +91,8 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
             InventoryScopeEvaluator.SpecifyUtc(session.CompletedAt),
             TotalScans: 0,
             MatchedScans: 0,
-            OutOfScopeScans: 0);
+            OutOfScopeScans: 0,
+            RegisteredInScopeAssets: registeredInScopeAssets);
 
         return new CreateInventorySessionResult.Success(dto);
     }
