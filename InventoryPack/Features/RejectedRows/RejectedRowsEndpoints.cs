@@ -7,12 +7,14 @@ public static class RejectedRowsEndpoints
 {
     public static void MapRejectedRowsEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/rejected-rows", GetPagedAsync)
-            .WithTags("RejectedRows")
+        var group = app.MapGroup("/api/rejected-rows")
+            .RequireAuthorization()
+            .WithTags("RejectedRows");
+
+        group.MapGet("/", GetPagedAsync)
             .WithSummary("Get paginated rejected rows with search and reason filtering");
 
-        app.MapGet("/api/rejected-rows/{id:guid}", GetByIdAsync)
-            .WithTags("RejectedRows")
+        group.MapGet("/{id:guid}", GetByIdAsync)
             .WithSummary("Get a rejected row by its ID");
     }
 

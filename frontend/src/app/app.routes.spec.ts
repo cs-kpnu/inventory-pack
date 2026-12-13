@@ -1,3 +1,4 @@
+import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -13,12 +14,33 @@ import { InventoryScanPage } from './pages/inventory-scan-page/inventory-scan-pa
 import { LoginPage } from './pages/login-page/login-page';
 import { LedgerApiService } from './services/ledger-api.service';
 import { LedgerEntryService } from './services/ledger-entry.service';
+import { AuthService } from './services/auth.service';
+import { AuthUserDto } from './models/auth.model';
 
 describe('App Routes', () => {
   let harness: RouterTestingHarness;
   let getEntriesSpy: ReturnType<typeof vi.fn>;
+  let authUserSignal: ReturnType<typeof signal<AuthUserDto | null>>;
+  let logoutSpy: ReturnType<typeof vi.fn>;
+
+  const adminUser: AuthUserDto = {
+    id: '11111111-1111-1111-1111-111111111111',
+    email: 'admin@kpnu.edu.ua',
+    displayName: 'Адмін Тест',
+    role: 'Admin',
+  };
+
+  const operatorUser: AuthUserDto = {
+    id: '22222222-2222-2222-2222-222222222222',
+    email: 'operator@kpnu.edu.ua',
+    displayName: 'Оператор Тест',
+    role: 'Operator',
+  };
 
   beforeEach(async () => {
+    authUserSignal = signal<AuthUserDto | null>(adminUser);
+    logoutSpy = vi.fn();
+
     getEntriesSpy = vi.fn().mockImplementation((params: { page?: number; pageSize?: number }) =>
       of({
         items: [],
@@ -29,10 +51,36 @@ describe('App Routes', () => {
       }),
     );
 
+    const authServiceMock = {
+      currentUser: authUserSignal.asReadonly(),
+      loaded: signal(true).asReadonly(),
+      loggingOut: signal(false).asReadonly(),
+      isAuthenticated: computed(() => authUserSignal() !== null),
+      isAdmin: computed(() => authUserSignal()?.role === 'Admin'),
+      displayName: computed(() => authUserSignal()?.displayName ?? authUserSignal()?.email ?? ''),
+      roleLabel: computed(() =>
+        authUserSignal()?.role === 'Admin'
+          ? 'Адміністратор'
+          : authUserSignal()?.role === 'Operator'
+            ? 'Оператор'
+            : '',
+      ),
+      ensureLoaded: vi.fn().mockImplementation(() => Promise.resolve(authUserSignal())),
+      loadSession: vi.fn().mockImplementation(() => Promise.resolve(authUserSignal())),
+      getConfig: vi.fn().mockReturnValue(of({ googleClientId: null, devBypassActive: true })),
+      loginWithGoogle: vi.fn(),
+      logout: logoutSpy,
+      clearSession: vi.fn().mockImplementation(() => authUserSignal.set(null)),
+    };
+
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
         provideHttpClient(),
+        {
+          provide: AuthService,
+          useValue: authServiceMock,
+        },
         {
           provide: LedgerApiService,
           useValue: {
@@ -46,13 +94,24 @@ describe('App Routes', () => {
     harness = await RouterTestingHarness.create();
   });
 
-  it('redirects root path to /catalog and loads CatalogPage', async () => {
+  it('redirects root path to /catalog and loads CatalogPage for authenticated user', async () => {
     const component = await harness.navigateByUrl('/', CatalogPage);
     const router = TestBed.inject(Router);
 
     expect(component).toBeInstanceOf(CatalogPage);
     expect(router.url).toBe('/catalog');
     expect(getEntriesSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('redirects unauthenticated users from protected routes to /login with returnUrl', async () => {
+    authUserSignal.set(null);
+
+    const component = await harness.navigateByUrl('/inventory/session-42', LoginPage);
+    const router = TestBed.inject(Router);
+
+    expect(component).toBeInstanceOf(LoginPage);
+    expect(router.url).toBe('/login?returnUrl=%2Finventory%2Fsession-42');
+    expect(getEntriesSpy).not.toHaveBeenCalled();
   });
 
   it('syncs catalog query params and keeps setSearch on /catalog', async () => {
@@ -102,7 +161,7 @@ describe('App Routes', () => {
     expect(router.url).toBe('/catalog');
   });
 
-  it('hides the global top header on /login and shows it on /catalog', async () => {
+  it('hides the global top header on /login, shows Excel upload only for Admin, and hides it for Operator', async () => {
     const appFixture = TestBed.createComponent(App);
     const router = TestBed.inject(Router);
 
@@ -112,6 +171,25 @@ describe('App Routes', () => {
 
     await router.navigateByUrl('/catalog');
     appFixture.detectChanges();
-    expect(appFixture.nativeElement.querySelector('header')).not.toBeNull();
+    const header = appFixture.nativeElement.querySelector('header') as HTMLElement;
+    expect(header).not.toBeNull();
+    expect(header.textContent).toContain('Завантажити Excel');
+    expect(header.textContent).toContain('Адмін Тест');
+
+    const userMenuButton = header.querySelector('[data-user-menu] button') as HTMLButtonElement;
+    userMenuButton.click();
+    appFixture.detectChanges();
+    expect(header.textContent).toContain('Адміністратор');
+    expect(header.textContent).toContain('Вийти');
+
+    authUserSignal.set(operatorUser);
+    appFixture.detectChanges();
+    expect(header.textContent).not.toContain('Завантажити Excel');
+    expect(header.textContent).toContain('Оператор Тест');
+    expect(header.textContent).toContain('Оператор');
+
+    authUserSignal.set(null);
+    appFixture.detectChanges();
+    expect(appFixture.nativeElement.querySelector('header')).toBeNull();
   });
 });

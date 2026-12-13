@@ -1,20 +1,31 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, HostListener, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
-import { LucideUpload, LucideX } from '@lucide/angular';
+import { LucideChevronDown, LucideLogOut, LucideUpload, LucideX } from '@lucide/angular';
 import { LedgerEntryService } from './services/ledger-entry.service';
 import { AssetImportService } from './services/asset-import.service';
+import { AuthService } from './services/auth.service';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideUpload, LucideX],
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    LucideChevronDown,
+    LucideLogOut,
+    LucideUpload,
+    LucideX,
+  ],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
 export class App {
+  readonly authService = inject(AuthService);
   readonly ledgerService = inject(LedgerEntryService);
+  readonly userMenuOpen = signal(false);
   readonly importingExcel = signal(false);
   readonly importNotice = signal<{
     kind: 'success' | 'warning' | 'error';
@@ -75,6 +86,37 @@ export class App {
     this.importNotice.set(null);
   }
 
+  toggleUserMenu(): void {
+    this.userMenuOpen.update((open) => !open);
+  }
+
+  closeUserMenu(): void {
+    this.userMenuOpen.set(false);
+  }
+
+  logout(): void {
+    this.userMenuOpen.set(false);
+    this.authService.logout();
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.userMenuOpen()) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest('[data-user-menu]')) {
+      this.userMenuOpen.set(false);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.userMenuOpen()) {
+      this.userMenuOpen.set(false);
+    }
+  }
+
   private isLoginPath(url: string): boolean {
     const path = url.split('?')[0].split('#')[0];
     return path === '/login';
@@ -83,6 +125,10 @@ export class App {
   private getImportErrorMessage(error: unknown): string {
     if (!(error instanceof HttpErrorResponse)) {
       return 'Не вдалося імпортувати файл.';
+    }
+
+    if (error.status === 403) {
+      return 'Імпорт Excel доступний лише адміністраторам.';
     }
 
     if (error.status === 409) {

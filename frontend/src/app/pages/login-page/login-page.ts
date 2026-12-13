@@ -1,17 +1,243 @@
-import { Component } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  NgZone,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ActivatedRoute, Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { LucideAlertCircle } from '@lucide/angular';
+import { AuthService } from '../../services/auth.service';
 
 @Component({
   selector: 'app-login-page',
+  imports: [LucideAlertCircle],
+  templateUrl: './login-page.html',
   host: {
-    class: 'flex-1 flex flex-col items-center justify-center p-6',
+    class: 'flex-1 flex flex-col items-center justify-center bg-[#F8F9FB] p-6',
   },
-  template: `
-    <div class="w-full max-w-sm rounded-lg border border-zinc-200 bg-white p-6 text-center shadow-xs">
-      <h1 class="text-base font-semibold text-zinc-900">Вхід у UniAccounting</h1>
-      <p class="mt-1 text-xs text-zinc-500">
-        Авторизація через Google буде підключена на наступному етапі.
-      </p>
-    </div>
-  `,
 })
-export class LoginPage {}
+export class LoginPage implements OnInit {
+  private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly ngZone = inject(NgZone);
+  private readonly destroyRef = inject(DestroyRef);
+
+  private readonly googleButtonHost = viewChild<ElementRef<HTMLDivElement>>('googleButtonHost');
+
+  readonly loadingConfig = signal(true);
+  readonly signingIn = signal(false);
+  readonly googleClientId = signal<string | null>(null);
+  readonly devBypassActive = signal(false);
+  readonly errorMessage = signal<string | null>(null);
+  readonly scriptLoadError = signal(false);
+
+  private renderedClientId: string | null = null;
+  private destroyed = false;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+    });
+
+    effect(() => {
+      const clientId = this.googleClientId();
+      const host = this.googleButtonHost()?.nativeElement;
+      const signingIn = this.signingIn();
+
+      if (!clientId || !host || signingIn) {
+        return;
+      }
+
+      if (this.renderedClientId === clientId && host.childElementCount > 0) {
+        return;
+      }
+
+      void this.initializeGoogleButton(clientId, host);
+    });
+  }
+
+  ngOnInit(): void {
+    this.authService
+      .getConfig()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (config) => {
+          this.googleClientId.set(config.googleClientId);
+          this.devBypassActive.set(config.devBypassActive);
+          this.loadingConfig.set(false);
+
+          if (!config.devBypassActive) {
+            void this.redirectIfAlreadyAuthenticated();
+          }
+        },
+        error: () => {
+          this.loadingConfig.set(false);
+          this.errorMessage.set('Не вдалося отримати конфігурацію входу із сервера.');
+        },
+      });
+  }
+
+  async continueWithDevBypass(): Promise<void> {
+    this.signingIn.set(true);
+    this.errorMessage.set(null);
+    const user = await this.authService.loadSession();
+    this.signingIn.set(false);
+
+    if (user) {
+      await this.navigateAfterLogin();
+    } else {
+      this.errorMessage.set('Локальна сесія розробника недоступна.');
+    }
+  }
+
+  private async redirectIfAlreadyAuthenticated(): Promise<void> {
+    const user = await this.authService.ensureLoaded();
+    if (user && !this.destroyed) {
+      await this.navigateAfterLogin();
+    }
+  }
+
+  private async initializeGoogleButton(clientId: string, host: HTMLDivElement): Promise<void> {
+    this.scriptLoadError.set(false);
+    const ready = await this.waitForGoogleIdentityScript();
+
+    if (this.destroyed) {
+      return;
+    }
+
+    const googleId = window.google?.accounts?.id;
+    if (!ready || !googleId) {
+      this.scriptLoadError.set(true);
+      return;
+    }
+
+    host.innerHTML = '';
+    googleId.initialize({
+      client_id: clientId,
+      callback: (response) => {
+        this.ngZone.run(() => {
+          this.handleGoogleCredential(response.credential);
+        });
+      },
+    });
+
+    googleId.renderButton(host, {
+      type: 'standard',
+      theme: 'outline',
+      size: 'large',
+      text: 'signin_with',
+      shape: 'rectangular',
+      logo_alignment: 'left',
+      width: 300,
+      locale: 'uk',
+    });
+
+    this.renderedClientId = clientId;
+  }
+
+  private handleGoogleCredential(credential: string | undefined): void {
+    if (!credential) {
+      this.errorMessage.set('Google не повернув токен автентифікації. Спробуйте ще раз.');
+      return;
+    }
+
+    this.signingIn.set(true);
+    this.errorMessage.set(null);
+    this.renderedClientId = null;
+
+    this.authService
+      .loginWithGoogle(credential)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.signingIn.set(false);
+          void this.navigateAfterLogin();
+        },
+        error: (error: unknown) => {
+          this.signingIn.set(false);
+          this.errorMessage.set(this.extractLoginError(error));
+        },
+      });
+  }
+
+  private async navigateAfterLogin(): Promise<void> {
+    const rawReturnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+    const safeReturnUrl =
+      rawReturnUrl &&
+      rawReturnUrl.startsWith('/') &&
+      !rawReturnUrl.startsWith('//') &&
+      rawReturnUrl.split('?')[0] !== '/login'
+        ? rawReturnUrl
+        : '/catalog';
+
+    await this.router.navigateByUrl(safeReturnUrl, { replaceUrl: true });
+  }
+
+  private waitForGoogleIdentityScript(): Promise<boolean> {
+    if (window.google?.accounts?.id) {
+      return Promise.resolve(true);
+    }
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]',
+    );
+    if (!existingScript) {
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+    }
+
+    return new Promise<boolean>((resolve) => {
+      const startedAt = Date.now();
+      const timeoutMs = 8000;
+
+      const check = () => {
+        if (this.destroyed) {
+          resolve(false);
+          return;
+        }
+        if (window.google?.accounts?.id) {
+          resolve(true);
+          return;
+        }
+        if (Date.now() - startedAt >= timeoutMs) {
+          resolve(false);
+          return;
+        }
+        window.setTimeout(check, 100);
+      };
+
+      check();
+    });
+  }
+
+  private extractLoginError(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+      const payload = error.error as { error?: unknown } | null;
+      if (typeof payload?.error === 'string' && payload.error.trim().length > 0) {
+        return payload.error;
+      }
+      if (error.status === 403) {
+        return 'Доступ заборонено. Ваш email не внесено до списку дозволених користувачів.';
+      }
+      if (error.status === 401) {
+        return 'Недійсний або прострочений токен Google. Спробуйте увійти ще раз.';
+      }
+      if (error.status === 0) {
+        return 'Не вдалося зв’язатися із сервером. Перевірте підключення до інтернету.';
+      }
+    }
+
+    return 'Не вдалося виконати вхід. Спробуйте ще раз.';
+  }
+}
