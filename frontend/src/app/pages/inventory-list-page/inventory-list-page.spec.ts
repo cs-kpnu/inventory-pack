@@ -19,13 +19,31 @@ describe('InventoryListPage', () => {
     totalScans: 4,
     matchedScans: 3,
     outOfScopeScans: 1,
+    registeredInScopeAssets: 4,
+  };
+
+  const completedSession: InventorySessionSummaryDto = {
+    id: 'session-2',
+    title: 'Загальна перевірка',
+    scopeMvo: null,
+    scopeSubaccount: null,
+    status: 'Completed',
+    createdByName: 'Оператор',
+    startedAt: '2026-12-12T09:00:00Z',
+    completedAt: '2026-12-12T12:00:00Z',
+    totalScans: 10,
+    matchedScans: 10,
+    outOfScopeScans: 0,
+    registeredInScopeAssets: 10,
   };
 
   function setup(options?: {
     sessions?: InventorySessionSummaryDto[];
     mvos?: { mvo: string; ledgerEntryCount: number }[] | null;
   }) {
-    const getSessions = vi.fn().mockReturnValue(of(options?.sessions ?? [sampleSession]));
+    const getSessions = vi
+      .fn()
+      .mockReturnValue(of(options?.sessions ?? [sampleSession, completedSession]));
     const getMvos = vi.fn().mockReturnValue(of(options?.mvos ?? null));
     const createSession = vi.fn().mockReturnValue(
       of({
@@ -61,15 +79,37 @@ describe('InventoryListPage', () => {
     };
   }
 
-  it('loads and displays inventory sessions', () => {
+  it('loads and displays inventory sessions in spreadsheet table', () => {
     const { fixture, spies } = setup();
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
 
     expect(spies.getSessions).toHaveBeenCalledTimes(1);
     expect(text).toContain('Інвентаризація — Іванчук М.І.');
-    expect(text).toContain('МВО: Іванчук М.І.');
-    expect(text).toContain('Субрахунок: 1113');
+    expect(text).toContain('Іванчук М.І.');
+    expect(text).toContain('1113');
     expect(text).toContain('Триває');
+    expect(text).toContain('3');
+    expect(text).toContain('/ 4');
+    expect(text).toContain('Загальна перевірка');
+    expect(text).toContain('Усі МВО');
+    expect(text).toContain('Завершено');
+    expect(text).toContain('/ 10');
+  });
+
+  it('filters sessions by status and search query', () => {
+    const { component } = setup();
+
+    expect(component.filteredSessions().length).toBe(2);
+
+    component.setStatusFilter('Completed');
+    expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-2']);
+
+    component.setStatusFilter('all');
+    component.setSearchQuery('1113');
+    expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-1']);
+
+    component.resetFilters();
+    expect(component.filteredSessions().length).toBe(2);
   });
 
   it('falls back to plain text MVO input when /api/mvos returns null', () => {

@@ -24,6 +24,7 @@ export interface InventorySessionSummaryDto {
   totalScans: number;
   matchedScans: number;
   outOfScopeScans: number;
+  registeredInScopeAssets: number;
 }
 
 export interface InventoryScanItemDto {
