@@ -71,7 +71,8 @@ public class GetRejectedRowsHandler(AppDbContext db)
             .GroupBy(link => link.RejectionIssue.Reason)
             .Select(g => new
             {
-                Reason = g.Key.ToString(), Count = g.Select(link => link.RejectedRowId).Distinct().Count()
+                Reason = g.Key.ToString(),
+                Count = g.Select(link => link.RejectedRowId).Distinct().Count()
             })
             .ToListAsync(ct);
 

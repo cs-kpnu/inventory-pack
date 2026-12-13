@@ -17,7 +17,10 @@ internal static class RejectedRowMapping
             .Where(link => rowIds.Contains(link.RejectedRowId))
             .Select(link => new
             {
-                link.RejectedRowId, link.RejectionIssueId, link.RejectionIssue.Reason, link.RejectionIssue.Code
+                link.RejectedRowId,
+                link.RejectionIssueId,
+                link.RejectionIssue.Reason,
+                link.RejectionIssue.Code
             })
             .ToListAsync(ct);
 

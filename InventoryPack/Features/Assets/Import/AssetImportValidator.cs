@@ -102,7 +102,10 @@ public static partial class AssetImportValidator
     {
         var link = new RejectedRowIssue
         {
-            RejectedRowId = row.Id, RejectedRow = row, RejectionIssueId = issue.Id, RejectionIssue = issue
+            RejectedRowId = row.Id,
+            RejectedRow = row,
+            RejectionIssueId = issue.Id,
+            RejectionIssue = issue
         };
         row.Issues.Add(link);
         issue.Rows.Add(link);
