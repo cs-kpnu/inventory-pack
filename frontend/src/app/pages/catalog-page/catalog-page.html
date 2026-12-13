@@ -1,0 +1,22 @@
+<app-ledger-toolbar />
+
+@if (ledgerService.error()) {
+  <div
+    class="px-4 py-2 bg-red-100/80 border-b border-red-200 text-red-900 text-xs font-medium flex items-center justify-between shrink-0"
+  >
+    <span>{{ ledgerService.error() }}</span>
+    <button
+      (click)="ledgerService.loadEntries()"
+      class="underline hover:no-underline font-semibold cursor-pointer"
+      type="button"
+    >
+      Повторити
+    </button>
+  </div>
+}
+
+<!-- Objects Spreadsheet Table -->
+<app-ledger-table class="flex-1 min-h-0 flex flex-col" />
+
+<!-- Pinned Bottom Pagination -->
+<app-ledger-pagination />

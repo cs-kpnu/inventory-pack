@@ -4,18 +4,18 @@ using InventoryPack.Features.Assets;
 using InventoryPack.Features.Assets.Handlers;
 using InventoryPack.Features.Assets.Import;
 using InventoryPack.Features.Assets.Import.Excel;
+using InventoryPack.Features.Auth;
+using InventoryPack.Features.Inventory;
 using InventoryPack.Features.LedgerEntries;
 using InventoryPack.Features.LedgerEntries.Handlers;
 using InventoryPack.Features.RejectedRows;
 using InventoryPack.Features.RejectedRows.Handlers;
-using Microsoft.EntityFrameworkCore;
+using InventoryPack.Features.Reports;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
-
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+builder.Services.AddApplicationDatabase(builder.Configuration);
 
 builder.Services.AddKeyedSingleton<IAssetImporter, ExcelAssetImporter>(".xlsx");
 builder.Services.AddScoped<ImportAssetsHandler>();
@@ -25,11 +25,14 @@ builder.Services.AddScoped<GetLedgerEntriesHandler>();
 builder.Services.AddScoped<GetLedgerEntryHandler>();
 builder.Services.AddScoped<GetRejectedRowsHandler>();
 builder.Services.AddScoped<GetRejectedRowHandler>();
+builder.Services.AddInventoryFeature();
+builder.Services.AddReportsFeature();
 
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
+    app.UseMiddleware<DevBypassAuthMiddleware>();
     app.MapOpenApi();
     app.MapHealthEndpoints();
 }
@@ -38,14 +41,12 @@ else
     app.UseHttpsRedirection();
 }
 
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await db.Database.MigrateAsync();
-}
+await app.InitializeDatabaseAsync();
 
 app.MapAssetsEndpoints();
 app.MapLedgerEntriesEndpoints();
 app.MapRejectedRowsEndpoints();
+app.MapInventoryEndpoints();
+app.MapReportsEndpoints();
 
 app.Run();

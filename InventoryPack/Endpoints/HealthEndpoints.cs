@@ -18,6 +18,9 @@ public static class HealthEndpoints
             var rejectedCount = await db.RejectedRows.CountAsync();
             var rejectionIssueCount = await db.RejectionIssues.CountAsync();
             var rejectedRowIssueCount = await db.RejectedRowIssues.CountAsync();
+            var userCount = await db.Users.CountAsync();
+            var inventorySessionCount = await db.InventorySessions.CountAsync();
+            var inventoryScanCount = await db.InventoryScans.CountAsync();
 
             return Results.Ok(new
             {
@@ -28,7 +31,10 @@ public static class HealthEndpoints
                 assets = assetCount,
                 rejectedRows = rejectedCount,
                 rejectionIssues = rejectionIssueCount,
-                rejectedRowIssues = rejectedRowIssueCount
+                rejectedRowIssues = rejectedRowIssueCount,
+                users = userCount,
+                inventorySessions = inventorySessionCount,
+                inventoryScans = inventoryScanCount
             });
         });
     }

@@ -20,6 +20,9 @@ public sealed class AppDbContext : DbContext
     public DbSet<RejectedRow> RejectedRows => Set<RejectedRow>();
     public DbSet<RejectionIssue> RejectionIssues => Set<RejectionIssue>();
     public DbSet<RejectedRowIssue> RejectedRowIssues => Set<RejectedRowIssue>();
+    public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<InventorySession> InventorySessions => Set<InventorySession>();
+    public DbSet<InventoryScan> InventoryScans => Set<InventoryScan>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
@@ -130,6 +133,60 @@ public sealed class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasIndex(link => link.RejectionIssueId);
+        });
+
+        modelBuilder.Entity<AppUser>(entity =>
+        {
+            entity.ToTable("Users");
+            entity.HasKey(u => u.Id);
+
+            entity.Property(u => u.Email).HasMaxLength(256);
+            entity.HasIndex(u => u.Email).IsUnique();
+
+            entity.Property(u => u.GoogleSubject).HasMaxLength(128);
+            entity.HasIndex(u => u.GoogleSubject).IsUnique();
+
+            entity.Property(u => u.DisplayName).HasMaxLength(150);
+            entity.Property(u => u.Role).HasConversion<string>().HasMaxLength(20);
+        });
+
+        modelBuilder.Entity<InventorySession>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+
+            entity.Property(s => s.Title).HasMaxLength(200);
+            entity.Property(s => s.ScopeMvo).HasMaxLength(150);
+            entity.Property(s => s.ScopeSubaccount).HasMaxLength(32);
+            entity.Property(s => s.Status).HasConversion<string>().HasMaxLength(20);
+
+            entity.HasOne(s => s.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(s => s.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(s => s.StartedAt);
+        });
+
+        modelBuilder.Entity<InventoryScan>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+
+            entity.HasOne(s => s.Session)
+                .WithMany(sess => sess.Scans)
+                .HasForeignKey(s => s.SessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(s => s.Asset)
+                .WithMany()
+                .HasForeignKey(s => s.AssetId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(s => s.ScannedByUser)
+                .WithMany()
+                .HasForeignKey(s => s.ScannedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(s => new { s.SessionId, s.AssetId }).IsUnique();
         });
     }
 }
