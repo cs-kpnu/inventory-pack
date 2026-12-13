@@ -26,7 +26,9 @@
           class="max-w-[190px] py-1 px-2 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] rounded-md text-[11px] text-[#344054] outline-none cursor-pointer truncate"
         >
           @for (cam of cameras(); track cam.deviceId) {
-            <option [value]="cam.deviceId">{{ cam.label }}</option>
+            <option [selected]="cam.deviceId === selectedDeviceId()" [value]="cam.deviceId">
+              {{ cam.label }}
+            </option>
           }
         </select>
       }

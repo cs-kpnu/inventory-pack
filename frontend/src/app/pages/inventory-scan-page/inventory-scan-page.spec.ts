@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { BehaviorSubject, of, throwError } from 'rxjs';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryScanPage } from './inventory-scan-page';
 import { InventoryApiService } from '../../services/inventory-api.service';
@@ -303,5 +303,46 @@ describe('InventoryScanPage', () => {
     expect(component.session()?.status).toBe('Completed');
     expect(component.confirmCompleteOpen()).toBe(false);
     expect(component.cameraOpen()).toBe(false);
+  });
+
+  it('cancels an in-flight background poll when submitting a scan so stale data cannot overwrite the new scan', () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+
+    const stalePoll$ = new Subject<InventorySessionDetailDto>();
+    const postScanPoll$ = new Subject<InventorySessionDetailDto>();
+    const { component, spies } = setup();
+
+    // Next poll (at 3s) stays in flight while a scan is submitted
+    spies.getSession.mockReturnValueOnce(stalePoll$).mockReturnValueOnce(postScanPoll$);
+
+    vi.advanceTimersByTime(3000);
+    expect(spies.getSession).toHaveBeenCalledTimes(2);
+
+    component.submitScanPayload(validPayload, 'manual');
+
+    // Late response from the cancelled pre-scan poll must NOT revert matchedScans back to 1
+    stalePoll$.next(baseSession);
+    expect(component.session()?.matchedScans).toBe(2);
+    expect(component.session()?.scans.length).toBe(2);
+  });
+
+  it('restores focus to the manual input after Angular re-enables it following a scan', () => {
+    vi.useFakeTimers();
+    const { fixture, component } = setup();
+    const input = (fixture.nativeElement as HTMLElement).querySelector(
+      'input[aria-label="Код QR-мітки UA1"]',
+    ) as HTMLInputElement;
+    expect(input).not.toBeNull();
+
+    const focusSpy = vi.spyOn(input, 'focus');
+
+    component.onManualPayloadInput(validPayload);
+    component.submitManualScan(new Event('submit'));
+    fixture.detectChanges();
+
+    expect(input.disabled).toBe(false);
+    vi.runOnlyPendingTimers();
+    expect(focusSpy).toHaveBeenCalledTimes(1);
   });
 });

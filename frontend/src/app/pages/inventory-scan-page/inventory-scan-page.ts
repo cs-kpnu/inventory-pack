@@ -12,7 +12,7 @@ import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { timer } from 'rxjs';
+import { Subscription, timer } from 'rxjs';
 import {
   LucideAlertCircle,
   LucideArrowLeft,
@@ -97,6 +97,8 @@ export class InventoryScanPage {
   readonly cameraOpen = signal(false);
 
   private refreshInFlight = false;
+  private fetchSubscription: Subscription | null = null;
+  private focusTimerId: ReturnType<typeof setTimeout> | null = null;
 
   readonly isOpen = computed(() => this.session()?.status === 'Open');
 
@@ -127,7 +129,13 @@ export class InventoryScanPage {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.cancelInFlightFetch();
+      this.clearFocusTimer();
+    });
+
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      this.cancelInFlightFetch();
       const id = params.get('id')?.trim() || null;
       this.sessionId.set(id);
       this.session.set(null);
@@ -231,6 +239,7 @@ export class InventoryScanPage {
     }
 
     const normalizedPayload = trimmed.toUpperCase();
+    this.cancelInFlightFetch();
     this.submittingScan.set(true);
 
     this.inventoryApi
@@ -254,9 +263,7 @@ export class InventoryScanPage {
           }
 
           this.applyScanResponseLocally(response);
-          if (!this.refreshInFlight) {
-            this.fetchSession(id, 'poll');
-          }
+          this.fetchSession(id, 'poll');
         },
         error: (err: unknown) => {
           this.submittingScan.set(false);
@@ -271,7 +278,7 @@ export class InventoryScanPage {
             payload: normalizedPayload,
           });
 
-          if (err instanceof HttpErrorResponse && err.status === 409 && !this.refreshInFlight) {
+          if (err instanceof HttpErrorResponse && err.status === 409) {
             this.fetchSession(id, 'poll');
           } else if (source === 'manual') {
             this.focusManualInput(true);
@@ -302,6 +309,7 @@ export class InventoryScanPage {
       return;
     }
 
+    this.cancelInFlightFetch();
     this.completing.set(true);
     this.completeError.set(null);
 
@@ -311,6 +319,9 @@ export class InventoryScanPage {
       .subscribe({
         next: (summary) => {
           this.completing.set(false);
+          if (this.sessionId() !== id) {
+            return;
+          }
           this.confirmCompleteOpen.set(false);
           this.cameraOpen.set(false);
           this.pollError.set(null);
@@ -327,6 +338,9 @@ export class InventoryScanPage {
         },
         error: (err: unknown) => {
           this.completing.set(false);
+          if (this.sessionId() !== id) {
+            return;
+          }
           this.completeError.set(
             this.extractErrorMessage(err, 'Не вдалося завершити сесію інвентаризації.'),
           );
@@ -380,14 +394,34 @@ export class InventoryScanPage {
   }
 
   private focusManualInput(selectAll = false): void {
-    const input = this.manualInputEl()?.nativeElement;
-    if (!input) {
-      return;
+    this.clearFocusTimer();
+    this.focusTimerId = setTimeout(() => {
+      this.focusTimerId = null;
+      const input = this.manualInputEl()?.nativeElement;
+      if (!input || input.disabled) {
+        return;
+      }
+      input.focus();
+      if (selectAll) {
+        input.select();
+      }
+    }, 0);
+  }
+
+  private clearFocusTimer(): void {
+    if (this.focusTimerId !== null) {
+      clearTimeout(this.focusTimerId);
+      this.focusTimerId = null;
     }
-    input.focus();
-    if (selectAll) {
-      input.select();
+  }
+
+  private cancelInFlightFetch(): void {
+    if (this.fetchSubscription) {
+      this.fetchSubscription.unsubscribe();
+      this.fetchSubscription = null;
     }
+    this.refreshInFlight = false;
+    this.refreshing.set(false);
   }
 
   private pollIfActive(): void {
@@ -407,6 +441,7 @@ export class InventoryScanPage {
   }
 
   private fetchSession(id: string, mode: 'initial' | 'manual' | 'poll'): void {
+    this.cancelInFlightFetch();
     this.refreshInFlight = true;
 
     if (mode === 'initial') {
@@ -418,15 +453,17 @@ export class InventoryScanPage {
       this.pollError.set(null);
     }
 
-    this.inventoryApi
+    const subscription = this.inventoryApi
       .getSession(id)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (detail) => {
+          this.fetchSubscription = null;
+          this.refreshInFlight = false;
+          this.loading.set(false);
+          this.refreshing.set(false);
+
           if (this.sessionId() !== id) {
-            this.refreshInFlight = false;
-            this.loading.set(false);
-            this.refreshing.set(false);
             return;
           }
 
@@ -434,18 +471,20 @@ export class InventoryScanPage {
           if (detail.status !== 'Open') {
             this.cameraOpen.set(false);
           }
-          this.loading.set(false);
-          this.refreshing.set(false);
           this.loadError.set(null);
           this.pollError.set(null);
           this.notFound.set(false);
           this.lastSyncedAt.set(new Date());
-          this.refreshInFlight = false;
         },
         error: (err: unknown) => {
+          this.fetchSubscription = null;
           this.refreshInFlight = false;
           this.loading.set(false);
           this.refreshing.set(false);
+
+          if (this.sessionId() !== id) {
+            return;
+          }
 
           if (err instanceof HttpErrorResponse && err.status === 404) {
             this.notFound.set(true);
@@ -468,6 +507,8 @@ export class InventoryScanPage {
           }
         },
       });
+
+    this.fetchSubscription = subscription.closed ? null : subscription;
   }
 
   private isDocumentHidden(): boolean {

@@ -79,9 +79,15 @@ describe('QrCameraScanner', () => {
     expect(fixture.componentInstance.cameraActive()).toBe(false);
   });
 
-  it('starts camera, lists multiple lenses, and stops tracks on destroy', async () => {
+  it('starts camera, lists multiple lenses with the active lens selected, and stops tracks on destroy', async () => {
     mockSecureContext(true);
-    const { stopTrack, getUserMedia, enumerateDevices } = mockCameraEnvironment();
+    const { stopTrack, getUserMedia, enumerateDevices } = mockCameraEnvironment({
+      devices: [
+        { deviceId: 'cam-front', kind: 'videoinput', label: 'Front Camera' },
+        { deviceId: 'cam-main', kind: 'videoinput', label: 'Back Main Camera' },
+        { deviceId: 'cam-wide', kind: 'videoinput', label: 'Back Ultra Wide' },
+      ],
+    });
 
     TestBed.configureTestingModule({
       imports: [QrCameraScanner],
@@ -93,10 +99,16 @@ describe('QrCameraScanner', () => {
     fixture.detectChanges();
 
     const component = fixture.componentInstance;
+    const selectEl = (fixture.nativeElement as HTMLElement).querySelector(
+      'select',
+    ) as HTMLSelectElement | null;
+
     expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(enumerateDevices).toHaveBeenCalledTimes(1);
-    expect(component.cameras().length).toBe(2);
+    expect(component.cameras().length).toBe(3);
     expect(component.cameraActive()).toBe(true);
+    expect(selectEl).not.toBeNull();
+    expect(selectEl?.value).toBe('cam-main');
 
     fixture.destroy();
     expect(stopTrack).toHaveBeenCalled();
