@@ -1,5 +1,6 @@
 using InventoryPack.Features.Assets.Handlers;
 using InventoryPack.Features.Assets.Import;
+using InventoryPack.Features.Auth;
 
 namespace InventoryPack.Features.Assets;
 
@@ -8,14 +9,17 @@ public static partial class AssetsEndpoints
     public static void MapAssetsEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/assets", RegisterAssetsAsync)
+            .RequireAuthorization()
             .WithTags("Assets")
             .WithSummary("Register physical asset identities under a code group");
 
         app.MapPatch("/api/assets/print-confirmation", UpdatePrintConfirmationAsync)
+            .RequireAuthorization()
             .WithTags("Assets")
             .WithSummary("Confirm label printing or clear the printed mark for selected assets");
 
         app.MapPost("/api/assets/import", ImportAssetsAsync)
+            .RequireAuthorization(AuthServiceExtensions.AdminOnlyPolicy)
             .WithTags("Assets")
             .WithSummary("Import assets from spreadsheet or ledger file")
             .DisableAntiforgery();

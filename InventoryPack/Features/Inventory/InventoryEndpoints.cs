@@ -18,6 +18,7 @@ public static class InventoryEndpoints
     public static IEndpointRouteBuilder MapInventoryEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/inventory-sessions")
+            .RequireAuthorization()
             .WithTags("Inventory");
 
         group.MapPost("/", CreateSessionAsync)

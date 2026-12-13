@@ -24,6 +24,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 builder.Services.AddOpenApi();
 builder.Services.AddApplicationDatabase(builder.Configuration);
+builder.Services.AddAppAuth();
 
 builder.Services.AddKeyedSingleton<IAssetImporter, ExcelAssetImporter>(".xlsx");
 builder.Services.AddScoped<ImportAssetsHandler>();
@@ -42,7 +43,6 @@ app.UseForwardedHeaders();
 
 if (app.Environment.IsDevelopment())
 {
-    app.UseMiddleware<DevBypassAuthMiddleware>();
     app.MapOpenApi();
     app.MapHealthEndpoints();
 }
@@ -56,6 +56,15 @@ await app.InitializeDatabaseAsync();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+app.UseAuthentication();
+if (app.Environment.IsDevelopment())
+{
+    app.UseMiddleware<DevBypassAuthMiddleware>();
+}
+
+app.UseAuthorization();
+
+app.MapAuthEndpoints();
 app.MapAssetsEndpoints();
 app.MapLedgerEntriesEndpoints();
 app.MapRejectedRowsEndpoints();

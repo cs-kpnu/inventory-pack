@@ -6,12 +6,14 @@ public static class LedgerEntriesEndpoints
 {
     public static void MapLedgerEntriesEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/ledger-entries", GetPagedAsync)
-            .WithTags("LedgerEntries")
+        var group = app.MapGroup("/api/ledger-entries")
+            .RequireAuthorization()
+            .WithTags("LedgerEntries");
+
+        group.MapGet("/", GetPagedAsync)
             .WithSummary("Get paginated accountant source rows with their codes");
 
-        app.MapGet("/api/ledger-entries/{id:guid}", GetByIdAsync)
-            .WithTags("LedgerEntries")
+        group.MapGet("/{id:guid}", GetByIdAsync)
             .WithSummary("Get a source row with its codes and registered assets");
     }
 
