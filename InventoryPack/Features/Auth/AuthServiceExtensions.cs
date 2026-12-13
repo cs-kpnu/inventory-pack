@@ -11,7 +11,9 @@ public static class AuthServiceExtensions
 {
     public const string AdminOnlyPolicy = "AdminOnly";
 
-    public static IServiceCollection AddAppAuth(this IServiceCollection services)
+    public static IServiceCollection AddAppAuth(
+        this IServiceCollection services,
+        IHostEnvironment environment)
     {
         services
             .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -20,7 +22,9 @@ public static class AuthServiceExtensions
                 options.Cookie.Name = "ua_auth";
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SameSite = SameSiteMode.Lax;
-                options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+                options.Cookie.SecurePolicy = environment.IsDevelopment()
+                    ? CookieSecurePolicy.SameAsRequest
+                    : CookieSecurePolicy.Always;
                 options.ExpireTimeSpan = TimeSpan.FromDays(7);
                 options.SlidingExpiration = true;
 

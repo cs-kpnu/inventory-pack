@@ -187,5 +187,9 @@ describe('App Routes', () => {
     expect(header.textContent).not.toContain('Завантажити Excel');
     expect(header.textContent).toContain('Оператор Тест');
     expect(header.textContent).toContain('Оператор');
+
+    authUserSignal.set(null);
+    appFixture.detectChanges();
+    expect(appFixture.nativeElement.querySelector('header')).toBeNull();
   });
 });

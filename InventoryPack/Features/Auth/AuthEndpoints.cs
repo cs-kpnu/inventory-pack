@@ -131,10 +131,40 @@ public static partial class AuthEndpoints
                 statusCode: StatusCodes.Status403Forbidden);
         }
 
-        if (user.GoogleSubject is null && !string.IsNullOrWhiteSpace(payload.Subject))
+        if (!string.IsNullOrWhiteSpace(payload.Subject))
         {
             var trimmedSubject = payload.Subject.Trim();
-            user.GoogleSubject = trimmedSubject.Length > 128 ? trimmedSubject[..128] : trimmedSubject;
+            var subject = trimmedSubject.Length > 128 ? trimmedSubject[..128] : trimmedSubject;
+
+            if (user.GoogleSubject is not null)
+            {
+                if (!string.Equals(user.GoogleSubject, subject, StringComparison.Ordinal))
+                {
+                    return Results.Json(
+                        new { error = "Доступ заборонено. Обліковий запис Google не відповідає профілю користувача." },
+                        statusCode: StatusCodes.Status403Forbidden);
+                }
+            }
+            else
+            {
+                var existingOwner = await db.Users
+                    .FirstOrDefaultAsync(u => u.GoogleSubject == subject && u.Id != user.Id, ct);
+
+                if (existingOwner is not null)
+                {
+                    if (existingOwner.IsActive)
+                    {
+                        return Results.Json(
+                            new { error = "Доступ заборонено. Цей обліковий запис Google вже прив’язано до іншого активного користувача." },
+                            statusCode: StatusCodes.Status403Forbidden);
+                    }
+
+                    existingOwner.GoogleSubject = null;
+                    await db.SaveChangesAsync(ct);
+                }
+
+                user.GoogleSubject = subject;
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(payload.Name))

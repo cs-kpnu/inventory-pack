@@ -24,7 +24,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 builder.Services.AddOpenApi();
 builder.Services.AddApplicationDatabase(builder.Configuration);
-builder.Services.AddAppAuth();
+builder.Services.AddAppAuth(builder.Environment);
 
 builder.Services.AddKeyedSingleton<IAssetImporter, ExcelAssetImporter>(".xlsx");
 builder.Services.AddScoped<ImportAssetsHandler>();
@@ -65,11 +65,14 @@ if (app.Environment.IsDevelopment())
 app.UseAuthorization();
 
 app.MapAuthEndpoints();
-app.MapAssetsEndpoints();
-app.MapLedgerEntriesEndpoints();
-app.MapRejectedRowsEndpoints();
-app.MapInventoryEndpoints();
-app.MapReportsEndpoints();
+
+var protectedApi = app.MapGroup("").RequireAuthorization();
+protectedApi.MapAssetsEndpoints();
+protectedApi.MapLedgerEntriesEndpoints();
+protectedApi.MapRejectedRowsEndpoints();
+protectedApi.MapInventoryEndpoints();
+protectedApi.MapReportsEndpoints();
+
 app.Map("/api/{**slug}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
 
