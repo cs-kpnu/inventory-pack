@@ -14,10 +14,11 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LucideAlertCircle } from '@lucide/angular';
 import { AuthService } from '../../services/auth.service';
+import { BrandLogo } from '../../components/brand-logo/brand-logo';
 
 @Component({
   selector: 'app-login-page',
-  imports: [LucideAlertCircle],
+  imports: [LucideAlertCircle, BrandLogo],
   templateUrl: './login-page.html',
   host: {
     class: 'flex-1 flex flex-col items-center justify-center bg-[#F8F9FB] p-6',
