@@ -95,6 +95,7 @@ public static class ExcelAssetParser
         normalized = normalized
             .Replace(" ", string.Empty, StringComparison.Ordinal)
             .Replace("\u00A0", string.Empty, StringComparison.Ordinal)
+            .Replace("\u202F", string.Empty, StringComparison.Ordinal)
             .Replace(',', '.');
 
         return decimal.TryParse(
