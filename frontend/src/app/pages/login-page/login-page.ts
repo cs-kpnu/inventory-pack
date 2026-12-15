@@ -20,7 +20,7 @@ import { AuthService } from '../../services/auth.service';
   imports: [LucideAlertCircle],
   templateUrl: './login-page.html',
   host: {
-    class: 'flex-1 flex flex-col items-center justify-center bg-[#F8F9FB] p-6',
+    class: 'flex-1 flex flex-col items-center justify-center bg-[#F8F9FB] p-4 sm:p-6 overflow-y-auto',
   },
 })
 export class LoginPage implements OnInit {
@@ -39,12 +39,26 @@ export class LoginPage implements OnInit {
   readonly errorMessage = signal<string | null>(null);
   readonly scriptLoadError = signal(false);
 
+  private static readonly MIN_BUTTON_WIDTH_PX = 200;
+  private static readonly MAX_BUTTON_WIDTH_PX = 300;
+  private static readonly DEFAULT_BUTTON_WIDTH_PX = 260;
+  private static readonly GSI_IFRAME_HORIZONTAL_MARGIN_PX = 20;
+  private static readonly RESIZE_DEBOUNCE_MS = 150;
+
+  private initializedClientId: string | null = null;
   private renderedClientId: string | null = null;
+  private renderedWidth: number | null = null;
+  private renderGeneration = 0;
   private destroyed = false;
+  private resizeObserver: ResizeObserver | null = null;
+  private observedHost: HTMLDivElement | null = null;
+  private resizeTimerId: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
+      this.renderGeneration++;
+      this.teardownResizeObserver();
     });
 
     effect(() => {
@@ -53,14 +67,23 @@ export class LoginPage implements OnInit {
       const signingIn = this.signingIn();
 
       if (!clientId || !host || signingIn) {
+        this.teardownResizeObserver();
         return;
       }
 
-      if (this.renderedClientId === clientId && host.childElementCount > 0) {
+      this.observeButtonHost(host);
+
+      const targetWidth = this.computeButtonWidth(host);
+      if (
+        this.renderedClientId === clientId &&
+        host.childElementCount > 0 &&
+        this.renderedWidth !== null &&
+        Math.abs(targetWidth - this.renderedWidth) < 4
+      ) {
         return;
       }
 
-      void this.initializeGoogleButton(clientId, host);
+      void this.initializeGoogleButton(clientId, host, targetWidth);
     });
   }
 
@@ -105,11 +128,84 @@ export class LoginPage implements OnInit {
     }
   }
 
-  private async initializeGoogleButton(clientId: string, host: HTMLDivElement): Promise<void> {
+  computeButtonWidth(host: HTMLElement): number {
+    const measured = Math.floor(host.getBoundingClientRect().width || host.clientWidth);
+    if (measured <= 0) {
+      return LoginPage.DEFAULT_BUTTON_WIDTH_PX;
+    }
+
+    const available = measured - LoginPage.GSI_IFRAME_HORIZONTAL_MARGIN_PX;
+    return Math.max(
+      LoginPage.MIN_BUTTON_WIDTH_PX,
+      Math.min(LoginPage.MAX_BUTTON_WIDTH_PX, available),
+    );
+  }
+
+  private observeButtonHost(host: HTMLDivElement): void {
+    if (this.observedHost === host || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+
+    this.teardownResizeObserver();
+    this.observedHost = host;
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.destroyed || this.signingIn()) {
+        return;
+      }
+
+      if (this.resizeTimerId !== null) {
+        clearTimeout(this.resizeTimerId);
+      }
+
+      this.resizeTimerId = setTimeout(() => {
+        this.resizeTimerId = null;
+        const clientId = this.googleClientId();
+        const activeHost = this.googleButtonHost()?.nativeElement;
+        if (this.destroyed || !clientId || !activeHost || this.signingIn()) {
+          return;
+        }
+
+        const nextWidth = this.computeButtonWidth(activeHost);
+        if (
+          this.renderedClientId === clientId &&
+          activeHost.childElementCount > 0 &&
+          this.renderedWidth !== null &&
+          Math.abs(nextWidth - this.renderedWidth) < 4
+        ) {
+          return;
+        }
+
+        void this.initializeGoogleButton(clientId, activeHost, nextWidth);
+      }, LoginPage.RESIZE_DEBOUNCE_MS);
+    });
+
+    this.resizeObserver.observe(host);
+  }
+
+  private teardownResizeObserver(): void {
+    if (this.resizeTimerId !== null) {
+      clearTimeout(this.resizeTimerId);
+      this.resizeTimerId = null;
+    }
+
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
+
+    this.observedHost = null;
+  }
+
+  private async initializeGoogleButton(
+    clientId: string,
+    host: HTMLDivElement,
+    buttonWidth: number,
+  ): Promise<void> {
+    const generation = ++this.renderGeneration;
     this.scriptLoadError.set(false);
     const ready = await this.waitForGoogleIdentityScript();
 
-    if (this.destroyed) {
+    if (this.destroyed || generation !== this.renderGeneration) {
       return;
     }
 
@@ -119,28 +215,39 @@ export class LoginPage implements OnInit {
       return;
     }
 
-    host.innerHTML = '';
-    googleId.initialize({
-      client_id: clientId,
-      callback: (response) => {
-        this.ngZone.run(() => {
-          this.handleGoogleCredential(response.credential);
-        });
-      },
-    });
+    const activeHost = this.googleButtonHost()?.nativeElement;
+    if (!activeHost || activeHost !== host || this.signingIn()) {
+      return;
+    }
 
-    googleId.renderButton(host, {
+    const finalWidth = this.computeButtonWidth(activeHost) || buttonWidth;
+
+    if (this.initializedClientId !== clientId) {
+      googleId.initialize({
+        client_id: clientId,
+        callback: (response) => {
+          this.ngZone.run(() => {
+            this.handleGoogleCredential(response.credential);
+          });
+        },
+      });
+      this.initializedClientId = clientId;
+    }
+
+    activeHost.innerHTML = '';
+    googleId.renderButton(activeHost, {
       type: 'standard',
       theme: 'outline',
       size: 'large',
       text: 'signin_with',
       shape: 'rectangular',
       logo_alignment: 'left',
-      width: 300,
+      width: finalWidth,
       locale: 'uk',
     });
 
     this.renderedClientId = clientId;
+    this.renderedWidth = finalWidth;
   }
 
   private handleGoogleCredential(credential: string | undefined): void {
@@ -152,6 +259,7 @@ export class LoginPage implements OnInit {
     this.signingIn.set(true);
     this.errorMessage.set(null);
     this.renderedClientId = null;
+    this.renderedWidth = null;
 
     this.authService
       .loginWithGoogle(credential)
