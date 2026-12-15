@@ -1,6 +1,7 @@
 <div class="relative flex items-center w-full">
   <input
     #inputEl
+    (click)="open()"
     (focus)="open()"
     (input)="onInputChange($any($event.target).value)"
     (keydown)="onKeyDown($event)"
