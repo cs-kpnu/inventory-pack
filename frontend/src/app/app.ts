@@ -7,6 +7,7 @@ import { LucideChevronDown, LucideLogOut, LucideUpload, LucideX } from '@lucide/
 import { LedgerEntryService } from './services/ledger-entry.service';
 import { AssetImportService } from './services/asset-import.service';
 import { AuthService } from './services/auth.service';
+import { BrandLogo } from './components/brand-logo/brand-logo';
 
 @Component({
   selector: 'app-root',
@@ -14,6 +15,7 @@ import { AuthService } from './services/auth.service';
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
+    BrandLogo,
     LucideChevronDown,
     LucideLogOut,
     LucideUpload,
