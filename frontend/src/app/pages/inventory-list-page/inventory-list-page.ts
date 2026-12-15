@@ -129,7 +129,12 @@ export class InventoryListPage {
 
   readonly canSubmit = computed(() => {
     const trimmed = this.titleInput().trim();
-    return !this.submitting() && trimmed.length > 0 && trimmed.length <= 200;
+    return (
+      !this.submitting() &&
+      !this.subaccountsLoading() &&
+      trimmed.length > 0 &&
+      trimmed.length <= 200
+    );
   });
 
   constructor() {
@@ -273,7 +278,7 @@ export class InventoryListPage {
 
   submitCreateSession(event: Event): void {
     event.preventDefault();
-    if (this.submitting()) {
+    if (this.submitting() || this.subaccountsLoading()) {
       return;
     }
 

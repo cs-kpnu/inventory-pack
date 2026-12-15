@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryListPage } from './inventory-list-page';
 import { InventoryApiService } from '../../services/inventory-api.service';
@@ -177,5 +177,34 @@ describe('InventoryListPage', () => {
       scopeSubaccount: '1014',
     });
     expect(navSpy).toHaveBeenCalledWith(['/inventory', 'new-session-42']);
+  });
+
+  it('blocks session submission while cascading subaccounts are still loading', () => {
+    const pendingSubaccounts$ = new Subject<SubaccountSummaryDto[]>();
+    const { component, spies } = setup({
+      subaccountsByMvo: {
+        '': [{ subaccount: '1014', ledgerEntryCount: 5 }],
+      },
+    });
+
+    component.openCreateModal();
+    component.onTitleChange('Нова перевірка');
+    component.onSubaccountChange('1014');
+
+    spies.getSubaccounts.mockReturnValueOnce(pendingSubaccounts$.asObservable());
+    component.onMvoChange('Свідрук О.О.');
+
+    expect(component.subaccountsLoading()).toBe(true);
+    expect(component.canSubmit()).toBe(false);
+
+    component.submitCreateSession(new Event('submit'));
+    expect(spies.createSession).not.toHaveBeenCalled();
+
+    pendingSubaccounts$.next([{ subaccount: '1113', ledgerEntryCount: 2 }]);
+    pendingSubaccounts$.complete();
+
+    expect(component.subaccountsLoading()).toBe(false);
+    expect(component.scopeSubaccountInput()).toBe('');
+    expect(component.canSubmit()).toBe(true);
   });
 });
