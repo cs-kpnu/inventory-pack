@@ -4,7 +4,9 @@ import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryListPage } from './inventory-list-page';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { LedgerApiService } from '../../services/ledger-api.service';
 import { InventorySessionSummaryDto } from '../../models/inventory.model';
+import { MvoSummaryDto, SubaccountSummaryDto } from '../../models/ledger-entry.model';
 
 describe('InventoryListPage', () => {
   const sampleSession: InventorySessionSummaryDto = {
@@ -39,12 +41,18 @@ describe('InventoryListPage', () => {
 
   function setup(options?: {
     sessions?: InventorySessionSummaryDto[];
-    mvos?: { mvo: string; ledgerEntryCount: number }[] | null;
+    mvos?: MvoSummaryDto[];
+    subaccountsByMvo?: Record<string, SubaccountSummaryDto[]>;
   }) {
     const getSessions = vi
       .fn()
       .mockReturnValue(of(options?.sessions ?? [sampleSession, completedSession]));
-    const getMvos = vi.fn().mockReturnValue(of(options?.mvos ?? null));
+    const getMvos = vi.fn().mockReturnValue(of(options?.mvos ?? []));
+    const getSubaccounts = vi.fn().mockImplementation((mvo?: string) => {
+      const map = options?.subaccountsByMvo ?? {};
+      const key = mvo ?? '';
+      return of(map[key] ?? []);
+    });
     const createSession = vi.fn().mockReturnValue(
       of({
         ...sampleSession,
@@ -61,8 +69,14 @@ describe('InventoryListPage', () => {
           provide: InventoryApiService,
           useValue: {
             getSessions,
-            getMvos,
             createSession,
+          },
+        },
+        {
+          provide: LedgerApiService,
+          useValue: {
+            getMvos,
+            getSubaccounts,
           },
         },
       ],
@@ -75,7 +89,7 @@ describe('InventoryListPage', () => {
       fixture,
       component: fixture.componentInstance,
       router: TestBed.inject(Router),
-      spies: { getSessions, getMvos, createSession },
+      spies: { getSessions, getMvos, getSubaccounts, createSession },
     };
   }
 
@@ -112,32 +126,42 @@ describe('InventoryListPage', () => {
     expect(component.filteredSessions().length).toBe(2);
   });
 
-  it('falls back to plain text MVO input when /api/mvos returns null', () => {
-    const { fixture, component } = setup({ mvos: null });
-    component.openCreateModal();
-    fixture.detectChanges();
-
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('select#session-scope-mvo')).toBeNull();
-    expect(el.querySelector('input#session-scope-mvo')).not.toBeNull();
-  });
-
-  it('renders MVO select dropdown when /api/mvos returns options and auto-suggests title', () => {
-    const { fixture, component } = setup({
+  it('renders searchable MVO and subaccount comboboxes, auto-suggests title, and cascades subaccounts', () => {
+    const { fixture, component, spies } = setup({
       mvos: [{ mvo: 'Іванчук М.І.', ledgerEntryCount: 18 }],
+      subaccountsByMvo: {
+        '': [
+          { subaccount: '1014', ledgerEntryCount: 120 },
+          { subaccount: '1113', ledgerEntryCount: 45 },
+        ],
+        'Іванчук М.І.': [{ subaccount: '1113', ledgerEntryCount: 18 }],
+      },
     });
     component.openCreateModal();
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('select#session-scope-mvo')).not.toBeNull();
+    expect(el.querySelector('input#session-scope-mvo[role="combobox"]')).not.toBeNull();
+    expect(el.querySelector('input#session-scope-subaccount[role="combobox"]')).not.toBeNull();
+    expect(spies.getMvos).toHaveBeenCalledTimes(1);
+    expect(spies.getSubaccounts).toHaveBeenCalledWith(undefined);
+
+    component.onSubaccountChange('1014');
+    expect(component.scopeSubaccountInput()).toBe('1014');
 
     component.onMvoChange('Іванчук М.І.');
+    expect(spies.getSubaccounts).toHaveBeenCalledWith('Іванчук М.І.');
     expect(component.titleInput()).toContain('Інвентаризація — Іванчук М.І.');
+    // Subaccount 1014 is not owned by Іванчук М.І., so it resets automatically
+    expect(component.scopeSubaccountInput()).toBe('');
   });
 
   it('creates a session and navigates to /inventory/:id', () => {
-    const { component, router, spies } = setup();
+    const { component, router, spies } = setup({
+      subaccountsByMvo: {
+        'Іванчук М.І.': [{ subaccount: '1014', ledgerEntryCount: 5 }],
+      },
+    });
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
     component.openCreateModal();
