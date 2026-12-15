@@ -1,3 +1,4 @@
+using System.Globalization;
 using MiniExcelLibs;
 
 namespace InventoryPack.Features.Assets.Import.Excel;
@@ -47,10 +48,68 @@ public static class ExcelAssetParser
         return true;
     }
 
+    private static bool IsBlankQuantity(object? rawQuantity)
+    {
+        return rawQuantity is null || (rawQuantity is string s && string.IsNullOrWhiteSpace(s));
+    }
+
+    internal static decimal? ParseQuantity(object? rawQuantity)
+    {
+        return rawQuantity switch
+        {
+            null => null,
+            decimal d => d,
+            double d when !double.IsNaN(d) && !double.IsInfinity(d) => TryConvertToDecimal(d),
+            float f when !float.IsNaN(f) && !float.IsInfinity(f) => TryConvertToDecimal(f),
+            int i => i,
+            long l => l,
+            short s => s,
+            byte b => b,
+            uint ui => ui,
+            ulong ul => ul,
+            ushort us => us,
+            sbyte sb => sb,
+            string text => ParseQuantityString(text),
+            _ => null
+        };
+    }
+
+    private static decimal? TryConvertToDecimal(double value)
+    {
+        try
+        {
+            return Convert.ToDecimal(value);
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
+    }
+
+    private static decimal? ParseQuantityString(string text)
+    {
+        var normalized = text.Trim();
+        if (normalized.Length == 0)
+            return null;
+
+        normalized = normalized
+            .Replace(" ", string.Empty, StringComparison.Ordinal)
+            .Replace("\u00A0", string.Empty, StringComparison.Ordinal)
+            .Replace(',', '.');
+
+        return decimal.TryParse(
+            normalized,
+            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture,
+            out var parsed)
+            ? parsed
+            : null;
+    }
+
     private static bool IsBlankRow(ExcelAssetRow row)
     {
         return string.IsNullOrWhiteSpace(row.Title)
-               && row.Quantity is null
+               && IsBlankQuantity(row.Quantity)
                && string.IsNullOrWhiteSpace(row.Mvo)
                && string.IsNullOrWhiteSpace(row.Subaccount)
                && string.IsNullOrWhiteSpace(row.Unit);
@@ -117,7 +176,7 @@ public static class ExcelAssetParser
                 codes,
                 row.Mvo?.Trim(),
                 row.Subaccount?.Trim(),
-                row.Quantity,
+                ParseQuantity(row.Quantity),
                 row.Unit?.Trim()
             ));
         }
