@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Params, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { debounceTime, distinctUntilChanged, Subject, Subscription } from 'rxjs';
+import { EMPTY, map, Subject, Subscription, switchMap, timer } from 'rxjs';
 import {
   LucideCheckCircle2,
   LucideChevronLeft,
@@ -23,6 +23,7 @@ import {
   RejectionReasonFilter,
 } from '../../models/rejected-row.model';
 import { RejectedRowsApiService } from '../../services/rejected-rows-api.service';
+import { AssetImportService } from '../../services/asset-import.service';
 
 interface ReasonChipOption {
   value: RejectionReasonFilter;
@@ -51,6 +52,7 @@ interface ReasonChipOption {
 })
 export class RejectedRowsPage {
   private readonly api = inject(RejectedRowsApiService);
+  private readonly assetImportService = inject(AssetImportService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -69,15 +71,19 @@ export class RejectedRowsPage {
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
 
-  private readonly searchInput$ = new Subject<string>();
+  private readonly searchInput$ = new Subject<string | null>();
   private loadSub: Subscription | null = null;
   private initialized = false;
 
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.totalCount() / this.pageSize())));
   readonly rangeStart = computed(() =>
-    this.totalCount() === 0 ? 0 : (this.page() - 1) * this.pageSize() + 1,
+    this.items().length === 0 ? 0 : (this.page() - 1) * this.pageSize() + 1,
   );
-  readonly rangeEnd = computed(() => Math.min(this.page() * this.pageSize(), this.totalCount()));
+  readonly rangeEnd = computed(() =>
+    this.items().length === 0
+      ? 0
+      : Math.min((this.page() - 1) * this.pageSize() + this.items().length, this.totalCount()),
+  );
 
   readonly hasActiveFilters = computed(
     () => this.reason() !== 'all' || this.search().trim().length > 0,
@@ -101,7 +107,10 @@ export class RejectedRowsPage {
 
   constructor() {
     this.searchInput$
-      .pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        switchMap((term) => (term === null ? EMPTY : timer(300).pipe(map(() => term)))),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe((term) => {
         const trimmed = term.trim();
         if (this.search() !== trimmed) {
@@ -112,6 +121,16 @@ export class RejectedRowsPage {
     this.route.queryParams.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.syncQueryParams(params);
     });
+
+    this.assetImportService.imported$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (this.hasActiveFilters() || this.page() !== 1) {
+          this.resetFilters();
+        } else {
+          this.loadRows();
+        }
+      });
   }
 
   onSearchInput(value: string): void {
@@ -121,7 +140,7 @@ export class RejectedRowsPage {
 
   clearSearch(): void {
     this.searchInput.set('');
-    this.searchInput$.next('');
+    this.searchInput$.next(null);
     if (this.search() !== '') {
       this.updateUrl({ search: '', page: 1 });
     }
@@ -136,6 +155,7 @@ export class RejectedRowsPage {
   searchRowNumber(rowNumber: number): void {
     const term = `#${rowNumber}`;
     this.searchInput.set(term);
+    this.searchInput$.next(null);
     this.updateUrl({ search: term, reason: 'all', page: 1 });
   }
 
@@ -145,11 +165,13 @@ export class RejectedRowsPage {
       return;
     }
     this.searchInput.set(term);
+    this.searchInput$.next(null);
     this.updateUrl({ search: term, reason: 'all', page: 1 });
   }
 
   resetFilters(): void {
     this.searchInput.set('');
+    this.searchInput$.next(null);
     this.updateUrl({ search: '', reason: 'all', page: 1 });
   }
 
@@ -251,6 +273,7 @@ export class RejectedRowsPage {
     }
 
     this.initialized = true;
+    this.searchInput$.next(null);
     this.search.set(rawSearch);
     this.searchInput.set(rawSearch);
     this.reason.set(nextReason);

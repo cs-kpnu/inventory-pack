@@ -28,9 +28,13 @@ export class LedgerEntryService {
   // Computed state
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.totalCount() / this.pageSize())));
   readonly rangeStart = computed(() =>
-    this.totalCount() === 0 ? 0 : (this.page() - 1) * this.pageSize() + 1,
+    this.entries().length === 0 ? 0 : (this.page() - 1) * this.pageSize() + 1,
   );
-  readonly rangeEnd = computed(() => Math.min(this.page() * this.pageSize(), this.totalCount()));
+  readonly rangeEnd = computed(() =>
+    this.entries().length === 0
+      ? 0
+      : Math.min((this.page() - 1) * this.pageSize() + this.entries().length, this.totalCount()),
+  );
   readonly selectedEntry = computed(() => {
     const id = this.selectedId();
     if (!id) return null;
