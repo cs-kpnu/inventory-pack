@@ -11,5 +11,5 @@ public class ExcelAssetRow
     [ExcelColumnIndex("C")] public string? Subaccount { get; set; }
     [ExcelColumnIndex("D")] public string? Title { get; set; }
     [ExcelColumnIndex("F")] public string? Unit { get; set; }
-    [ExcelColumnIndex("W")] public decimal? Quantity { get; set; }
+    [ExcelColumnIndex("W")] public object? Quantity { get; set; }
 }

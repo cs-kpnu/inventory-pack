@@ -372,11 +372,11 @@
       (click)="$event.stopPropagation()"
       aria-labelledby="create-inventory-session-title"
       aria-modal="true"
-      class="flex w-full max-w-md flex-col overflow-hidden rounded-xl border border-[#D7DCE2] bg-white shadow-2xl"
+      class="flex w-full max-w-md flex-col rounded-xl border border-[#D7DCE2] bg-white shadow-2xl"
       role="dialog"
     >
       <header
-        class="flex items-center justify-between border-b border-[#D7DCE2] bg-[#F8F9FB] px-5 py-3 shrink-0"
+        class="flex items-center justify-between rounded-t-xl border-b border-[#D7DCE2] bg-[#F8F9FB] px-5 py-3 shrink-0"
       >
         <div class="flex items-center gap-2.5">
           <div
@@ -408,36 +408,18 @@
               МВО (необов'язково)
             </label>
 
-            @if (hasMvoDropdown()) {
-              <select
-                (change)="onMvoChange($any($event.target).value)"
-                [disabled]="submitting()"
-                [value]="scopeMvoInput()"
-                class="w-full py-1.5 px-2.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] rounded-md text-xs text-[#20262E] shadow-2xs outline-none transition-all cursor-pointer"
-                id="session-scope-mvo"
-              >
-                <option value="">Усі МВО</option>
-                @for (item of mvos()!; track item.mvo) {
-                  <option [value]="item.mvo">
-                    {{ item.mvo }} ({{ item.ledgerEntryCount }})
-                  </option>
-                }
-              </select>
-            } @else {
-              <input
-                (input)="onMvoChange($any($event.target).value)"
-                [disabled]="submitting()"
-                [value]="scopeMvoInput()"
-                class="w-full py-1.5 px-2.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] rounded-md text-xs text-[#20262E] placeholder-[#7C8796] shadow-2xs outline-none transition-all"
-                id="session-scope-mvo"
-                maxlength="150"
-                placeholder="Усі МВО (або введіть ПІБ, напр. Іванчук М.І.)"
-                type="text"
-              />
-            }
-            @if (mvosLoading()) {
-              <p class="mt-1 text-[11px] text-[#7C8796]">Завантаження списку МВО…</p>
-            }
+            <app-searchable-select
+              (valueChange)="onMvoChange($event)"
+              [disabled]="submitting()"
+              [loading]="mvosLoading()"
+              [options]="mvoOptions()"
+              [value]="scopeMvoInput()"
+              allLabel="Усі МВО"
+              ariaLabel="Вибір МВО"
+              emptyText="МВО не знайдено"
+              inputId="session-scope-mvo"
+              searchPlaceholder="Почніть вводити ПІБ МВО…"
+            />
           </div>
 
           <!-- Session Title -->
@@ -463,15 +445,21 @@
             <label class="block font-medium text-[#344054] mb-1" for="session-scope-subaccount">
               Рахунок / субрахунок (необов'язково)
             </label>
-            <input
-              (input)="onSubaccountChange($any($event.target).value)"
+
+            <app-searchable-select
+              (valueChange)="onSubaccountChange($event)"
               [disabled]="submitting()"
+              [emptyText]="
+                scopeMvoInput() ? 'Для обраної МВО субрахунків не знайдено' : 'Субрахунків не знайдено'
+              "
+              [loading]="subaccountsLoading()"
+              [monospace]="true"
+              [options]="subaccountOptions()"
               [value]="scopeSubaccountInput()"
-              class="w-full py-1.5 px-2.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] rounded-md font-mono text-xs text-[#20262E] placeholder:font-sans placeholder-[#7C8796] shadow-2xs outline-none transition-all"
-              id="session-scope-subaccount"
-              maxlength="32"
-              placeholder="Наприклад: 1014, 1113 (порожньо — усі)"
-              type="text"
+              allLabel="Усі субрахунки"
+              ariaLabel="Вибір рахунку або субрахунку"
+              inputId="session-scope-subaccount"
+              searchPlaceholder="Почніть вводити код (напр. 1014, 1113)…"
             />
           </div>
 
@@ -487,7 +475,7 @@
         </div>
 
         <footer
-          class="flex items-center justify-end gap-2 border-t border-[#D7DCE2] bg-[#F8F9FB] px-5 py-3 shrink-0"
+          class="flex items-center justify-end gap-2 rounded-b-xl border-t border-[#D7DCE2] bg-[#F8F9FB] px-5 py-3 shrink-0"
         >
           <button
             (click)="closeCreateModal()"

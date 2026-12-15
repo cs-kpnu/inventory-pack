@@ -14,6 +14,7 @@ import { InventoryScanPage } from './pages/inventory-scan-page/inventory-scan-pa
 import { LoginPage } from './pages/login-page/login-page';
 import { LedgerApiService } from './services/ledger-api.service';
 import { LedgerEntryService } from './services/ledger-entry.service';
+import { RejectedRowsApiService } from './services/rejected-rows-api.service';
 import { AuthService } from './services/auth.service';
 import { AuthUserDto } from './models/auth.model';
 
@@ -86,6 +87,23 @@ describe('App Routes', () => {
           useValue: {
             getEntries: getEntriesSpy,
             getEntryDetail: vi.fn(),
+            getMvos: vi.fn().mockReturnValue(of([])),
+            getSubaccounts: vi.fn().mockReturnValue(of([])),
+          },
+        },
+        {
+          provide: RejectedRowsApiService,
+          useValue: {
+            getRejectedRows: vi.fn().mockReturnValue(
+              of({
+                items: [],
+                page: 1,
+                pageSize: 25,
+                totalCount: 0,
+                totalRejectedCount: 0,
+                totalReasonCounts: {},
+              }),
+            ),
           },
         },
       ],
@@ -128,7 +146,18 @@ describe('App Routes', () => {
       pageSize: 25,
       search: 'стіл',
       status: 'registered',
+      mvo: '',
     });
+
+    ledgerService.setMvo('Іванчук М.І.');
+    await harness.fixture.whenStable();
+
+    expect(ledgerService.mvo()).toBe('Іванчук М.І.');
+    expect(ledgerService.page()).toBe(1);
+    expect(router.url).toContain('mvo=');
+
+    ledgerService.setMvo('');
+    await harness.fixture.whenStable();
 
     ledgerService.setSearch('шафа');
     await harness.fixture.whenStable();

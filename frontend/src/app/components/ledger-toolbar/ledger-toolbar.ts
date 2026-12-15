@@ -8,6 +8,7 @@ import { AssetPrintService } from '../../services/asset-print.service';
 import { RegisterAssetsRequest, RegisteredAssetDto } from '../../models/ledger-entry.model';
 import { LedgerSearch } from '../ledger-search/ledger-search';
 import { StatusFilterBar } from '../status-filter/status-filter';
+import { SearchableSelect, SearchableSelectOption } from '../searchable-select/searchable-select';
 import { AssetRegistrationDialog } from '../asset-registration-dialog/asset-registration-dialog';
 import { AssetPrintDialog } from '../asset-print-dialog/asset-print-dialog';
 
@@ -17,6 +18,7 @@ import { AssetPrintDialog } from '../asset-print-dialog/asset-print-dialog';
     CommonModule,
     LedgerSearch,
     StatusFilterBar,
+    SearchableSelect,
     AssetRegistrationDialog,
     AssetPrintDialog,
     LucideRotateCw,
@@ -35,6 +37,23 @@ export class LedgerToolbar {
   readonly registrationWasSuccessful = signal(false);
   readonly printDialogOpen = signal(false);
   private readonly selectionActions = viewChild<ElementRef<HTMLDetailsElement>>('selectionActions');
+
+  readonly mvoOptions = computed<SearchableSelectOption[]>(() =>
+    this.ledgerService.mvos().map((item) => ({
+      value: item.mvo,
+      label: item.mvo,
+      count: item.ledgerEntryCount,
+    })),
+  );
+
+  constructor() {
+    this.ledgerService.loadMvos();
+  }
+
+  refreshCatalog(): void {
+    this.ledgerService.loadMvos();
+    this.ledgerService.loadEntries();
+  }
 
   @HostListener('document:click', ['$event'])
   closeActionsOutside(event: MouseEvent): void {

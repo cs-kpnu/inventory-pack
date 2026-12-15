@@ -15,11 +15,22 @@ public static class LedgerEntriesEndpoints
 
         group.MapGet("/{id:guid}", GetByIdAsync)
             .WithSummary("Get a source row with its codes and registered assets");
+
+        app.MapGet("/api/mvos", GetMvosAsync)
+            .RequireAuthorization()
+            .WithTags("LedgerEntries")
+            .WithSummary("Get distinct MVOs with ledger entry counts");
+
+        app.MapGet("/api/subaccounts", GetSubaccountsAsync)
+            .RequireAuthorization()
+            .WithTags("LedgerEntries")
+            .WithSummary("Get distinct subaccounts with optional MVO filter");
     }
 
     private static async Task<IResult> GetPagedAsync(
         string? search,
         string? status,
+        string? mvo,
         int? page,
         int? pageSize,
         GetLedgerEntriesHandler handler,
@@ -41,8 +52,25 @@ public static class LedgerEntriesEndpoints
             filterStatus = parsed;
         }
 
-        var response = await handler.HandleAsync(search, filterStatus, pageNumber, effectivePageSize, ct);
+        var response = await handler.HandleAsync(search, filterStatus, mvo, pageNumber, effectivePageSize, ct);
         return Results.Ok(response);
+    }
+
+    private static async Task<IResult> GetMvosAsync(
+        GetMvosHandler handler,
+        CancellationToken ct)
+    {
+        var mvos = await handler.HandleAsync(ct);
+        return Results.Ok(mvos);
+    }
+
+    private static async Task<IResult> GetSubaccountsAsync(
+        string? mvo,
+        GetSubaccountsHandler handler,
+        CancellationToken ct)
+    {
+        var subaccounts = await handler.HandleAsync(mvo, ct);
+        return Results.Ok(subaccounts);
     }
 
     private static async Task<IResult> GetByIdAsync(

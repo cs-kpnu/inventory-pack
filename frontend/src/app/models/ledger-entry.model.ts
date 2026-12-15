@@ -26,6 +26,16 @@ export interface LedgerEntryListResponse {
   hasRejectedRows: boolean;
 }
 
+export interface MvoSummaryDto {
+  mvo: string;
+  ledgerEntryCount: number;
+}
+
+export interface SubaccountSummaryDto {
+  subaccount: string;
+  ledgerEntryCount: number;
+}
+
 export interface RegisteredAssetDto {
   id: string;
   payload: string;

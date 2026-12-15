@@ -1,11 +1,23 @@
 <div
   class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-2 bg-[#F8F9FB] border-b border-[#D7DCE2] shrink-0 text-[#344054]"
 >
-  <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 flex-1 sm:flex-initial min-w-0">
+  <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 flex-1 sm:flex-initial min-w-0">
     <div class="w-full sm:w-64 min-w-0">
       <app-ledger-search/>
     </div>
     <app-status-filter class="shrink-0"/>
+    <div class="w-full sm:w-56 min-w-0">
+      <app-searchable-select
+        (valueChange)="ledgerService.setMvo($event)"
+        [loading]="ledgerService.mvosLoading()"
+        [options]="mvoOptions()"
+        [value]="ledgerService.mvo()"
+        allLabel="Усі МВО"
+        ariaLabel="Фільтр за МВО"
+        emptyText="МВО не знайдено"
+        searchPlaceholder="Пошук МВО…"
+      />
+    </div>
   </div>
 
   <div class="flex items-center gap-2 sm:gap-2.5 text-xs text-[#475467] flex-wrap justify-between sm:justify-end w-full sm:w-auto">
@@ -94,7 +106,7 @@
       <div class="h-4 w-px bg-[#D7DCE2]"></div>
 
       <button
-        (click)="ledgerService.loadEntries()"
+        (click)="refreshCatalog()"
         [disabled]="ledgerService.loading()"
         class="p-1.5 text-[#475467] hover:text-[#20262E] bg-white border border-[#D7DCE2] hover:bg-[#E9EDF2] rounded-md shadow-2xs transition-colors cursor-pointer disabled:opacity-40 shrink-0"
         title="Оновити"

@@ -9,12 +9,14 @@ public class GetLedgerEntriesHandler(AppDbContext db)
     public async Task<LedgerEntryListResponse> HandleAsync(
         string? search,
         LedgerEntryStatus? status = null,
+        string? mvo = null,
         int page = 1,
         int pageSize = 25,
         CancellationToken ct = default)
     {
         var query = FilterBySearch(db.LedgerEntries.AsNoTracking(), search);
         query = FilterByStatus(query, status);
+        query = FilterByMvo(query, mvo);
 
         var totalCount = await query.CountAsync(ct);
         var hasRejectedRows = await db.RejectedRows.AnyAsync(ct);
@@ -50,6 +52,16 @@ public class GetLedgerEntriesHandler(AppDbContext db)
             (e.Mvo != null && SqliteCustomFunctions.ContainsIgnoreCase(e.Mvo, term)) ||
             SqliteCustomFunctions.ContainsIgnoreCase(e.Subaccount, term) ||
             e.Codes.Any(c => SqliteCustomFunctions.ContainsIgnoreCase(c.CodeGroup.Code, term)));
+    }
+
+    private static IQueryable<LedgerEntry> FilterByMvo(IQueryable<LedgerEntry> query, string? mvo)
+    {
+        var normalized = MvoNormalizer.Normalize(mvo);
+        if (normalized is null)
+            return query;
+
+        return query.Where(e =>
+            e.Mvo != null && SqliteCustomFunctions.EqualsIgnoreCase(e.Mvo, normalized));
     }
 
     private static IQueryable<LedgerEntry> FilterByStatus(IQueryable<LedgerEntry> query, LedgerEntryStatus? status) =>
