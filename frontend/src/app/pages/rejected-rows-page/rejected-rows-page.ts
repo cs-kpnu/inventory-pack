@@ -59,7 +59,7 @@ export class RejectedRowsPage {
 
   readonly items = signal<RejectedRowDto[]>([]);
   readonly totalCount = signal(0);
-  readonly unfilteredTotalCount = signal<number | null>(null);
+  readonly totalRejectedCount = signal<number | null>(null);
   readonly totalReasonCounts = signal<Record<string, number>>({});
   readonly page = signal(1);
   readonly pageSize = signal(25);
@@ -89,7 +89,7 @@ export class RejectedRowsPage {
       {
         value: 'all',
         label: 'Усі',
-        count: this.unfilteredTotalCount(),
+        count: this.totalRejectedCount(),
       },
       ...REJECTION_REASON_ORDER.map((r) => ({
         value: r as RejectionReasonFilter,
@@ -134,7 +134,16 @@ export class RejectedRowsPage {
   }
 
   searchRowNumber(rowNumber: number): void {
-    const term = String(rowNumber);
+    const term = `#${rowNumber}`;
+    this.searchInput.set(term);
+    this.updateUrl({ search: term, reason: 'all', page: 1 });
+  }
+
+  searchCode(code: string): void {
+    const term = code.trim();
+    if (!term) {
+      return;
+    }
     this.searchInput.set(term);
     this.updateUrl({ search: term, reason: 'all', page: 1 });
   }
@@ -178,12 +187,10 @@ export class RejectedRowsPage {
         next: (response) => {
           this.items.set(response.items);
           this.totalCount.set(response.totalCount);
+          this.totalRejectedCount.set(response.totalRejectedCount);
           this.totalReasonCounts.set(response.totalReasonCounts);
           this.page.set(response.page);
           this.pageSize.set(response.pageSize);
-          if (currentReason === 'all' && currentSearch === '') {
-            this.unfilteredTotalCount.set(response.totalCount);
-          }
           this.loading.set(false);
         },
         error: (err: unknown) => {

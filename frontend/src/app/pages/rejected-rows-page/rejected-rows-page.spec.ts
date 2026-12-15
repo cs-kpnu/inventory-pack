@@ -39,6 +39,7 @@ describe('RejectedRowsPage', () => {
     page: 1,
     pageSize: 25,
     totalCount: 1,
+    totalRejectedCount: 3,
     totalReasonCounts: {
       InvalidQuantity: 1,
       ConflictingNamesForCode: 2,

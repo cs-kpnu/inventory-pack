@@ -33,6 +33,7 @@ export interface RejectedRowListResponse {
   page: number;
   pageSize: number;
   totalCount: number;
+  totalRejectedCount: number;
   totalReasonCounts: Record<string, number>;
 }
 

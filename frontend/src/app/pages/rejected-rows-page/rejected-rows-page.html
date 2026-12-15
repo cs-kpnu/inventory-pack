@@ -177,7 +177,12 @@
                 >
                   <span class="font-medium">{{ getReasonLabel(issue.reason) }}</span>
                   @if (issue.code) {
-                    <span class="font-mono text-[10px] opacity-85">({{ issue.code }})</span>
+                    <button
+                      (click)="searchCode(issue.code)"
+                      class="font-mono text-[10px] opacity-85 underline decoration-dotted hover:decoration-solid cursor-pointer"
+                      title="Знайти всі рядки з кодом {{ issue.code }}"
+                      type="button"
+                    >({{ issue.code }})</button>
                   }
                   @if (otherRelatedRows(issue.relatedRowNumbers, row.rowNumber); as related) {
                     @if (related.length > 0) {
@@ -284,7 +289,12 @@
           >
             <span class="font-medium">{{ getReasonLabel(issue.reason) }}</span>
             @if (issue.code) {
-              <span class="font-mono text-[10px] opacity-85">({{ issue.code }})</span>
+              <button
+                (click)="searchCode(issue.code)"
+                class="font-mono text-[10px] opacity-85 underline decoration-dotted hover:decoration-solid cursor-pointer"
+                title="Знайти всі рядки з кодом {{ issue.code }}"
+                type="button"
+              >({{ issue.code }})</button>
             }
             @if (otherRelatedRows(issue.relatedRowNumbers, row.rowNumber); as related) {
               @if (related.length > 0) {

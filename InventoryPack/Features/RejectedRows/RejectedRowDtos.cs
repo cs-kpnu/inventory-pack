@@ -25,5 +25,6 @@ public record RejectedRowListResponse(
     int Page,
     int PageSize,
     int TotalCount,
+    int TotalRejectedCount,
     IReadOnlyDictionary<string, int> TotalReasonCounts
 );

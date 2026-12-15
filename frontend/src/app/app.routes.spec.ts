@@ -100,6 +100,7 @@ describe('App Routes', () => {
                 page: 1,
                 pageSize: 25,
                 totalCount: 0,
+                totalRejectedCount: 0,
                 totalReasonCounts: {},
               }),
             ),

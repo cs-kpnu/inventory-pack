@@ -1,3 +1,4 @@
+using System.Globalization;
 using InventoryPack.Data;
 using InventoryPack.Data.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -17,11 +18,14 @@ public class GetRejectedRowsHandler(AppDbContext db)
         query = FilterByReason(query, reason);
 
         var totalCount = await query.CountAsync(ct);
+        var totalRejectedCount = string.IsNullOrWhiteSpace(search) && reason is null
+            ? totalCount
+            : await db.RejectedRows.AsNoTracking().CountAsync(ct);
         var totalReasonCounts = await LoadTotalReasonCountsAsync(ct);
 
         var offset = (long)(page - 1) * pageSize;
         if (offset >= totalCount)
-            return new RejectedRowListResponse([], page, pageSize, totalCount, totalReasonCounts);
+            return new RejectedRowListResponse([], page, pageSize, totalCount, totalRejectedCount, totalReasonCounts);
 
         var rows = await query
             .OrderBy(r => r.RowNumber)
@@ -32,7 +36,7 @@ public class GetRejectedRowsHandler(AppDbContext db)
 
         var items = await RejectedRowMapping.MapAsync(db, rows, ct);
 
-        return new RejectedRowListResponse(items, page, pageSize, totalCount, totalReasonCounts);
+        return new RejectedRowListResponse(items, page, pageSize, totalCount, totalRejectedCount, totalReasonCounts);
     }
 
     private static IQueryable<RejectedRow> FilterBySearch(IQueryable<RejectedRow> query, string? search)
@@ -41,6 +45,10 @@ public class GetRejectedRowsHandler(AppDbContext db)
             return query;
 
         var term = search.Trim();
+
+        if (term.Length > 1 && term[0] == '#' &&
+            int.TryParse(term.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var exactRowNum))
+            return query.Where(r => r.RowNumber == exactRowNum);
 
         if (int.TryParse(term, out var rowNum))
             return query.Where(r =>
