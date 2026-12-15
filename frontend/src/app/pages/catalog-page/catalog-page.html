@@ -1,5 +1,23 @@
 <app-ledger-toolbar />
 
+@if (ledgerService.hasRejectedRows()) {
+  <div
+    class="px-4 py-1.5 bg-amber-50 border-b border-amber-200/80 text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0"
+  >
+    <div class="flex items-center gap-2 min-w-0">
+      <svg [size]="14" class="text-amber-600 shrink-0" lucideAlertTriangle></svg>
+      <span>Під час імпорту виявлено відхилені рядки, які не потрапили до каталогу.</span>
+    </div>
+    <a
+      class="inline-flex items-center gap-1 font-semibold text-amber-950 hover:underline whitespace-nowrap"
+      routerLink="/rejected"
+    >
+      <span>Переглянути відхилені рядки</span>
+      <svg [size]="13" lucideArrowRight></svg>
+    </a>
+  </div>
+}
+
 @if (ledgerService.error()) {
   <div
     class="px-4 py-2 bg-red-100/80 border-b border-red-200 text-red-900 text-xs font-medium flex items-center justify-between shrink-0"
