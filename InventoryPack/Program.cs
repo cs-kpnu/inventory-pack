@@ -32,6 +32,8 @@ builder.Services.AddScoped<RegisterAssetsHandler>();
 builder.Services.AddScoped<UpdatePrintConfirmationHandler>();
 builder.Services.AddScoped<GetLedgerEntriesHandler>();
 builder.Services.AddScoped<GetLedgerEntryHandler>();
+builder.Services.AddScoped<GetMvosHandler>();
+builder.Services.AddScoped<GetSubaccountsHandler>();
 builder.Services.AddScoped<GetRejectedRowsHandler>();
 builder.Services.AddScoped<GetRejectedRowHandler>();
 builder.Services.AddInventoryFeature();

@@ -4,7 +4,9 @@ import { Observable } from 'rxjs';
 import {
   LedgerEntryDetailDto,
   LedgerEntryListResponse,
+  MvoSummaryDto,
   StatusFilter,
+  SubaccountSummaryDto,
 } from '../models/ledger-entry.model';
 
 export interface LedgerQueryParams {
@@ -12,6 +14,7 @@ export interface LedgerQueryParams {
   pageSize: number;
   search?: string;
   status?: StatusFilter;
+  mvo?: string;
 }
 
 @Injectable({
@@ -34,10 +37,26 @@ export class LedgerApiService {
       params = params.set('status', query.status);
     }
 
+    if (query.mvo?.trim()) {
+      params = params.set('mvo', query.mvo.trim());
+    }
+
     return this.http.get<LedgerEntryListResponse>(this.baseUrl, { params });
   }
 
   getEntryDetail(id: string): Observable<LedgerEntryDetailDto> {
     return this.http.get<LedgerEntryDetailDto>(`${this.baseUrl}/${id}`);
+  }
+
+  getMvos(): Observable<MvoSummaryDto[]> {
+    return this.http.get<MvoSummaryDto[]>('/api/mvos');
+  }
+
+  getSubaccounts(mvo?: string): Observable<SubaccountSummaryDto[]> {
+    let params = new HttpParams();
+    if (mvo?.trim()) {
+      params = params.set('mvo', mvo.trim());
+    }
+    return this.http.get<SubaccountSummaryDto[]>('/api/subaccounts', { params });
   }
 }

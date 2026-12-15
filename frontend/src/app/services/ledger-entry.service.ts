@@ -1,6 +1,6 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Params, Router } from '@angular/router';
-import { LedgerEntrySummaryDto, StatusFilter } from '../models/ledger-entry.model';
+import { LedgerEntrySummaryDto, MvoSummaryDto, StatusFilter } from '../models/ledger-entry.model';
 import { LedgerApiService } from './ledger-api.service';
 import { LedgerExpansionService } from './ledger-expansion.service';
 import { LedgerSelectionService } from './ledger-selection.service';
@@ -18,6 +18,9 @@ export class LedgerEntryService {
   readonly pageSize = signal<number>(25);
   readonly search = signal<string>('');
   readonly status = signal<StatusFilter>('all');
+  readonly mvo = signal<string>('');
+  readonly mvos = signal<MvoSummaryDto[]>([]);
+  readonly mvosLoading = signal<boolean>(false);
   readonly loading = signal<boolean>(false);
   readonly error = signal<string | null>(null);
   readonly hasRejectedRows = signal<boolean>(false);
@@ -73,6 +76,7 @@ export class LedgerEntryService {
         pageSize: this.pageSize(),
         search: this.search(),
         status: this.status(),
+        mvo: this.mvo(),
       })
       .subscribe({
         next: (response) => {
@@ -144,9 +148,29 @@ export class LedgerEntryService {
     }
   }
 
+  loadMvos(): void {
+    this.mvosLoading.set(true);
+    this.api.getMvos().subscribe({
+      next: (items) => {
+        this.mvos.set(items);
+        this.mvosLoading.set(false);
+      },
+      error: () => {
+        this.mvosLoading.set(false);
+      },
+    });
+  }
+
   setStatus(status: StatusFilter): void {
     if (this.status() !== status) {
       this.updateUrl({ status, page: 1 });
+    }
+  }
+
+  setMvo(mvo: string): void {
+    const trimmed = mvo.trim();
+    if (this.mvo() !== trimmed) {
+      this.updateUrl({ mvo: trimmed, page: 1 });
     }
   }
 
@@ -169,18 +193,20 @@ export class LedgerEntryService {
 
   resetAfterImport(): void {
     this.selection.clearSelection();
+    this.loadMvos();
 
     const onCatalogRoute = this.router.url.split('?')[0].split('#')[0] === '/catalog';
     if (!onCatalogRoute) {
       this.initialized = false;
       this.search.set('');
       this.status.set('all');
+      this.mvo.set('');
       this.page.set(1);
       return;
     }
 
-    if (this.search() !== '' || this.status() !== 'all' || this.page() !== 1) {
-      this.updateUrl({ search: '', status: 'all', page: 1 });
+    if (this.search() !== '' || this.status() !== 'all' || this.mvo() !== '' || this.page() !== 1) {
+      this.updateUrl({ search: '', status: 'all', mvo: '', page: 1 });
       return;
     }
 
@@ -198,17 +224,20 @@ export class LedgerEntryService {
   private updateUrl(changes: {
     search?: string;
     status?: StatusFilter;
+    mvo?: string;
     page?: number;
     pageSize?: number;
   }): void {
     const targetSearch = changes.search !== undefined ? changes.search : this.search();
     const targetStatus = changes.status !== undefined ? changes.status : this.status();
+    const targetMvo = changes.mvo !== undefined ? changes.mvo : this.mvo();
     const targetPage = changes.page !== undefined ? changes.page : this.page();
     const targetPageSize = changes.pageSize !== undefined ? changes.pageSize : this.pageSize();
 
     const queryParams: Record<string, string | number | null> = {
       search: targetSearch.trim() || null,
       status: targetStatus !== 'all' ? targetStatus : null,
+      mvo: targetMvo.trim() || null,
       page: targetPage > 1 ? targetPage : null,
       pageSize: targetPageSize !== 25 ? targetPageSize : null,
     };
@@ -225,6 +254,8 @@ export class LedgerEntryService {
     const validStatuses: StatusFilter[] = ['all', 'unregistered', 'partial', 'registered'];
     const nextStatus: StatusFilter = validStatuses.includes(rawStatus) ? rawStatus : 'all';
 
+    const rawMvo = (typeof params['mvo'] === 'string' ? params['mvo'] : '').trim();
+
     const rawPage = parseInt(String(params['page'] ?? '1'), 10);
     const nextPage = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
 
@@ -236,6 +267,7 @@ export class LedgerEntryService {
       !this.initialized ||
       this.search() !== rawSearch ||
       this.status() !== nextStatus ||
+      this.mvo() !== rawMvo ||
       this.page() !== nextPage ||
       this.pageSize() !== nextPageSize;
 
@@ -246,12 +278,14 @@ export class LedgerEntryService {
     this.initialized = true;
     this.search.set(rawSearch);
     this.status.set(nextStatus);
+    this.mvo.set(rawMvo);
     this.page.set(nextPage);
     this.pageSize.set(nextPageSize);
 
     const hasRedundantDefaults =
       (params['search'] !== undefined && !rawSearch) ||
       params['status'] === 'all' ||
+      (params['mvo'] !== undefined && !rawMvo) ||
       params['page'] === '1' ||
       params['pageSize'] === '25';
 
@@ -260,6 +294,7 @@ export class LedgerEntryService {
         queryParams: {
           search: rawSearch || null,
           status: nextStatus !== 'all' ? nextStatus : null,
+          mvo: rawMvo || null,
           page: nextPage > 1 ? nextPage : null,
           pageSize: nextPageSize !== 25 ? nextPageSize : null,
         },

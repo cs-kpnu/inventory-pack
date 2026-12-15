@@ -51,3 +51,13 @@ public record LedgerEntryDetailDto(
     string Subaccount,
     IReadOnlyList<LedgerEntryDetailCodeDto> Codes
 );
+
+public record MvoSummaryDto(
+    string Mvo,
+    int LedgerEntryCount
+);
+
+public record SubaccountSummaryDto(
+    string Subaccount,
+    int LedgerEntryCount
+);
