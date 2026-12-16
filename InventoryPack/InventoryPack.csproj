@@ -12,6 +12,7 @@
 
     <ItemGroup>
         <PackageReference Include="Google.Apis.Auth" Version="1.79.0" />
+        <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.12" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
         <PackageReference Include="MiniExcel" Version="1.46.0" />
