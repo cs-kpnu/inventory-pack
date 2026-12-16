@@ -2,6 +2,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   HostListener,
   inject,
@@ -19,12 +20,16 @@ import {
   LucideCamera,
   LucideCameraOff,
   LucideCheck,
+  LucideChevronDown,
   LucideCircleCheck,
   LucideDownload,
+  LucideEllipsis,
   LucideInbox,
+  LucideKeyboard,
   LucideQrCode,
   LucideRotateCw,
   LucideTriangleAlert,
+  LucideWifiOff,
   LucideX,
 } from '@lucide/angular';
 import {
@@ -33,11 +38,21 @@ import {
   RecordInventoryScanResponse,
 } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { MobileChromeService } from '../../services/mobile-chrome.service';
 import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
-import { QrCameraScanner } from '../../components/qr-camera-scanner/qr-camera-scanner';
+import {
+  QrCameraScanner,
+  ReticleFeedbackTone,
+} from '../../components/qr-camera-scanner/qr-camera-scanner';
+import { formatHudScopeSubtitle, normalizeScopeList } from '../../utils/inventory-scope.util';
 
 const POLL_INTERVAL_MS = 3000;
+const MOBILE_TOAST_DURATION_MS = 5000;
+const RETICLE_FLASH_DURATION_MS = 600;
+const MOBILE_MEDIA_QUERY = '(max-width: 767px)';
 const UA1_PAYLOAD_REGEX = /^UA1:[0-9A-Fa-f]{32}$/i;
+
+export type MobileScanSheet = 'scans' | 'manual' | 'actions' | null;
 
 export type ScanFeedbackBanner =
   | {
@@ -60,6 +75,9 @@ export type ScanFeedbackBanner =
     LucideArrowLeft,
     LucideCamera,
     LucideCameraOff,
+    LucideChevronDown,
+    LucideEllipsis,
+    LucideKeyboard,
     LucideRotateCw,
     LucideCheck,
     LucideCircleCheck,
@@ -68,19 +86,26 @@ export type ScanFeedbackBanner =
     LucideAlertCircle,
     LucideInbox,
     LucideQrCode,
+    LucideWifiOff,
     LucideX,
   ],
   templateUrl: './inventory-scan-page.html',
   host: {
-    class: 'flex-1 flex flex-col min-h-0 overflow-hidden bg-white',
+    class: 'relative flex-1 flex flex-col min-h-0 overflow-hidden bg-white',
   },
 })
 export class InventoryScanPage {
   private readonly route = inject(ActivatedRoute);
   private readonly inventoryApi = inject(InventoryApiService);
+  private readonly mobileChrome = inject(MobileChromeService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly manualInputEl = viewChild<ElementRef<HTMLInputElement>>('manualPayloadInputEl');
+  private readonly mobileManualInputEl = viewChild<ElementRef<HTMLInputElement>>(
+    'mobileManualInputEl',
+  );
+
+  readonly isMobileViewport = signal(false);
 
   readonly sessionId = signal<string | null>(null);
   readonly session = signal<InventorySessionDetailDto | null>(null);
@@ -101,11 +126,26 @@ export class InventoryScanPage {
   readonly lastFeedback = signal<ScanFeedbackBanner | null>(null);
   readonly cameraOpen = signal(false);
 
+  readonly activeMobileSheet = signal<MobileScanSheet>(null);
+  readonly mobileToastVisible = signal(false);
+  readonly reticleFlash = signal<ReticleFeedbackTone>(null);
+
   private refreshInFlight = false;
   private fetchSubscription: Subscription | null = null;
   private focusTimerId: ReturnType<typeof setTimeout> | null = null;
+  private mobileToastTimerId: ReturnType<typeof setTimeout> | null = null;
+  private reticleFlashTimerId: ReturnType<typeof setTimeout> | null = null;
 
   readonly isOpen = computed(() => this.session()?.status === 'Open');
+
+  readonly isMobileCameraActive = computed(() => this.isMobileViewport() && this.isOpen());
+
+  readonly anyMobileSheetOpen = computed(
+    () =>
+      this.activeMobileSheet() !== null ||
+      this.confirmCompleteOpen() ||
+      this.exportSession() !== null,
+  );
 
   readonly canSubmitManualScan = computed(
     () => this.isOpen() && !this.submittingScan() && this.manualPayloadInput().trim().length > 0,
@@ -133,10 +173,34 @@ export class InventoryScanPage {
     return current ? current.scans.length : 0;
   });
 
+  readonly hudScopeSubtitle = computed(() => {
+    const current = this.session();
+    return current ? formatHudScopeSubtitle(current) : '';
+  });
+
+  readonly scopeMvoList = computed(() => {
+    const current = this.session();
+    return current ? normalizeScopeList(current.scopeMvo) : [];
+  });
+
+  readonly scopeSubaccountList = computed(() => {
+    const current = this.session();
+    return current ? normalizeScopeList(current.scopeSubaccount) : [];
+  });
+
   constructor() {
+    this.setupViewportWatcher();
+
+    effect(() => {
+      this.mobileChrome.setDarkBottomNav(this.isMobileCameraActive());
+    });
+
     this.destroyRef.onDestroy(() => {
       this.cancelInFlightFetch();
       this.clearFocusTimer();
+      this.clearMobileToastTimer();
+      this.clearReticleFlashTimer();
+      this.mobileChrome.setDarkBottomNav(false);
     });
 
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
@@ -146,11 +210,14 @@ export class InventoryScanPage {
       this.session.set(null);
       this.confirmCompleteOpen.set(false);
       this.exportSession.set(null);
+      this.activeMobileSheet.set(null);
       this.completeError.set(null);
       this.pollError.set(null);
       this.notFound.set(false);
       this.manualPayloadInput.set('');
       this.lastFeedback.set(null);
+      this.mobileToastVisible.set(false);
+      this.reticleFlash.set(null);
       this.cameraOpen.set(false);
 
       if (!id) {
@@ -171,8 +238,15 @@ export class InventoryScanPage {
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
-    if (!this.exportSession() && this.confirmCompleteOpen() && !this.completing()) {
+    if (this.exportSession()) {
+      return;
+    }
+    if (this.confirmCompleteOpen() && !this.completing()) {
       this.cancelCompleteConfirmation();
+      return;
+    }
+    if (this.activeMobileSheet() !== null) {
+      this.closeMobileSheet();
     }
   }
 
@@ -191,16 +265,33 @@ export class InventoryScanPage {
     this.fetchSession(id, this.session() ? 'manual' : 'initial');
   }
 
+  openMobileSheet(sheet: Exclude<MobileScanSheet, null>): void {
+    this.activeMobileSheet.set(sheet);
+    if (sheet === 'manual') {
+      this.focusMobileManualInput();
+    }
+  }
+
+  closeMobileSheet(): void {
+    this.activeMobileSheet.set(null);
+  }
+
   onManualPayloadInput(value: string): void {
     this.manualPayloadInput.set(value);
   }
 
   clearManualPayloadInput(): void {
     this.manualPayloadInput.set('');
-    this.focusManualInput();
+    if (this.activeMobileSheet() === 'manual') {
+      this.focusMobileManualInput();
+    } else {
+      this.focusManualInput();
+    }
   }
 
   dismissFeedback(): void {
+    this.clearMobileToastTimer();
+    this.mobileToastVisible.set(false);
     this.lastFeedback.set(null);
   }
 
@@ -221,6 +312,16 @@ export class InventoryScanPage {
     this.submitScanPayload(this.manualPayloadInput(), 'manual');
   }
 
+  submitMobileManualScan(event: Event): void {
+    event.preventDefault();
+    const payload = this.manualPayloadInput();
+    if (!payload.trim() || !this.isOpen() || this.submittingScan()) {
+      return;
+    }
+    this.activeMobileSheet.set(null);
+    this.submitScanPayload(payload, 'manual');
+  }
+
   submitScanPayload(rawPayload: string, source: 'manual' | 'camera' = 'manual'): void {
     const id = this.sessionId();
     if (!id || !this.isOpen() || this.submittingScan()) {
@@ -233,12 +334,15 @@ export class InventoryScanPage {
     }
 
     if (!UA1_PAYLOAD_REGEX.test(trimmed)) {
-      this.lastFeedback.set({
-        kind: 'Error',
-        message: 'Невірний формат QR-коду. Очікується UA1:<32 HEX символи>.',
-        payload: trimmed,
-      });
-      if (source === 'manual') {
+      this.setFeedbackWithMobileEffects(
+        {
+          kind: 'Error',
+          message: 'Невірний формат QR-коду. Очікується UA1:<32 HEX символи>.',
+          payload: trimmed,
+        },
+        'red',
+      );
+      if (source === 'manual' && !this.isMobileViewport()) {
         this.focusManualInput(true);
       }
       return;
@@ -258,14 +362,19 @@ export class InventoryScanPage {
             return;
           }
 
-          this.lastFeedback.set({
-            kind: response.outcome,
-            scan: response.scan,
-          });
+          this.setFeedbackWithMobileEffects(
+            {
+              kind: response.outcome,
+              scan: response.scan,
+            },
+            this.mapOutcomeToReticleTone(response.outcome),
+          );
 
           if (source === 'manual') {
             this.manualPayloadInput.set('');
-            this.focusManualInput();
+            if (!this.isMobileViewport()) {
+              this.focusManualInput();
+            }
           }
 
           this.applyScanResponseLocally(response);
@@ -278,15 +387,18 @@ export class InventoryScanPage {
           }
 
           const message = this.extractScanErrorMessage(err);
-          this.lastFeedback.set({
-            kind: 'Error',
-            message,
-            payload: normalizedPayload,
-          });
+          this.setFeedbackWithMobileEffects(
+            {
+              kind: 'Error',
+              message,
+              payload: normalizedPayload,
+            },
+            'red',
+          );
 
           if (err instanceof HttpErrorResponse && err.status === 409) {
             this.fetchSession(id, 'poll');
-          } else if (source === 'manual') {
+          } else if (source === 'manual' && !this.isMobileViewport()) {
             this.focusManualInput(true);
           }
         },
@@ -298,6 +410,7 @@ export class InventoryScanPage {
     if (!current) {
       return;
     }
+    this.activeMobileSheet.set(null);
     this.exportSession.set({ id: current.id, title: current.title });
   }
 
@@ -309,6 +422,7 @@ export class InventoryScanPage {
     if (!this.isOpen() || this.completing()) {
       return;
     }
+    this.activeMobileSheet.set(null);
     this.completeError.set(null);
     this.confirmCompleteOpen.set(true);
   }
@@ -341,7 +455,9 @@ export class InventoryScanPage {
             return;
           }
           this.confirmCompleteOpen.set(false);
+          this.activeMobileSheet.set(null);
           this.cameraOpen.set(false);
+          this.mobileToastVisible.set(false);
           this.pollError.set(null);
           this.session.update((current) =>
             current
@@ -381,6 +497,87 @@ export class InventoryScanPage {
 
   isOutOfScope(scan: InventoryScanItemDto): boolean {
     return scan.outcome === 'OutOfScopeMvo' || scan.outcome === 'OutOfScopeSubaccount';
+  }
+
+  private setupViewportWatcher(): void {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      this.isMobileViewport.set(false);
+      return;
+    }
+
+    const mql = window.matchMedia(MOBILE_MEDIA_QUERY);
+    this.isMobileViewport.set(mql.matches);
+
+    const onChange = (event: MediaQueryListEvent) => {
+      this.isMobileViewport.set(event.matches);
+    };
+
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onChange);
+      this.destroyRef.onDestroy(() => mql.removeEventListener('change', onChange));
+    } else if (typeof mql.addListener === 'function') {
+      mql.addListener(onChange);
+      this.destroyRef.onDestroy(() => mql.removeListener(onChange));
+    }
+  }
+
+  private setFeedbackWithMobileEffects(
+    banner: ScanFeedbackBanner,
+    tone: ReticleFeedbackTone,
+  ): void {
+    this.lastFeedback.set(banner);
+    if (!this.isMobileViewport()) {
+      return;
+    }
+
+    this.triggerReticleFlash(tone);
+    this.showMobileToast();
+  }
+
+  private mapOutcomeToReticleTone(
+    outcome: RecordInventoryScanResponse['outcome'],
+  ): ReticleFeedbackTone {
+    switch (outcome) {
+      case 'Matched':
+        return 'emerald';
+      case 'Duplicate':
+        return 'sky';
+      case 'OutOfScopeMvo':
+      case 'OutOfScopeSubaccount':
+        return 'amber';
+    }
+  }
+
+  private showMobileToast(): void {
+    this.clearMobileToastTimer();
+    this.mobileToastVisible.set(true);
+    this.mobileToastTimerId = setTimeout(() => {
+      this.mobileToastTimerId = null;
+      this.mobileToastVisible.set(false);
+    }, MOBILE_TOAST_DURATION_MS);
+  }
+
+  private triggerReticleFlash(tone: ReticleFeedbackTone): void {
+    this.clearReticleFlashTimer();
+    this.reticleFlash.set(tone);
+    this.reticleFlashTimerId = setTimeout(() => {
+      this.reticleFlashTimerId = null;
+      this.reticleFlash.set(null);
+    }, RETICLE_FLASH_DURATION_MS);
+  }
+
+  private clearMobileToastTimer(): void {
+    if (this.mobileToastTimerId !== null) {
+      clearTimeout(this.mobileToastTimerId);
+      this.mobileToastTimerId = null;
+    }
+  }
+
+  private clearReticleFlashTimer(): void {
+    if (this.reticleFlashTimerId !== null) {
+      clearTimeout(this.reticleFlashTimerId);
+      this.reticleFlashTimerId = null;
+    }
   }
 
   private applyScanResponseLocally(response: RecordInventoryScanResponse): void {
@@ -424,6 +621,17 @@ export class InventoryScanPage {
         input.select();
       }
     }, 0);
+  }
+
+  private focusMobileManualInput(): void {
+    this.clearFocusTimer();
+    this.focusTimerId = setTimeout(() => {
+      this.focusTimerId = null;
+      const input = this.mobileManualInputEl()?.nativeElement;
+      if (input && !input.disabled) {
+        input.focus();
+      }
+    }, 80);
   }
 
   private clearFocusTimer(): void {
@@ -488,6 +696,7 @@ export class InventoryScanPage {
           this.session.set(detail);
           if (detail.status !== 'Open') {
             this.cameraOpen.set(false);
+            this.mobileToastVisible.set(false);
           }
           this.loadError.set(null);
           this.pollError.set(null);
