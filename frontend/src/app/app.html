@@ -108,7 +108,8 @@
       </div>
 
       <!-- Mobile Slim Header (< 768px on /inventory, /catalog, /rejected) -->
-      <div class="flex md:hidden px-3.5 h-12 items-center justify-between gap-2">
+      <div class="block md:hidden pt-[env(safe-area-inset-top)]">
+        <div class="flex px-3.5 h-12 items-center justify-between gap-2">
         <a routerLink="/inventory" class="flex items-center gap-2 min-w-0 shrink-0">
           <app-brand-logo [size]="22" variant="header" />
           <span class="text-sm font-semibold tracking-tight text-white truncate">InventoryPack</span>
@@ -181,6 +182,7 @@
             }
           </div>
         }
+        </div>
       </div>
     </header>
 

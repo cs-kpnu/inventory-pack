@@ -1,6 +1,6 @@
 <div
   (click)="requestDismiss()"
-  class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 sm:bg-black/40 p-0 sm:p-4 animate-fade-in"
+  class="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/50 md:bg-black/40 p-0 md:p-4 animate-fade-in"
 >
   <section
     (click)="$event.stopPropagation()"
@@ -9,34 +9,34 @@
     appSheetSwipeDismiss
     aria-labelledby="inventory-export-dialog-title"
     aria-modal="true"
-    class="flex max-h-[88dvh] sm:max-h-[calc(100vh-2rem)] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-xl sm:border sm:border-[#D7DCE2] bg-white shadow-2xl animate-sheet-up sm:animate-none"
+    class="flex max-h-[88dvh] md:max-h-[calc(100vh-2rem)] w-full md:max-w-lg flex-col overflow-hidden rounded-t-2xl md:rounded-xl md:border md:border-[#D7DCE2] bg-white shadow-2xl animate-sheet-up md:animate-none"
     role="dialog"
   >
     <!-- Mobile Sheet Drag Handle -->
-    <div class="sm:hidden pt-2.5 pb-1 bg-white shrink-0 touch-none" data-sheet-drag-handle>
+    <div class="md:hidden pt-2.5 pb-1 bg-white shrink-0 touch-none" data-sheet-drag-handle>
       <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto"></div>
     </div>
 
     <!-- Header -->
     <header
-      class="flex items-center justify-between bg-white sm:bg-[#F8F9FB] sm:border-b sm:border-[#D7DCE2] px-4 sm:px-5 pt-1.5 pb-3 sm:py-3 shrink-0 touch-none sm:touch-auto"
+      class="flex items-center justify-between bg-white md:bg-[#F8F9FB] md:border-b md:border-[#D7DCE2] px-4 md:px-5 pt-1.5 pb-3 md:py-3 shrink-0 touch-none md:touch-auto"
       data-sheet-drag-handle
     >
       <div class="flex items-center gap-2.5 min-w-0">
         <div
-          class="hidden sm:flex w-6 h-6 rounded bg-[#202124] text-white items-center justify-center shrink-0"
+          class="hidden md:flex w-6 h-6 rounded bg-[#202124] text-white items-center justify-center shrink-0"
         >
           <svg [size]="14" lucideDownload></svg>
         </div>
         <div class="min-w-0">
           <h2
-            class="text-sm font-bold sm:font-semibold text-[#20262E] truncate"
+            class="text-sm font-bold md:font-semibold text-[#20262E] truncate"
             id="inventory-export-dialog-title"
           >
             Експорт звіту інвентаризації
           </h2>
           @if (sessionTitle()) {
-            <p [title]="sessionTitle()" class="text-[11px] text-[#667085] truncate mt-0.5 sm:mt-0">
+            <p [title]="sessionTitle()" class="text-[11px] text-[#667085] truncate mt-0.5 md:mt-0">
               {{ sessionTitle() }}
             </p>
           }
@@ -46,7 +46,7 @@
         (click)="requestDismiss()"
         [disabled]="downloading()"
         aria-label="Закрити"
-        class="rounded-lg sm:rounded p-1.5 sm:p-1 text-[#667085] hover:text-[#20262E] hover:bg-[#F2F4F7] sm:hover:bg-black/5 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+        class="rounded-lg md:rounded p-1.5 md:p-1 text-[#667085] hover:text-[#20262E] hover:bg-[#F2F4F7] md:hover:bg-black/5 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
         type="button"
       >
         <svg [size]="18" lucideX></svg>
@@ -54,7 +54,7 @@
     </header>
 
     <!-- Body -->
-    <div class="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5 py-3 sm:py-4 space-y-4 no-scrollbar">
+    <div class="min-h-0 flex-1 overflow-y-auto px-4 md:px-5 py-3 md:py-4 space-y-4 no-scrollbar">
       <!-- Format Selector -->
       <fieldset class="space-y-2">
         <legend class="text-xs font-semibold text-[#344054] mb-1.5">Формат файлу</legend>
@@ -64,10 +64,10 @@
             <label
               [class]="
                 format() === option.value
-                  ? 'bg-[#202124] text-white sm:border-[#202124] sm:bg-[#F8F9FB] sm:text-[#20262E] sm:ring-1 sm:ring-[#202124]'
-                  : 'bg-[#F2F4F7] text-[#20262E] hover:bg-[#E9EDF2] sm:border-[#D7DCE2] sm:bg-white sm:hover:border-[#B8C2CC] sm:hover:bg-[#FAFBFD]'
+                  ? 'bg-[#202124] text-white md:border-[#202124] md:bg-[#F8F9FB] md:text-[#20262E] md:ring-1 md:ring-[#202124]'
+                  : 'bg-[#F2F4F7] text-[#20262E] hover:bg-[#E9EDF2] md:border-[#D7DCE2] md:bg-white md:hover:border-[#B8C2CC] md:hover:bg-[#FAFBFD]'
               "
-              class="relative flex flex-col items-center gap-1.5 rounded-xl sm:rounded-lg sm:border px-2 sm:px-2.5 py-2.5 text-center cursor-pointer transition-all focus-within:ring-2 focus-within:ring-[#202124]/30"
+              class="relative flex flex-col items-center gap-1.5 rounded-xl md:rounded-lg md:border px-2 md:px-2.5 py-2.5 text-center cursor-pointer transition-all focus-within:ring-2 focus-within:ring-[#202124]/30"
             >
               <input
                 (change)="selectFormat(option.value)"
@@ -82,10 +82,10 @@
               <div
                 [class]="
                   format() === option.value
-                    ? 'bg-white/15 text-white sm:bg-[#202124] sm:text-white'
-                    : 'bg-white text-[#475467] sm:bg-[#E9EDF2] sm:text-[#475467]'
+                    ? 'bg-white/15 text-white md:bg-[#202124] md:text-white'
+                    : 'bg-white text-[#475467] md:bg-[#E9EDF2] md:text-[#475467]'
                 "
-                class="w-7 h-7 rounded-lg sm:rounded-md flex items-center justify-center shrink-0 transition-colors"
+                class="w-7 h-7 rounded-lg md:rounded-md flex items-center justify-center shrink-0 transition-colors"
               >
                 @switch (option.value) {
                   @case ('xlsx') {
@@ -105,10 +105,10 @@
                 <span
                   [class]="
                     format() === option.value
-                      ? 'text-white/75 sm:bg-[#E9EDF2] sm:text-[#475467]'
-                      : 'text-[#667085] sm:bg-[#E9EDF2] sm:text-[#475467]'
+                      ? 'text-white/75 md:bg-[#E9EDF2] md:text-[#475467]'
+                      : 'text-[#667085] md:bg-[#E9EDF2] md:text-[#475467]'
                   "
-                  class="sm:px-1.5 sm:py-0.5 rounded font-mono text-[10px] font-medium leading-none"
+                  class="md:px-1.5 md:py-0.5 rounded font-mono text-[10px] font-medium leading-none"
                 >
                   {{ option.extension }}
                 </span>
@@ -123,7 +123,7 @@
       </fieldset>
 
       <!-- Sort Order -->
-      <div class="sm:border-t sm:border-[#E1E5EA] sm:pt-3.5 space-y-1.5">
+      <div class="md:border-t md:border-[#E1E5EA] md:pt-3.5 space-y-1.5">
         <label class="block text-xs font-semibold text-[#344054]" for="report-sort-select">
           Сортування рядків у таблиці
         </label>
@@ -131,7 +131,7 @@
           (change)="selectSortBy($event)"
           [disabled]="downloading()"
           [value]="sortBy()"
-          class="w-full rounded-xl sm:rounded-md bg-[#F2F4F7] sm:bg-white sm:border sm:border-[#D7DCE2] px-3 sm:px-2.5 py-2.5 sm:py-1.5 text-xs text-[#20262E] sm:shadow-2xs focus:border-[#202124] focus:outline-none focus:ring-1 focus:ring-[#202124] disabled:opacity-50"
+          class="w-full rounded-xl md:rounded-md bg-[#F2F4F7] md:bg-white md:border md:border-[#D7DCE2] px-3 md:px-2.5 py-2.5 md:py-1.5 text-base md:text-xs text-[#20262E] md:shadow-2xs focus:border-[#202124] focus:outline-none focus:ring-1 focus:ring-[#202124] disabled:opacity-50"
           id="report-sort-select"
         >
           @for (option of sortOptions; track option.value) {
@@ -141,17 +141,17 @@
       </div>
 
       <!-- Filters & Sections -->
-      <div class="sm:border-t sm:border-[#E1E5EA] sm:pt-3.5 space-y-2 sm:space-y-2.5">
+      <div class="md:border-t md:border-[#E1E5EA] md:pt-3.5 space-y-2 md:space-y-2.5">
         <div class="text-xs font-semibold text-[#344054]">Фільтри та розділи</div>
 
         <label
-          class="flex items-start gap-2.5 p-2.5 sm:p-0 rounded-xl sm:rounded-none bg-[#F8F9FB] sm:bg-transparent cursor-pointer select-none"
+          class="flex items-start gap-2.5 p-2.5 md:p-0 rounded-xl md:rounded-none bg-[#F8F9FB] md:bg-transparent cursor-pointer select-none"
         >
           <input
             (change)="toggleExcludeUnlabeled($event)"
             [checked]="excludeUnlabeled()"
             [disabled]="downloading()"
-            class="mt-0.5 h-4 w-4 sm:h-3.5 sm:w-3.5 rounded accent-[#202124] cursor-pointer shrink-0"
+            class="mt-0.5 h-4 w-4 md:h-3.5 md:w-3.5 rounded accent-[#202124] cursor-pointer shrink-0"
             type="checkbox"
           />
           <span class="min-w-0">
@@ -165,13 +165,13 @@
         </label>
 
         <label
-          class="flex items-start gap-2.5 p-2.5 sm:p-0 rounded-xl sm:rounded-none bg-[#F8F9FB] sm:bg-transparent cursor-pointer select-none"
+          class="flex items-start gap-2.5 p-2.5 md:p-0 rounded-xl md:rounded-none bg-[#F8F9FB] md:bg-transparent cursor-pointer select-none"
         >
           <input
             (change)="toggleOnlyDiscrepancies($event)"
             [checked]="onlyDiscrepancies()"
             [disabled]="downloading()"
-            class="mt-0.5 h-4 w-4 sm:h-3.5 sm:w-3.5 rounded accent-[#202124] cursor-pointer shrink-0"
+            class="mt-0.5 h-4 w-4 md:h-3.5 md:w-3.5 rounded accent-[#202124] cursor-pointer shrink-0"
             type="checkbox"
           />
           <span class="min-w-0">
@@ -185,13 +185,13 @@
         </label>
 
         <label
-          class="flex items-start gap-2.5 p-2.5 sm:p-0 rounded-xl sm:rounded-none bg-[#F8F9FB] sm:bg-transparent cursor-pointer select-none"
+          class="flex items-start gap-2.5 p-2.5 md:p-0 rounded-xl md:rounded-none bg-[#F8F9FB] md:bg-transparent cursor-pointer select-none"
         >
           <input
             (change)="toggleIncludeMissingTags($event)"
             [checked]="includeMissingTags()"
             [disabled]="downloading()"
-            class="mt-0.5 h-4 w-4 sm:h-3.5 sm:w-3.5 rounded accent-[#202124] cursor-pointer shrink-0"
+            class="mt-0.5 h-4 w-4 md:h-3.5 md:w-3.5 rounded accent-[#202124] cursor-pointer shrink-0"
             type="checkbox"
           />
           <span class="min-w-0">
@@ -205,13 +205,13 @@
           [class.opacity-50]="format() === 'csv'"
           [class.cursor-not-allowed]="format() === 'csv'"
           [class.cursor-pointer]="format() !== 'csv'"
-          class="flex items-start gap-2.5 p-2.5 sm:p-0 rounded-xl sm:rounded-none bg-[#F8F9FB] sm:bg-transparent select-none"
+          class="flex items-start gap-2.5 p-2.5 md:p-0 rounded-xl md:rounded-none bg-[#F8F9FB] md:bg-transparent select-none"
         >
           <input
             (change)="toggleIncludeOutOfScope($event)"
             [checked]="format() !== 'csv' && includeOutOfScope()"
             [disabled]="downloading() || format() === 'csv'"
-            class="mt-0.5 h-4 w-4 sm:h-3.5 sm:w-3.5 rounded accent-[#202124] cursor-pointer disabled:cursor-not-allowed shrink-0"
+            class="mt-0.5 h-4 w-4 md:h-3.5 md:w-3.5 rounded accent-[#202124] cursor-pointer disabled:cursor-not-allowed shrink-0"
             type="checkbox"
           />
           <span class="min-w-0">
@@ -230,7 +230,7 @@
       <!-- Status / Feedback -->
       @if (errorMessage(); as error) {
         <div
-          class="rounded-xl sm:rounded-lg sm:border sm:border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-start gap-2"
+          class="rounded-xl md:rounded-lg md:border md:border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-start gap-2"
           role="alert"
         >
           <svg [size]="15" class="shrink-0 mt-0.5" lucideAlertCircle></svg>
@@ -240,7 +240,7 @@
 
       @if (lastDownloadedFile(); as fileName) {
         <div
-          class="rounded-xl sm:rounded-lg sm:border sm:border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 flex items-start gap-2"
+          class="rounded-xl md:rounded-lg md:border md:border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 flex items-start gap-2"
           role="status"
         >
           <svg [size]="15" class="shrink-0 mt-0.5 text-emerald-700" lucideCheck></svg>
@@ -253,12 +253,12 @@
 
     <!-- Footer -->
     <footer
-      class="flex items-center sm:justify-end gap-2 sm:border-t sm:border-[#D7DCE2] bg-[#F8F9FB] px-4 sm:px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3 shrink-0"
+      class="flex items-center md:justify-end gap-2 md:border-t md:border-[#D7DCE2] bg-[#F8F9FB] px-4 md:px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:py-3 shrink-0"
     >
       <button
         (click)="requestDismiss()"
         [disabled]="downloading()"
-        class="flex-1 sm:flex-initial py-2.5 sm:py-1.5 sm:px-3.5 sm:border sm:border-[#D7DCE2] bg-white hover:bg-[#E9EDF2] text-[#344054] rounded-xl sm:rounded-md text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40"
+        class="flex-1 md:flex-initial py-2.5 md:py-1.5 md:px-3.5 md:border md:border-[#D7DCE2] bg-white hover:bg-[#E9EDF2] text-[#344054] rounded-xl md:rounded-md text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40"
         type="button"
       >
         Закрити
@@ -267,7 +267,7 @@
       <button
         (click)="download()"
         [disabled]="downloading()"
-        class="flex-[1.6] sm:flex-initial py-2.5 sm:py-1.5 px-4 bg-[#202124] hover:bg-[#303134] text-white rounded-xl sm:rounded-md text-xs font-semibold sm:shadow-xs transition-all cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-1.5"
+        class="flex-[1.6] md:flex-initial py-2.5 md:py-1.5 px-4 bg-[#202124] hover:bg-[#303134] text-white rounded-xl md:rounded-md text-xs font-semibold md:shadow-xs transition-all cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-1.5"
         type="button"
       >
         @if (downloading()) {

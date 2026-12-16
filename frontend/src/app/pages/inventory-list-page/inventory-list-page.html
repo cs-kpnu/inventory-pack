@@ -105,7 +105,7 @@
       (keydown.escape)="clearSearch()"
       [value]="searchQuery()"
       aria-label="Пошук сесій"
-      class="w-full pl-9 pr-8 py-2 bg-[#F2F4F7] focus:bg-[#E9EDF2]/80 rounded-xl text-xs text-[#20262E] placeholder-[#7C8796] outline-none transition-colors"
+      class="w-full pl-9 pr-8 py-2 bg-[#F2F4F7] focus:bg-[#E9EDF2]/80 rounded-xl text-base md:text-xs text-[#20262E] placeholder-[#7C8796] outline-none transition-colors"
       placeholder="Пошук сесій (назва, МВО, рахунок)..."
       type="text"
     />
@@ -613,7 +613,7 @@
               (input)="onTitleChange($any($event.target).value)"
               [disabled]="submitting()"
               [value]="titleInput()"
-              class="w-full py-2 md:py-1.5 px-3 md:px-2.5 bg-[#F2F4F7] md:bg-white md:border md:border-[#D7DCE2] md:hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] rounded-xl md:rounded-md text-xs text-[#20262E] placeholder-[#7C8796] md:shadow-2xs outline-none transition-all"
+              class="w-full py-2 md:py-1.5 px-3 md:px-2.5 bg-[#F2F4F7] md:bg-white md:border md:border-[#D7DCE2] md:hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] rounded-xl md:rounded-md text-base md:text-xs text-[#20262E] placeholder-[#7C8796] md:shadow-2xs outline-none transition-all"
               id="session-title"
               maxlength="200"
               placeholder="Наприклад: Інвентаризація — Іванчук М.І."

@@ -123,7 +123,9 @@ body {
   app-root,
   app-root > div,
   main,
+  app-catalog-page,
   app-desktop-only-gate,
+  .desktop-only-gate-content,
   app-ledger-toolbar,
   app-asset-print-dialog,
   .print-dialog-modal {
@@ -154,6 +156,9 @@ body {
   html[data-print-kind="checklist"] app-root,
   html[data-print-kind="checklist"] app-root > div,
   html[data-print-kind="checklist"] main,
+  html[data-print-kind="checklist"] app-catalog-page,
+  html[data-print-kind="checklist"] app-desktop-only-gate,
+  html[data-print-kind="checklist"] .desktop-only-gate-content,
   html[data-print-kind="checklist"] app-ledger-toolbar,
   html[data-print-kind="checklist"] app-asset-print-dialog {
     width: 100% !important;

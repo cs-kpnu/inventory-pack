@@ -82,6 +82,10 @@ describe('SheetSwipeDismissDirective', () => {
 
     expect(section.style.transform).toBe('translateY(0)');
     expect(fixture.componentInstance.dismissed()).toBe(0);
+
+    // Inline styles clear after snap-back transition completes
+    vi.advanceTimersByTime(30);
+    expect(section.style.transform).toBe('');
   });
 
   it('ignores drags when disabled or started on a button', () => {

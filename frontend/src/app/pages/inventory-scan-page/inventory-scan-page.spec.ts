@@ -519,4 +519,30 @@ describe('InventoryScanPage', () => {
     expect(completedView.textContent).toContain('Стрічка сканів');
     expect(completedView.textContent).toContain(existingScan.payload);
   });
+
+  it('closes stale manual and complete-confirmation mobile sheets when a remote poll marks session Completed', () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    mockMobileViewport(true);
+    const { fixture, component, spies } = setup();
+
+    component.openMobileSheet('manual');
+    component.confirmCompleteOpen.set(true);
+    fixture.detectChanges();
+
+    spies.getSession.mockReturnValueOnce(
+      of({
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T11:15:00Z',
+      }),
+    );
+
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+
+    expect(component.session()?.status).toBe('Completed');
+    expect(component.activeMobileSheet()).toBeNull();
+    expect(component.confirmCompleteOpen()).toBe(false);
+  });
 });

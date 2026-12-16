@@ -151,10 +151,12 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
   });
 
   private destroyed = false;
+  private startGeneration = 0;
   private activeStream: MediaStream | null = null;
   private detectTimerId: ReturnType<typeof setTimeout> | null = null;
   private lensToastTimerId: ReturnType<typeof setTimeout> | null = null;
   private nativeDetector: BarcodeDetectorLike | null = null;
+  private nativeDetectorFailed = false;
   private jsQrFn: JsQrFunction | null = null;
   private offscreenCanvas: HTMLCanvasElement | null = null;
   private offscreenCtx: CanvasRenderingContext2D | null = null;
@@ -194,6 +196,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     }
 
     this.stopCamera();
+    const generation = ++this.startGeneration;
     this.starting.set(true);
     this.errorMessage.set(null);
     this.detectedPayload.set(null);
@@ -202,7 +205,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     if (typeof window !== 'undefined' && !window.isSecureContext) {
       this.starting.set(false);
       this.errorMessage.set(
-        'Мобільні браузери дозволяють доступ до камери лише через HTTPS (Heroku) або localhost. Скористайтесь полем ручного вводу UA1:... вище.',
+        'Мобільні браузери дозволяють доступ до камери лише через HTTPS (Heroku) або localhost. Скористайтесь ручним вводом коду UA1:...',
       );
       return;
     }
@@ -218,7 +221,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     try {
       const stream = await this.acquireMediaStream(preferredDeviceId);
 
-      if (this.destroyed) {
+      if (this.isStaleStart(generation)) {
         this.releaseStream(stream);
         return;
       }
@@ -234,13 +237,18 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       video.srcObject = stream;
       await video.play();
 
-      if (this.destroyed) {
-        this.stopCamera();
+      if (this.isStaleStart(generation)) {
+        this.releaseStream(stream);
         return;
       }
 
       const videoTrack = stream.getVideoTracks()[0];
       await this.enableContinuousAutofocus(videoTrack);
+
+      if (this.isStaleStart(generation)) {
+        this.releaseStream(stream);
+        return;
+      }
 
       const activeTrackDeviceId = videoTrack?.getSettings().deviceId ?? '';
       if (activeTrackDeviceId) {
@@ -250,8 +258,8 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       await this.loadAvailableCameras(activeTrackDeviceId);
       await this.ensureQrDetector();
 
-      if (this.destroyed) {
-        this.stopCamera();
+      if (this.isStaleStart(generation)) {
+        this.releaseStream(stream);
         return;
       }
 
@@ -259,6 +267,9 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       this.starting.set(false);
       this.scheduleNextDetect();
     } catch (err: unknown) {
+      if (this.isStaleStart(generation)) {
+        return;
+      }
       this.stopCamera();
       this.starting.set(false);
       this.errorMessage.set(this.mapCameraError(err));
@@ -266,6 +277,8 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
   }
 
   stopCamera(): void {
+    this.startGeneration++;
+
     if (this.detectTimerId !== null) {
       clearTimeout(this.detectTimerId);
       this.detectTimerId = null;
@@ -525,12 +538,16 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     }
   }
 
+  private isStaleStart(generation: number): boolean {
+    return this.destroyed || generation !== this.startGeneration;
+  }
+
   private async ensureQrDetector(): Promise<void> {
     if (this.nativeDetector || this.jsQrFn) {
       return;
     }
 
-    const nativeCtor = this.getNativeBarcodeDetectorCtor();
+    const nativeCtor = this.nativeDetectorFailed ? null : this.getNativeBarcodeDetectorCtor();
     if (nativeCtor) {
       try {
         const supported = nativeCtor.getSupportedFormats
@@ -607,6 +624,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
         return barcodes.find((b) => typeof b.rawValue === 'string' && b.rawValue.trim())?.rawValue ?? null;
       } catch {
         // If native detector fails at runtime on this platform, switch lazily to jsQR
+        this.nativeDetectorFailed = true;
         this.nativeDetector = null;
         await this.ensureQrDetector();
       }

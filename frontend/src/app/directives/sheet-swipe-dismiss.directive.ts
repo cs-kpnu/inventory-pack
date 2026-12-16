@@ -24,6 +24,7 @@ export class SheetSwipeDismissDirective {
   private startTime = 0;
   private lastDeltaY = 0;
   private dismissTimerId: ReturnType<typeof setTimeout> | null = null;
+  private snapBackTimerId: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     const el = this.host.nativeElement;
@@ -38,10 +39,7 @@ export class SheetSwipeDismissDirective {
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     this.destroyRef.onDestroy(() => {
-      if (this.dismissTimerId !== null) {
-        clearTimeout(this.dismissTimerId);
-        this.dismissTimerId = null;
-      }
+      this.clearTimers();
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
@@ -51,6 +49,7 @@ export class SheetSwipeDismissDirective {
 
   private handleTouchStart(event: TouchEvent): void {
     if (
+      this.dismissTimerId !== null ||
       this.sheetSwipeDisabled() ||
       event.touches.length !== 1 ||
       !this.isMobileViewport()
@@ -68,6 +67,11 @@ export class SheetSwipeDismissDirective {
       return;
     }
 
+    if (this.snapBackTimerId !== null) {
+      clearTimeout(this.snapBackTimerId);
+      this.snapBackTimerId = null;
+    }
+
     this.tracking = true;
     this.dragging = false;
     this.startY = event.touches[0].clientY;
@@ -77,6 +81,16 @@ export class SheetSwipeDismissDirective {
 
   private handleTouchMove(event: TouchEvent): void {
     if (!this.tracking || event.touches.length !== 1) {
+      return;
+    }
+
+    if (this.sheetSwipeDisabled()) {
+      this.tracking = false;
+      if (this.dragging) {
+        this.dragging = false;
+        this.lastDeltaY = 0;
+        this.resetInlineStyles();
+      }
       return;
     }
 
@@ -125,8 +139,9 @@ export class SheetSwipeDismissDirective {
 
     const el = this.host.nativeElement;
     const shouldDismiss =
-      dy >= DISMISS_DISTANCE_PX ||
-      (dy >= FLICK_DISTANCE_PX && velocity >= FLICK_VELOCITY_PX_PER_MS);
+      !this.sheetSwipeDisabled() &&
+      (dy >= DISMISS_DISTANCE_PX ||
+        (dy >= FLICK_DISTANCE_PX && velocity >= FLICK_VELOCITY_PX_PER_MS));
 
     if (shouldDismiss) {
       el.style.transition = 'transform 160ms ease-out';
@@ -138,6 +153,28 @@ export class SheetSwipeDismissDirective {
     } else {
       el.style.transition = 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)';
       el.style.transform = 'translateY(0)';
+      this.snapBackTimerId = setTimeout(() => {
+        this.snapBackTimerId = null;
+        this.resetInlineStyles();
+      }, 210);
+    }
+  }
+
+  private resetInlineStyles(): void {
+    const el = this.host.nativeElement;
+    el.style.transform = '';
+    el.style.transition = '';
+    el.style.animation = '';
+  }
+
+  private clearTimers(): void {
+    if (this.dismissTimerId !== null) {
+      clearTimeout(this.dismissTimerId);
+      this.dismissTimerId = null;
+    }
+    if (this.snapBackTimerId !== null) {
+      clearTimeout(this.snapBackTimerId);
+      this.snapBackTimerId = null;
     }
   }
 

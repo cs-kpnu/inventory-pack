@@ -373,4 +373,98 @@ describe('QrCameraScanner', () => {
     expect(manualRequested).toBe(1);
     fixtureErr.destroy();
   });
+
+  it('releases stale MediaStream if an older startCamera call resolves after a newer one', async () => {
+    mockSecureContext(true);
+    const stopStaleTrack = vi.fn();
+    const stopFreshTrack = vi.fn();
+    let resolveFirst!: (stream: MediaStream) => void;
+    const firstStreamPromise = new Promise<MediaStream>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const staleStream = {
+      getTracks: () => [{ stop: stopStaleTrack }],
+      getVideoTracks: () => [{ stop: stopStaleTrack, getSettings: () => ({ deviceId: 'cam-1' }) }],
+    } as unknown as MediaStream;
+    const freshStream = {
+      getTracks: () => [{ stop: stopFreshTrack }],
+      getVideoTracks: () => [{ stop: stopFreshTrack, getSettings: () => ({ deviceId: 'cam-2' }) }],
+    } as unknown as MediaStream;
+
+    const getUserMedia = vi
+      .fn()
+      .mockReturnValueOnce(firstStreamPromise)
+      .mockResolvedValueOnce(freshStream);
+    const enumerateDevices = vi.fn().mockResolvedValue([]);
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia, enumerateDevices },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+
+    TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+    const fixture = TestBed.createComponent(QrCameraScanner);
+    fixture.detectChanges();
+
+    // Start a second camera request before the first resolves
+    const secondStart = fixture.componentInstance.startCamera('cam-2');
+    await secondStart;
+    expect(fixture.componentInstance.cameraActive()).toBe(true);
+    expect(fixture.componentInstance.selectedDeviceId()).toBe('cam-2');
+
+    // Now the stale first request resolves; its tracks must be stopped immediately
+    resolveFirst(staleStream);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(stopStaleTrack).toHaveBeenCalledTimes(1);
+    expect(stopFreshTrack).not.toHaveBeenCalled();
+
+    fixture.destroy();
+    expect(stopFreshTrack).toHaveBeenCalled();
+  });
+
+  it('falls back to jsQR permanently when native BarcodeDetector throws at runtime', async () => {
+    const originalBarcodeDetector = (window as unknown as { BarcodeDetector?: unknown })
+      .BarcodeDetector;
+    const detectSpy = vi.fn().mockRejectedValue(new Error('Unsupported GPU frame'));
+
+    class FailingBarcodeDetector {
+      static getSupportedFormats = vi.fn().mockResolvedValue(['qr_code']);
+      detect = detectSpy;
+    }
+    (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector = FailingBarcodeDetector;
+
+    try {
+      mockSecureContext(true);
+      mockCameraEnvironment();
+
+      TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+      const fixture = TestBed.createComponent(QrCameraScanner);
+      fixture.detectChanges();
+      await waitForCameraReady(fixture.componentInstance);
+
+      expect(fixture.componentInstance.detectorEngine()).toBe('native');
+
+      const fakeVideo = { videoWidth: 320, videoHeight: 240 } as HTMLVideoElement;
+      await (
+        fixture.componentInstance as unknown as {
+          decodeFrame: (video: HTMLVideoElement) => Promise<string | null>;
+        }
+      ).decodeFrame(fakeVideo);
+
+      expect(detectSpy).toHaveBeenCalledTimes(1);
+      expect(fixture.componentInstance.detectorEngine()).toBe('jsqr');
+
+      fixture.destroy();
+    } finally {
+      if (originalBarcodeDetector === undefined) {
+        delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
+      } else {
+        (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector =
+          originalBarcodeDetector;
+      }
+    }
+  });
 });

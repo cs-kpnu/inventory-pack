@@ -241,12 +241,18 @@ describe('App Routes', () => {
     expect(login).toBeInstanceOf(LoginPage);
   });
 
-  it('redirects unknown paths to /catalog', async () => {
-    const component = await harness.navigateByUrl('/unknown/path', CatalogPage);
+  it('redirects unknown paths to /catalog on desktop and /inventory on mobile', async () => {
+    mockMobileMatchMedia(false);
+    const desktopComponent = await harness.navigateByUrl('/unknown/path', CatalogPage);
     const router = TestBed.inject(Router);
 
-    expect(component).toBeInstanceOf(CatalogPage);
+    expect(desktopComponent).toBeInstanceOf(CatalogPage);
     expect(router.url).toBe('/catalog');
+
+    mockMobileMatchMedia(true);
+    const mobileComponent = await harness.navigateByUrl('/unknown/mobile-path', InventoryListPage);
+    expect(mobileComponent).toBeInstanceOf(InventoryListPage);
+    expect(router.url).toBe('/inventory');
   });
 
   it('hides the global top header on /login, shows Excel upload only for Admin, and hides it for Operator', async () => {

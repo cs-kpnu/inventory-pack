@@ -3,15 +3,17 @@
        MOBILE EXPERIENCE (< 768px): Camera-First Open & Clean Completed Views
        ========================================================================= -->
   @if (loading() && !session()) {
-    <header class="bg-[#202124] text-white shrink-0 px-3 h-12 flex items-center gap-2">
-      <a
-        aria-label="До списку сесій"
-        class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0"
-        routerLink="/inventory"
-      >
-        <svg [size]="16" lucideArrowLeft></svg>
-      </a>
-      <span class="text-xs font-semibold truncate">Інвентаризація</span>
+    <header class="bg-[#202124] text-white shrink-0 pt-[env(safe-area-inset-top)]">
+      <div class="px-3 h-12 flex items-center gap-2">
+        <a
+          aria-label="До списку сесій"
+          class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0"
+          routerLink="/inventory"
+        >
+          <svg [size]="16" lucideArrowLeft></svg>
+        </a>
+        <span class="text-xs font-semibold truncate">Інвентаризація</span>
+      </div>
     </header>
     <div class="flex-1 min-h-0 flex items-center justify-center bg-[#F2F4F7] px-4">
       <div class="inline-flex items-center gap-2 text-xs text-[#667085]">
@@ -20,15 +22,17 @@
       </div>
     </div>
   } @else if (loadError(); as error) {
-    <header class="bg-[#202124] text-white shrink-0 px-3 h-12 flex items-center gap-2">
-      <a
-        aria-label="До списку сесій"
-        class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0"
-        routerLink="/inventory"
-      >
-        <svg [size]="16" lucideArrowLeft></svg>
-      </a>
-      <span class="text-xs font-semibold truncate">Інвентаризація</span>
+    <header class="bg-[#202124] text-white shrink-0 pt-[env(safe-area-inset-top)]">
+      <div class="px-3 h-12 flex items-center gap-2">
+        <a
+          aria-label="До списку сесій"
+          class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0"
+          routerLink="/inventory"
+        >
+          <svg [size]="16" lucideArrowLeft></svg>
+        </a>
+        <span class="text-xs font-semibold truncate">Інвентаризація</span>
+      </div>
     </header>
     <div class="flex-1 min-h-0 flex items-center justify-center bg-[#F2F4F7] p-6">
       <div
@@ -110,7 +114,7 @@
 
         <!-- Top Floating Scrim HUD -->
         <div
-          class="pointer-events-none absolute top-0 inset-x-0 z-20 bg-gradient-to-b from-black/80 via-black/40 to-transparent pt-2.5 pb-6 px-3"
+          class="pointer-events-none absolute top-0 inset-x-0 z-20 bg-gradient-to-b from-black/80 via-black/40 to-transparent pt-[max(0.625rem,env(safe-area-inset-top))] pb-6 px-3"
         >
           <div class="pointer-events-auto flex items-center justify-between gap-2">
             <a
@@ -310,7 +314,7 @@
                         <div class="text-xs font-semibold leading-snug truncate mt-0.5">
                           {{ feedback.scan.name }}
                         </div>
-                        <div class="text-[11px] opacity-80 truncate">
+                        <div class="text-[11px] opacity-80 line-clamp-2 break-words">
                           Чужа МВО: {{ feedback.scan.registeredForMvo || 'Не вказано' }} · зафіксовано
                         </div>
                       </div>
@@ -372,7 +376,7 @@
                         <div class="text-[10px] font-bold uppercase tracking-wider opacity-80">
                           Помилка
                         </div>
-                        <div class="text-xs font-semibold leading-snug truncate mt-0.5">
+                        <div class="text-xs font-semibold leading-snug line-clamp-2 break-words mt-0.5">
                           {{ feedback.message }}
                         </div>
                         @if (feedback.payload) {
@@ -463,31 +467,33 @@
     } @else {
       <!-- MOBILE COMPLETED SESSION VIEW (Camera automatically hidden) -->
       <div class="flex-1 min-h-0 flex flex-col overflow-hidden bg-white" data-mobile-completed-session>
-        <header class="bg-[#202124] text-white shrink-0 px-3 h-12 flex items-center justify-between gap-2">
-          <a
-            aria-label="До списку сесій"
-            class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0"
-            routerLink="/inventory"
-          >
-            <svg [size]="16" lucideArrowLeft></svg>
-          </a>
-          <button
-            (click)="openMobileSheet('actions')"
-            class="min-w-0 flex-1 text-left cursor-pointer"
-            type="button"
-          >
-            <div class="text-xs font-semibold truncate">{{ current.title }}</div>
-            <div class="text-[10px] text-white/65 truncate">{{ hudScopeSubtitle() }}</div>
-          </button>
-          <button
-            (click)="openMobileSheet('actions')"
-            aria-label="Дії та деталі сесії"
-            class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
-            data-mobile-actions-btn
-            type="button"
-          >
-            <svg [size]="16" lucideEllipsis></svg>
-          </button>
+        <header class="bg-[#202124] text-white shrink-0 pt-[env(safe-area-inset-top)]">
+          <div class="px-3 h-12 flex items-center justify-between gap-2">
+            <a
+              aria-label="До списку сесій"
+              class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0"
+              routerLink="/inventory"
+            >
+              <svg [size]="16" lucideArrowLeft></svg>
+            </a>
+            <button
+              (click)="openMobileSheet('actions')"
+              class="min-w-0 flex-1 text-left cursor-pointer"
+              type="button"
+            >
+              <div class="text-xs font-semibold truncate">{{ current.title }}</div>
+              <div class="text-[10px] text-white/65 truncate">{{ hudScopeSubtitle() }}</div>
+            </button>
+            <button
+              (click)="openMobileSheet('actions')"
+              aria-label="Дії та деталі сесії"
+              class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+              data-mobile-actions-btn
+              type="button"
+            >
+              <svg [size]="16" lucideEllipsis></svg>
+            </button>
+          </div>
         </header>
 
         <section class="px-3.5 py-3 bg-[#F2F4F7] shrink-0 space-y-2.5">
@@ -760,7 +766,7 @@
                     [value]="manualPayloadInput()"
                     aria-label="Код QR-мітки UA1"
                     autocomplete="off"
-                    class="w-full pl-3 pr-9 py-2.5 bg-[#F2F4F7] focus:bg-[#E9EDF2]/60 rounded-xl font-mono text-xs text-[#20262E] placeholder:font-sans placeholder-[#7C8796] outline-none"
+                    class="w-full pl-3 pr-9 py-2.5 bg-[#F2F4F7] focus:bg-[#E9EDF2]/60 rounded-xl font-mono text-base md:text-xs text-[#20262E] placeholder:font-sans placeholder-[#7C8796] outline-none"
                     enterkeyhint="done"
                     placeholder="Введіть UA1:..."
                     spellcheck="false"

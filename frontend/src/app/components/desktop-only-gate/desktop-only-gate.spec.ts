@@ -34,6 +34,9 @@ describe('DesktopOnlyGate', () => {
     expect(el.textContent).toContain('Каталог краще відкрити на комп’ютері');
     expect(el.textContent).toContain('Перейти до інвентаризації');
     expect(el.querySelector('[data-projected-content]')?.textContent).toContain('Таблиця каталогу');
+    const contentWrapper = el.querySelector('.desktop-only-gate-content') as HTMLElement | null;
+    expect(contentWrapper).not.toBeNull();
+    expect(contentWrapper?.className).toContain('print:block');
 
     const bypassBtn = Array.from(el.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Все одно відкрити каталог'),

@@ -710,6 +710,11 @@ export class InventoryScanPage {
           if (detail.status !== 'Open') {
             this.cameraOpen.set(false);
             this.mobileToastVisible.set(false);
+            this.confirmCompleteOpen.set(false);
+            const activeSheet = this.activeMobileSheet();
+            if (activeSheet === 'manual' || activeSheet === 'scans') {
+              this.activeMobileSheet.set(null);
+            }
           }
           this.loadError.set(null);
           this.pollError.set(null);

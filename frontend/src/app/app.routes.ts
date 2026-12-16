@@ -41,5 +41,5 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./pages/inventory-scan-page/inventory-scan-page').then((m) => m.InventoryScanPage),
   },
-  { path: '**', redirectTo: 'catalog' },
+  { path: '**', redirectTo: resolveRootRedirect },
 ];
