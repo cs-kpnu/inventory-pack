@@ -1,71 +1,43 @@
-<div class="rounded-md border border-[#D7DCE2] bg-white overflow-hidden">
-  <!-- Compact Scanner Controls Header -->
+@if (mode() === 'fullscreen') {
+  <!-- Fullscreen Camera-First Viewfinder (Mobile /inventory/:id) -->
   <div
-    class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#F8F9FB] border-b border-[#D7DCE2] text-xs"
+    (click)="closeLensMenu()"
+    class="relative w-full h-full overflow-hidden bg-[#111317] select-none"
+    data-fullscreen-camera
   >
-    <div class="flex flex-wrap items-center gap-2 min-w-0">
-      <span class="inline-flex items-center gap-1.5 font-medium text-[#20262E]">
-        <svg [size]="14" class="text-[#475467] shrink-0" lucideCamera></svg>
-        <span>QR-камера</span>
-      </span>
-
-      @if (detectorEngine(); as engine) {
-        <span
-          class="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[#E9EDF2] text-[10px] font-mono text-[#667085]"
+    @if (errorMessage(); as error) {
+      <!-- Clean Dark Camera Error Card -->
+      <div class="absolute inset-0 z-10 flex items-center justify-center px-6">
+        <div
+          class="w-full max-w-[300px] rounded-2xl bg-[#1A1D24]/95 p-5 text-center text-white backdrop-blur-md shadow-2xl"
+          role="alert"
         >
-          {{ engine === 'native' ? 'BarcodeDetector' : 'jsQR' }}
-        </span>
-      }
-
-      @if (cameras().length > 1) {
-        <select
-          (change)="onCameraDeviceChange($any($event.target).value)"
-          [disabled]="starting()"
-          [value]="selectedDeviceId()"
-          aria-label="Вибір об'єктива камери"
-          class="max-w-[190px] py-1 px-2 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] rounded-md text-[11px] text-[#344054] outline-none cursor-pointer truncate"
-        >
-          @for (cam of cameras(); track cam.deviceId) {
-            <option [selected]="cam.deviceId === selectedDeviceId()" [value]="cam.deviceId">
-              {{ cam.label }}
-            </option>
-          }
-        </select>
-      }
-    </div>
-
-    <label
-      class="inline-flex items-center gap-1.5 text-xs font-medium text-[#344054] cursor-pointer select-none whitespace-nowrap"
-    >
-      <input
-        (change)="onAutoScanToggle($any($event.target).checked)"
-        [checked]="autoScan()"
-        class="h-3.5 w-3.5 rounded border-[#C8D0D9] accent-[#202124] cursor-pointer"
-        type="checkbox"
-      />
-      <span>Авто-скан</span>
-    </label>
-  </div>
-
-  <!-- Error State -->
-  @if (errorMessage(); as error) {
-    <div class="px-4 py-5 bg-white text-center">
-      <div class="inline-flex p-2 rounded-full bg-red-50 text-red-600 mb-2">
-        <svg [size]="18" lucideAlertCircle></svg>
+          <div class="inline-flex p-3 rounded-full bg-red-500/20 text-red-300 mb-3">
+            <svg [size]="20" lucideCameraOff></svg>
+          </div>
+          <div class="text-sm font-semibold">Камера недоступна</div>
+          <p class="mt-1.5 text-xs text-white/75 leading-relaxed">
+            {{ error }}
+          </p>
+          <div class="mt-4 flex flex-col gap-2">
+            <button
+              (click)="requestManualInput.emit()"
+              class="w-full py-2.5 px-4 rounded-xl bg-white text-[#202124] text-xs font-semibold cursor-pointer active:scale-[0.98] transition-transform"
+              type="button"
+            >
+              Ввести код UA1 вручну
+            </button>
+            <button
+              (click)="startCamera(selectedDeviceId() || undefined)"
+              class="w-full py-2 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-medium cursor-pointer transition-colors"
+              type="button"
+            >
+              Спробувати ще раз
+            </button>
+          </div>
+        </div>
       </div>
-      <p class="text-xs text-[#344054] max-w-md mx-auto leading-relaxed">{{ error }}</p>
-      <button
-        (click)="startCamera(selectedDeviceId() || undefined)"
-        class="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#D7DCE2] hover:bg-[#E9EDF2] text-[#20262E] rounded-md text-xs font-semibold transition-colors cursor-pointer"
-        type="button"
-      >
-        <svg [size]="13" lucideRotateCw></svg>
-        <span>Спробувати ще раз</span>
-      </button>
-    </div>
-  } @else {
-    <!-- Viewfinder -->
-    <div class="relative bg-[#111317] aspect-[4/3] sm:aspect-video max-h-[280px] sm:max-h-[300px] w-full overflow-hidden flex items-center justify-center">
+    } @else {
       <video
         #videoEl
         autoplay
@@ -74,83 +46,298 @@
         playsinline
       ></video>
 
-      <!-- Starting Overlay -->
+      <!-- Starting Camera Overlay -->
       @if (starting()) {
         <div
-          class="absolute inset-0 bg-[#111317]/80 flex items-center justify-center text-white text-xs gap-2"
+          class="absolute inset-0 z-10 bg-[#111317]/85 flex items-center justify-center text-white text-xs gap-2 animate-fade-in"
         >
-          <svg [size]="15" class="animate-spin" lucideRotateCw></svg>
+          <svg [size]="16" class="animate-spin" lucideRotateCw></svg>
           <span>Запуск камери…</span>
         </div>
       }
 
-      <!-- Viewfinder Targeting Frame -->
+      <!-- Responsive Corner-Bracket Targeting Reticle + Inline Status Chip -->
       @if (cameraActive()) {
-        <div class="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+        <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pb-14">
           <div
-            [class]="
-              detectedPayload()
-                ? 'border-emerald-400 ring-2 ring-emerald-400/35 bg-emerald-400/5'
-                : 'border-white/70'
-            "
-            class="w-44 h-44 sm:w-48 sm:h-48 rounded-lg border-2 transition-all duration-150"
-          ></div>
-        </div>
+            [class]="reticleGlowClass()"
+            class="relative w-[min(54vw,208px)] h-[min(54vw,208px)] rounded-2xl transition-all duration-200"
+          >
+            <span
+              [class]="reticleBorderClass()"
+              class="absolute top-0 left-0 w-7 h-7 border-t-[3px] border-l-[3px] rounded-tl-xl transition-colors"
+            ></span>
+            <span
+              [class]="reticleBorderClass()"
+              class="absolute top-0 right-0 w-7 h-7 border-t-[3px] border-r-[3px] rounded-tr-xl transition-colors"
+            ></span>
+            <span
+              [class]="reticleBorderClass()"
+              class="absolute bottom-0 left-0 w-7 h-7 border-b-[3px] border-l-[3px] rounded-bl-xl transition-colors"
+            ></span>
+            <span
+              [class]="reticleBorderClass()"
+              class="absolute bottom-0 right-0 w-7 h-7 border-b-[3px] border-r-[3px] rounded-br-xl transition-colors"
+            ></span>
 
-        <!-- Status Chip Overlay -->
-        <div class="pointer-events-none absolute bottom-2.5 inset-x-3 flex justify-center">
-          @if (detectedPayload(); as payload) {
-            <div
-              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-950/90 border border-emerald-400/60 text-emerald-100 font-mono text-[11px] shadow-sm max-w-full"
-            >
-              <svg [size]="12" class="text-emerald-400 shrink-0" lucideQrCode></svg>
-              <span class="truncate">{{ payload }}</span>
-            </div>
-          } @else if (foreignQrDetected()) {
-            <div
-              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-950/90 border border-amber-400/60 text-amber-100 text-[11px] shadow-sm"
-            >
-              <svg [size]="12" class="text-amber-400 shrink-0" lucideTriangleAlert></svg>
-              <span>Виявлено сторонній QR-код (не UA1)</span>
-            </div>
-          }
+            @if (!paused() && !starting()) {
+              <div
+                class="absolute inset-x-3 top-2 h-[2px] rounded-full bg-gradient-to-r from-transparent via-emerald-400/80 to-transparent animate-scan-sweep"
+              ></div>
+            }
+          </div>
+
+          <!-- Inline Viewfinder Status Chip -->
+          <div class="mt-3 h-7 flex items-center justify-center px-4">
+            @if (lensToast(); as lensLabel) {
+              <div
+                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/65 text-white text-[11px] font-medium backdrop-blur-md animate-fade-in"
+              >
+                <svg [size]="12" class="text-white/80 shrink-0" lucideSwitchCamera></svg>
+                <span class="truncate max-w-[240px]">{{ lensLabel }}</span>
+              </div>
+            } @else if (foreignQrDetected()) {
+              <div
+                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950/90 text-amber-100 text-[11px] font-medium backdrop-blur-md animate-fade-in"
+              >
+                <svg [size]="14" class="text-amber-400 shrink-0" lucideTriangleAlert></svg>
+                <span>Сторонній QR-код (не UA1)</span>
+              </div>
+            } @else if (detectedPayload(); as payload) {
+              <div
+                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/90 text-emerald-100 font-mono text-[11px] backdrop-blur-md animate-fade-in max-w-[290px]"
+              >
+                <svg [size]="14" class="text-emerald-400 shrink-0" lucideQrCode></svg>
+                <span class="truncate">{{ payload }}</span>
+              </div>
+            } @else {
+              <span class="px-3 py-1 rounded-full bg-black/35 text-white/75 text-[11px] backdrop-blur-xs">
+                {{
+                  autoScan()
+                    ? 'Наведіть на QR-мітку UA1…'
+                    : 'Ручний режим · наведіть і натисніть «Зафіксувати»'
+                }}
+              </span>
+            }
+          </div>
         </div>
       }
+
+      <!-- Right-Side Borderless Switch Camera / Multi-Lens Picker -->
+      @if (cameras().length > 1) {
+        <div
+          (click)="$event.stopPropagation()"
+          class="absolute right-3 top-1/2 -translate-y-1/2 -mt-4 z-20 flex flex-col items-end gap-2.5"
+        >
+          <div class="relative flex items-center">
+            @if (lensMenuOpen() && cameras().length >= 3) {
+              <div
+                class="absolute right-12 top-1/2 -translate-y-1/2 w-52 rounded-2xl bg-[#181B22]/95 backdrop-blur-md p-1.5 shadow-2xl animate-fade-in"
+                data-lens-picker-menu
+                role="menu"
+              >
+                <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/50">
+                  Об’єктив камери
+                </div>
+                @for (cam of cameras(); track cam.deviceId) {
+                  <button
+                    (click)="selectCameraLens(cam.deviceId)"
+                    [class]="
+                      cam.deviceId === selectedDeviceId()
+                        ? 'bg-white/15 text-white font-semibold'
+                        : 'text-white/80 hover:bg-white/10'
+                    "
+                    class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left text-xs cursor-pointer transition-colors"
+                    role="menuitemradio"
+                    [attr.aria-checked]="cam.deviceId === selectedDeviceId()"
+                    type="button"
+                  >
+                    <span class="truncate">{{ cam.label }}</span>
+                    @if (cam.deviceId === selectedDeviceId()) {
+                      <svg [size]="14" class="text-emerald-400 shrink-0" lucideCheck></svg>
+                    }
+                  </button>
+                }
+              </div>
+            }
+
+            <button
+              (click)="onSwitchCameraClick($event)"
+              [attr.aria-expanded]="cameras().length >= 3 ? lensMenuOpen() : null"
+              [class]="
+                lensMenuOpen()
+                  ? 'bg-white text-[#202124]'
+                  : 'bg-black/50 hover:bg-black/65 text-white'
+              "
+              [disabled]="starting()"
+              aria-label="Перемкнути об’єктив камери"
+              class="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md active:scale-90 transition-all cursor-pointer disabled:opacity-40"
+              data-switch-camera-btn
+              type="button"
+            >
+              <svg [size]="18" lucideSwitchCamera></svg>
+            </button>
+          </div>
+        </div>
+      }
+    }
+  </div>
+} @else {
+  <!-- Inline Camera Scanner Card (Desktop / backward-compatible default) -->
+  <div class="rounded-md border border-[#D7DCE2] bg-white overflow-hidden">
+    <!-- Compact Scanner Controls Header -->
+    <div
+      class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#F8F9FB] border-b border-[#D7DCE2] text-xs"
+    >
+      <div class="flex flex-wrap items-center gap-2 min-w-0">
+        <span class="inline-flex items-center gap-1.5 font-medium text-[#20262E]">
+          <svg [size]="14" class="text-[#475467] shrink-0" lucideCamera></svg>
+          <span>QR-камера</span>
+        </span>
+
+        @if (detectorEngine(); as engine) {
+          <span
+            class="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[#E9EDF2] text-[10px] font-mono text-[#667085]"
+          >
+            {{ engine === 'native' ? 'BarcodeDetector' : 'jsQR' }}
+          </span>
+        }
+
+        @if (cameras().length > 1) {
+          <select
+            (change)="onCameraDeviceChange($any($event.target).value)"
+            [disabled]="starting()"
+            [value]="selectedDeviceId()"
+            aria-label="Вибір об'єктива камери"
+            class="max-w-[190px] py-1 px-2 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] rounded-md text-[11px] text-[#344054] outline-none cursor-pointer truncate"
+          >
+            @for (cam of cameras(); track cam.deviceId) {
+              <option [selected]="cam.deviceId === selectedDeviceId()" [value]="cam.deviceId">
+                {{ cam.label }}
+              </option>
+            }
+          </select>
+        }
+      </div>
+
+      <label
+        class="inline-flex items-center gap-1.5 text-xs font-medium text-[#344054] cursor-pointer select-none whitespace-nowrap"
+      >
+        <input
+          (change)="onAutoScanToggle($any($event.target).checked)"
+          [checked]="autoScan()"
+          class="h-3.5 w-3.5 rounded border-[#C8D0D9] accent-[#202124] cursor-pointer"
+          type="checkbox"
+        />
+        <span>Авто-скан</span>
+      </label>
     </div>
 
-    <!-- Bottom Thumb Action Strip -->
-    <div class="px-3 py-2.5 bg-[#F8F9FB] border-t border-[#D7DCE2]">
-      @if (autoScan()) {
-        <div class="flex items-center justify-between gap-2 text-[11px] text-[#475467]">
-          <span class="inline-flex items-center gap-1.5">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse shrink-0"></span>
-            <span>Авто-скан активний — наведіть камеру на мітку UA1:... (пауза 1.5 с на повтор)</span>
-          </span>
+    <!-- Error State -->
+    @if (errorMessage(); as error) {
+      <div class="px-4 py-5 bg-white text-center">
+        <div class="inline-flex p-2 rounded-full bg-red-50 text-red-600 mb-2">
+          <svg [size]="18" lucideAlertCircle></svg>
         </div>
-      } @else {
+        <p class="text-xs text-[#344054] max-w-md mx-auto leading-relaxed">{{ error }}</p>
         <button
-          (click)="captureDetected()"
-          [class]="
-            canCapture()
-              ? 'bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white cursor-pointer shadow-xs'
-              : 'bg-[#E9EDF2] text-[#7C8796] cursor-not-allowed'
-          "
-          [disabled]="!canCapture()"
-          class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors"
+          (click)="startCamera(selectedDeviceId() || undefined)"
+          class="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#D7DCE2] hover:bg-[#E9EDF2] text-[#20262E] rounded-md text-xs font-semibold transition-colors cursor-pointer"
           type="button"
         >
-          @if (disabled()) {
-            <svg [size]="15" class="animate-spin" lucideRotateCw></svg>
-            <span>Фіксація скану…</span>
-          } @else if (detectedPayload()) {
-            <svg [size]="15" lucideCheck></svg>
-            <span>Зафіксувати QR</span>
-          } @else {
-            <svg [size]="15" lucideQrCode></svg>
-            <span>Наведіть камеру на QR-мітку UA1:...</span>
-          }
+          <svg [size]="13" lucideRotateCw></svg>
+          <span>Спробувати ще раз</span>
         </button>
-      }
-    </div>
-  }
-</div>
+      </div>
+    } @else {
+      <!-- Viewfinder -->
+      <div class="relative bg-[#111317] aspect-[4/3] sm:aspect-video max-h-[280px] sm:max-h-[300px] w-full overflow-hidden flex items-center justify-center">
+        <video
+          #videoEl
+          autoplay
+          class="w-full h-full object-cover"
+          muted
+          playsinline
+        ></video>
+
+        <!-- Starting Overlay -->
+        @if (starting()) {
+          <div
+            class="absolute inset-0 bg-[#111317]/80 flex items-center justify-center text-white text-xs gap-2"
+          >
+            <svg [size]="15" class="animate-spin" lucideRotateCw></svg>
+            <span>Запуск камери…</span>
+          </div>
+        }
+
+        <!-- Viewfinder Targeting Frame -->
+        @if (cameraActive()) {
+          <div class="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+            <div
+              [class]="
+                detectedPayload()
+                  ? 'border-emerald-400 ring-2 ring-emerald-400/35 bg-emerald-400/5'
+                  : 'border-white/70'
+              "
+              class="w-44 h-44 sm:w-48 sm:h-48 rounded-lg border-2 transition-all duration-150"
+            ></div>
+          </div>
+
+          <!-- Status Chip Overlay -->
+          <div class="pointer-events-none absolute bottom-2.5 inset-x-3 flex justify-center">
+            @if (detectedPayload(); as payload) {
+              <div
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-950/90 border border-emerald-400/60 text-emerald-100 font-mono text-[11px] shadow-sm max-w-full"
+              >
+                <svg [size]="12" class="text-emerald-400 shrink-0" lucideQrCode></svg>
+                <span class="truncate">{{ payload }}</span>
+              </div>
+            } @else if (foreignQrDetected()) {
+              <div
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-950/90 border border-amber-400/60 text-amber-100 text-[11px] shadow-sm"
+              >
+                <svg [size]="12" class="text-amber-400 shrink-0" lucideTriangleAlert></svg>
+                <span>Виявлено сторонній QR-код (не UA1)</span>
+              </div>
+            }
+          </div>
+        }
+      </div>
+
+      <!-- Bottom Thumb Action Strip -->
+      <div class="px-3 py-2.5 bg-[#F8F9FB] border-t border-[#D7DCE2]">
+        @if (autoScan()) {
+          <div class="flex items-center justify-between gap-2 text-[11px] text-[#475467]">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse shrink-0"></span>
+              <span>Авто-скан активний — наведіть камеру на мітку UA1:... (пауза 1.5 с на повтор)</span>
+            </span>
+          </div>
+        } @else {
+          <button
+            (click)="captureDetected()"
+            [class]="
+              canCapture()
+                ? 'bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white cursor-pointer shadow-xs'
+                : 'bg-[#E9EDF2] text-[#7C8796] cursor-not-allowed'
+            "
+            [disabled]="!canCapture()"
+            class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors"
+            type="button"
+          >
+            @if (disabled()) {
+              <svg [size]="15" class="animate-spin" lucideRotateCw></svg>
+              <span>Фіксація скану…</span>
+            } @else if (detectedPayload()) {
+              <svg [size]="15" lucideCheck></svg>
+              <span>Зафіксувати QR</span>
+            } @else {
+              <svg [size]="15" lucideQrCode></svg>
+              <span>Наведіть камеру на QR-мітку UA1:...</span>
+            }
+          </button>
+        }
+      </div>
+    }
+  </div>
+}

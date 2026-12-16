@@ -3,9 +3,11 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   input,
+  OnInit,
   output,
   signal,
   viewChild,
@@ -14,9 +16,11 @@ import { CommonModule } from '@angular/common';
 import {
   LucideAlertCircle,
   LucideCamera,
+  LucideCameraOff,
   LucideCheck,
   LucideQrCode,
   LucideRotateCw,
+  LucideSwitchCamera,
   LucideTriangleAlert,
 } from '@lucide/angular';
 
@@ -25,7 +29,10 @@ const DETECT_INTERVAL_MS = 120; // ~8 FPS
 const DETECTION_HOLD_MS = 900;
 const FOREIGN_QR_HINT_MS = 1600;
 const AUTO_SCAN_COOLDOWN_MS = 1500;
+const LENS_TOAST_MS = 1600;
 const MAX_CANVAS_DIMENSION = 640;
+
+export type ReticleFeedbackTone = 'emerald' | 'amber' | 'sky' | 'red' | null;
 
 interface DetectedBarcode {
   rawValue?: string;
@@ -57,20 +64,33 @@ export interface CameraDeviceOption {
   imports: [
     CommonModule,
     LucideCamera,
+    LucideCameraOff,
     LucideCheck,
     LucideQrCode,
     LucideRotateCw,
+    LucideSwitchCamera,
     LucideAlertCircle,
     LucideTriangleAlert,
   ],
   templateUrl: './qr-camera-scanner.html',
+  host: {
+    class: 'block w-full',
+    '[class.h-full]': "mode() === 'fullscreen'",
+  },
 })
-export class QrCameraScanner implements AfterViewInit {
+export class QrCameraScanner implements OnInit, AfterViewInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly videoEl = viewChild<ElementRef<HTMLVideoElement>>('videoEl');
 
   readonly disabled = input(false);
+  readonly mode = input<'inline' | 'fullscreen'>('inline');
+  readonly paused = input(false);
+  readonly defaultAutoScan = input<boolean | null>(null);
+  readonly persistAutoScanKey = input<string | null>(null);
+  readonly reticleFeedback = input<ReticleFeedbackTone>(null);
+
   readonly scanned = output<string>();
+  readonly requestManualInput = output<void>();
 
   readonly starting = signal(true);
   readonly cameraActive = signal(false);
@@ -84,13 +104,51 @@ export class QrCameraScanner implements AfterViewInit {
   readonly detectedPayload = signal<string | null>(null);
   readonly foreignQrDetected = signal(false);
 
+  readonly lensMenuOpen = signal(false);
+  readonly lensToast = signal<string | null>(null);
+
   readonly canCapture = computed(
-    () => this.cameraActive() && !this.disabled() && this.detectedPayload() !== null,
+    () =>
+      this.cameraActive() &&
+      !this.disabled() &&
+      !this.paused() &&
+      this.detectedPayload() !== null,
   );
+
+  readonly reticleBorderClass = computed(() => {
+    switch (this.reticleFeedback()) {
+      case 'emerald':
+        return 'border-emerald-400';
+      case 'amber':
+        return 'border-amber-400';
+      case 'sky':
+        return 'border-sky-400';
+      case 'red':
+        return 'border-red-400';
+      default:
+        return this.detectedPayload() ? 'border-emerald-400' : 'border-white/85';
+    }
+  });
+
+  readonly reticleGlowClass = computed(() => {
+    switch (this.reticleFeedback()) {
+      case 'emerald':
+        return 'bg-emerald-400/15 shadow-[0_0_32px_rgba(16,185,129,0.4)]';
+      case 'amber':
+        return 'bg-amber-400/15 shadow-[0_0_32px_rgba(245,158,11,0.4)]';
+      case 'sky':
+        return 'bg-sky-400/15 shadow-[0_0_32px_rgba(56,189,248,0.4)]';
+      case 'red':
+        return 'bg-red-400/15 shadow-[0_0_32px_rgba(239,68,68,0.4)]';
+      default:
+        return this.detectedPayload() ? 'bg-emerald-400/10' : 'bg-transparent';
+    }
+  });
 
   private destroyed = false;
   private activeStream: MediaStream | null = null;
   private detectTimerId: ReturnType<typeof setTimeout> | null = null;
+  private lensToastTimerId: ReturnType<typeof setTimeout> | null = null;
   private nativeDetector: BarcodeDetectorLike | null = null;
   private jsQrFn: JsQrFunction | null = null;
   private offscreenCanvas: HTMLCanvasElement | null = null;
@@ -101,10 +159,23 @@ export class QrCameraScanner implements AfterViewInit {
   private readonly autoScanCooldowns = new Map<string, number>();
 
   constructor() {
+    effect(() => {
+      if (this.paused()) {
+        this.lensMenuOpen.set(false);
+        this.detectedPayload.set(null);
+        this.foreignQrDetected.set(false);
+      }
+    });
+
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
+      this.clearLensToastTimer();
       this.stopCamera();
     });
+  }
+
+  ngOnInit(): void {
+    this.initializeAutoScanPreference();
   }
 
   ngAfterViewInit(): void {
@@ -219,13 +290,58 @@ export class QrCameraScanner implements AfterViewInit {
     void this.startCamera(deviceId);
   }
 
+  onSwitchCameraClick(event?: Event): void {
+    event?.stopPropagation();
+    const list = this.cameras();
+    if (list.length <= 1) {
+      return;
+    }
+
+    if (list.length === 2) {
+      const currentIdx = list.findIndex((c) => c.deviceId === this.selectedDeviceId());
+      const next = list[(currentIdx + 1) % list.length];
+      if (next) {
+        this.selectCameraLens(next.deviceId);
+      }
+      return;
+    }
+
+    this.lensMenuOpen.update((open) => !open);
+  }
+
+  selectCameraLens(deviceId: string): void {
+    this.lensMenuOpen.set(false);
+    if (!deviceId || deviceId === this.selectedDeviceId()) {
+      return;
+    }
+
+    const chosen = this.cameras().find((c) => c.deviceId === deviceId);
+    this.onCameraDeviceChange(deviceId);
+    if (chosen) {
+      this.showLensToast(chosen.label);
+    }
+  }
+
+  closeLensMenu(): void {
+    if (this.lensMenuOpen()) {
+      this.lensMenuOpen.set(false);
+    }
+  }
+
   onAutoScanToggle(checked: boolean): void {
     this.autoScan.set(checked);
+    this.persistAutoScanPreference(checked);
+  }
+
+  toggleAutoScan(): void {
+    const next = !this.autoScan();
+    this.detectedPayload.set(null);
+    this.onAutoScanToggle(next);
   }
 
   captureDetected(): void {
     const payload = this.detectedPayload();
-    if (!payload || this.disabled() || !this.cameraActive()) {
+    if (!payload || this.disabled() || this.paused() || !this.cameraActive()) {
       return;
     }
 
@@ -237,6 +353,10 @@ export class QrCameraScanner implements AfterViewInit {
    * Processes a single decoded QR string (exposed for deterministic unit testing).
    */
   handleDecodedValue(rawValue: string | null, now = Date.now()): void {
+    if (this.paused()) {
+      return;
+    }
+
     const trimmed = rawValue?.trim() ?? '';
 
     if (trimmed && UA1_PAYLOAD_REGEX.test(trimmed)) {
@@ -265,6 +385,61 @@ export class QrCameraScanner implements AfterViewInit {
 
     if (this.detectedPayload() !== null && now - this.lastValidSeenAt > DETECTION_HOLD_MS) {
       this.detectedPayload.set(null);
+    }
+  }
+
+  private initializeAutoScanPreference(): void {
+    const storageKey = this.persistAutoScanKey();
+    if (storageKey) {
+      try {
+        const stored = window.localStorage?.getItem(storageKey);
+        if (stored === 'true') {
+          this.autoScan.set(true);
+          return;
+        }
+        if (stored === 'false') {
+          this.autoScan.set(false);
+          return;
+        }
+      } catch {
+        // Ignore storage errors (private browsing / disabled storage)
+      }
+    }
+
+    const explicitDefault = this.defaultAutoScan();
+    if (explicitDefault !== null) {
+      this.autoScan.set(explicitDefault);
+      return;
+    }
+
+    this.autoScan.set(this.mode() === 'fullscreen');
+  }
+
+  private persistAutoScanPreference(value: boolean): void {
+    const storageKey = this.persistAutoScanKey();
+    if (!storageKey) {
+      return;
+    }
+    try {
+      window.localStorage?.setItem(storageKey, String(value));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private showLensToast(label: string): void {
+    this.clearLensToastTimer();
+    this.lensToast.set(label);
+    this.lensToastTimerId = setTimeout(() => {
+      this.lensToastTimerId = null;
+      this.lensToast.set(null);
+    }, LENS_TOAST_MS);
+  }
+
+  private clearLensToastTimer(): void {
+    if (this.lensToastTimerId !== null) {
+      clearTimeout(this.lensToastTimerId);
+      this.lensToastTimerId = null;
     }
   }
 
@@ -368,7 +543,7 @@ export class QrCameraScanner implements AfterViewInit {
     }
 
     try {
-      if (typeof document !== 'undefined' && document.hidden) {
+      if (this.paused() || (typeof document !== 'undefined' && document.hidden)) {
         return;
       }
 
