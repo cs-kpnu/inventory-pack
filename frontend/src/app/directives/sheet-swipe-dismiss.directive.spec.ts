@@ -83,9 +83,32 @@ describe('SheetSwipeDismissDirective', () => {
     expect(section.style.transform).toBe('translateY(0)');
     expect(fixture.componentInstance.dismissed()).toBe(0);
 
-    // Inline styles clear after snap-back transition completes
+    // Inline transform/transition clear after snap-back transition completes
     vi.advanceTimersByTime(30);
     expect(section.style.transform).toBe('');
+    expect(section.style.transition).toBe('');
+  });
+
+  it('keeps style.animation suppressed after snap-back to prevent replaying entrance animation', () => {
+    TestBed.configureTestingModule({ imports: [HostComponent] });
+    const fixture = TestBed.createComponent(HostComponent);
+    fixture.detectChanges();
+
+    const handle = (fixture.nativeElement as HTMLElement).querySelector('[data-sheet-drag-handle]')!;
+    const section = (fixture.nativeElement as HTMLElement).querySelector('section')!;
+    section.classList.add('animate-sheet-up');
+
+    dispatchTouch(handle, 'touchstart', 100);
+    vi.advanceTimersByTime(400);
+    dispatchTouch(handle, 'touchmove', 130);
+    expect(section.style.animation).toBe('none');
+
+    dispatchTouch(handle, 'touchend', 130);
+    vi.advanceTimersByTime(230);
+
+    expect(section.style.transform).toBe('');
+    expect(section.style.transition).toBe('');
+    expect(section.style.animation).toBe('none');
   });
 
   it('ignores drags when disabled or started on a button', () => {
