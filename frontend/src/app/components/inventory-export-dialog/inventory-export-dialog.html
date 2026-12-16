@@ -1,0 +1,252 @@
+<div
+  (click)="requestDismiss()"
+  class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+>
+  <section
+    (click)="$event.stopPropagation()"
+    aria-labelledby="inventory-export-dialog-title"
+    aria-modal="true"
+    class="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[#D7DCE2] bg-white shadow-2xl"
+    role="dialog"
+  >
+    <!-- Header -->
+    <header class="flex items-center justify-between border-b border-[#D7DCE2] bg-[#F8F9FB] px-5 py-3 shrink-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-6 h-6 rounded bg-[#202124] text-white flex items-center justify-center shrink-0">
+          <svg [size]="14" lucideDownload></svg>
+        </div>
+        <div class="min-w-0">
+          <h2 class="text-sm font-semibold text-[#20262E] truncate" id="inventory-export-dialog-title">
+            Експорт звіту інвентаризації
+          </h2>
+          @if (sessionTitle()) {
+            <p [title]="sessionTitle()" class="text-[11px] text-[#667085] truncate">
+              {{ sessionTitle() }}
+            </p>
+          }
+        </div>
+      </div>
+      <button
+        (click)="requestDismiss()"
+        [disabled]="downloading()"
+        aria-label="Закрити"
+        class="rounded p-1 text-[#667085] hover:text-[#20262E] hover:bg-black/5 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+        type="button"
+      >
+        <svg [size]="18" lucideX></svg>
+      </button>
+    </header>
+
+    <!-- Body -->
+    <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-4">
+      <!-- Format Selector -->
+      <fieldset class="space-y-2">
+        <legend class="text-xs font-semibold text-[#344054] mb-1.5">Формат файлу</legend>
+
+        <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Формат звіту">
+          @for (option of formatOptions; track option.value) {
+            <label
+              [class]="
+                format() === option.value
+                  ? 'border-[#202124] bg-[#F8F9FB] ring-1 ring-[#202124]'
+                  : 'border-[#D7DCE2] bg-white hover:border-[#B8C2CC] hover:bg-[#FAFBFD]'
+              "
+              class="relative flex flex-col items-center gap-1.5 rounded-lg border px-2.5 py-2.5 text-center cursor-pointer transition-all focus-within:ring-2 focus-within:ring-[#202124]/30"
+            >
+              <input
+                (change)="selectFormat(option.value)"
+                [checked]="format() === option.value"
+                [disabled]="downloading()"
+                [value]="option.value"
+                class="sr-only"
+                name="reportFormat"
+                type="radio"
+              />
+
+              <div
+                [class]="
+                  format() === option.value
+                    ? 'bg-[#202124] text-white'
+                    : 'bg-[#E9EDF2] text-[#475467]'
+                "
+                class="w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-colors"
+              >
+                @switch (option.value) {
+                  @case ('xlsx') {
+                    <svg [size]="15" lucideFileSpreadsheet></svg>
+                  }
+                  @case ('pdf') {
+                    <svg [size]="15" lucideFileText></svg>
+                  }
+                  @case ('csv') {
+                    <svg [size]="15" lucideTable></svg>
+                  }
+                }
+              </div>
+
+              <div class="flex items-center justify-center gap-1">
+                <span class="text-xs font-semibold text-[#20262E]">{{ option.label }}</span>
+                <span class="px-1.5 py-0.5 rounded bg-[#E9EDF2] font-mono text-[10px] font-medium text-[#475467] leading-none">
+                  {{ option.extension }}
+                </span>
+              </div>
+            </label>
+          }
+        </div>
+
+        <p class="text-[11px] text-[#667085] leading-snug">
+          {{ selectedFormatOption().description }}
+        </p>
+      </fieldset>
+
+      <!-- Sort Order -->
+      <div class="border-t border-[#E1E5EA] pt-3.5 space-y-1.5">
+        <label class="block text-xs font-semibold text-[#344054]" for="report-sort-select">
+          Сортування рядків у таблиці
+        </label>
+        <select
+          (change)="selectSortBy($event)"
+          [disabled]="downloading()"
+          [value]="sortBy()"
+          class="w-full rounded-md border border-[#D7DCE2] bg-white px-2.5 py-1.5 text-xs text-[#20262E] shadow-2xs focus:border-[#202124] focus:outline-none focus:ring-1 focus:ring-[#202124] disabled:opacity-50"
+          id="report-sort-select"
+        >
+          @for (option of sortOptions; track option.value) {
+            <option [value]="option.value">{{ option.label }}</option>
+          }
+        </select>
+      </div>
+
+      <!-- Filters & Sections -->
+      <div class="border-t border-[#E1E5EA] pt-3.5 space-y-2.5">
+        <div class="text-xs font-semibold text-[#344054]">Фільтри та розділи</div>
+
+        <label class="flex items-start gap-2.5 cursor-pointer select-none">
+          <input
+            (change)="toggleExcludeUnlabeled($event)"
+            [checked]="excludeUnlabeled()"
+            [disabled]="downloading()"
+            class="mt-0.5 h-3.5 w-3.5 rounded accent-[#202124] cursor-pointer"
+            type="checkbox"
+          />
+          <span class="min-w-0">
+            <span class="block text-xs font-medium text-[#20262E]">
+              Приховати позиції без міток
+            </span>
+            <span class="block text-[11px] text-[#667085] mt-0.5">
+              Виключає позиції без зареєстрованих QR-міток із порівняльної таблиці.
+            </span>
+          </span>
+        </label>
+
+        <label class="flex items-start gap-2.5 cursor-pointer select-none">
+          <input
+            (change)="toggleOnlyDiscrepancies($event)"
+            [checked]="onlyDiscrepancies()"
+            [disabled]="downloading()"
+            class="mt-0.5 h-3.5 w-3.5 rounded accent-[#202124] cursor-pointer"
+            type="checkbox"
+          />
+          <span class="min-w-0">
+            <span class="block text-xs font-medium text-[#20262E]">
+              Лише позиції з розбіжностями
+            </span>
+            <span class="block text-[11px] text-[#667085] mt-0.5">
+              Залишає лише позиції зі статусом «Розбіжність».
+            </span>
+          </span>
+        </label>
+
+        <label class="flex items-start gap-2.5 cursor-pointer select-none">
+          <input
+            (change)="toggleIncludeMissingTags($event)"
+            [checked]="includeMissingTags()"
+            [disabled]="downloading()"
+            class="mt-0.5 h-3.5 w-3.5 rounded accent-[#202124] cursor-pointer"
+            type="checkbox"
+          />
+          <span class="min-w-0">
+            <span class="block text-xs font-medium text-[#20262E]">
+              Включити незнайдені мітки (UA1)
+            </span>
+          </span>
+        </label>
+
+        <label
+          [class.opacity-50]="format() === 'csv'"
+          [class.cursor-not-allowed]="format() === 'csv'"
+          [class.cursor-pointer]="format() !== 'csv'"
+          class="flex items-start gap-2.5 select-none"
+        >
+          <input
+            (change)="toggleIncludeOutOfScope($event)"
+            [checked]="format() !== 'csv' && includeOutOfScope()"
+            [disabled]="downloading() || format() === 'csv'"
+            class="mt-0.5 h-3.5 w-3.5 rounded accent-[#202124] cursor-pointer disabled:cursor-not-allowed"
+            type="checkbox"
+          />
+          <span class="min-w-0">
+            <span class="block text-xs font-medium text-[#20262E]">
+              Включити сканування поза межами сесії
+            </span>
+            @if (format() === 'csv') {
+              <span class="block text-[11px] text-[#667085] mt-0.5">
+                Доступно лише для Excel та PDF.
+              </span>
+            }
+          </span>
+        </label>
+      </div>
+
+      <!-- Status / Feedback -->
+      @if (errorMessage(); as error) {
+        <div
+          class="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-start gap-2"
+          role="alert"
+        >
+          <svg [size]="15" class="shrink-0 mt-0.5" lucideAlertCircle></svg>
+          <span>{{ error }}</span>
+        </div>
+      }
+
+      @if (lastDownloadedFile(); as fileName) {
+        <div
+          class="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 flex items-start gap-2"
+          role="status"
+        >
+          <svg [size]="15" class="shrink-0 mt-0.5 text-emerald-700" lucideCheck></svg>
+          <span>
+            Звіт <strong class="font-mono">{{ fileName }}</strong> сформовано та завантажено.
+          </span>
+        </div>
+      }
+    </div>
+
+    <!-- Footer -->
+    <footer class="flex items-center justify-end gap-2 border-t border-[#D7DCE2] bg-[#F8F9FB] px-5 py-3 shrink-0">
+      <button
+        (click)="requestDismiss()"
+        [disabled]="downloading()"
+        class="px-3.5 py-1.5 border border-[#D7DCE2] bg-white hover:bg-[#E9EDF2] text-[#344054] rounded-md text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40"
+        type="button"
+      >
+        Закрити
+      </button>
+
+      <button
+        (click)="download()"
+        [disabled]="downloading()"
+        class="px-4 py-1.5 bg-[#202124] hover:bg-[#303134] text-white rounded-md text-xs font-semibold shadow-xs transition-all cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
+        type="button"
+      >
+        @if (downloading()) {
+          <svg [size]="13" class="animate-spin" lucideRotateCw></svg>
+          <span>Формування…</span>
+        } @else {
+          <svg [size]="13" lucideDownload></svg>
+          <span>Завантажити звіт</span>
+        }
+      </button>
+    </footer>
+  </section>
+</div>
