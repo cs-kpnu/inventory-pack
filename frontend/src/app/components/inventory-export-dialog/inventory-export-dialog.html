@@ -4,19 +4,23 @@
 >
   <section
     (click)="$event.stopPropagation()"
+    (sheetDismiss)="requestDismiss()"
+    [sheetSwipeDisabled]="downloading()"
+    appSheetSwipeDismiss
     aria-labelledby="inventory-export-dialog-title"
     aria-modal="true"
     class="flex max-h-[88dvh] sm:max-h-[calc(100vh-2rem)] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-xl sm:border sm:border-[#D7DCE2] bg-white shadow-2xl animate-sheet-up sm:animate-none"
     role="dialog"
   >
     <!-- Mobile Sheet Drag Handle -->
-    <div class="sm:hidden pt-2.5 bg-white shrink-0">
+    <div class="sm:hidden pt-2.5 pb-1 bg-white shrink-0 touch-none" data-sheet-drag-handle>
       <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto"></div>
     </div>
 
     <!-- Header -->
     <header
-      class="flex items-center justify-between bg-white sm:bg-[#F8F9FB] sm:border-b sm:border-[#D7DCE2] px-4 sm:px-5 pt-2.5 pb-3 sm:py-3 shrink-0"
+      class="flex items-center justify-between bg-white sm:bg-[#F8F9FB] sm:border-b sm:border-[#D7DCE2] px-4 sm:px-5 pt-1.5 pb-3 sm:py-3 shrink-0 touch-none sm:touch-auto"
+      data-sheet-drag-handle
     >
       <div class="flex items-center gap-2.5 min-w-0">
         <div

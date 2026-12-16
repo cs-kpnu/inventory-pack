@@ -533,18 +533,22 @@
   >
     <section
       (click)="$event.stopPropagation()"
+      (sheetDismiss)="closeCreateModal()"
+      [sheetSwipeDisabled]="submitting()"
+      appSheetSwipeDismiss
       aria-labelledby="create-inventory-session-title"
       aria-modal="true"
       class="flex w-full md:max-w-md max-h-[88dvh] flex-col overflow-hidden md:overflow-visible rounded-t-2xl md:rounded-xl md:border md:border-[#D7DCE2] bg-white shadow-2xl animate-sheet-up md:animate-none"
       role="dialog"
     >
       <!-- Mobile Sheet Drag Handle -->
-      <div class="md:hidden pt-2.5 bg-white shrink-0">
+      <div class="md:hidden pt-2.5 pb-1 bg-white shrink-0 touch-none" data-sheet-drag-handle>
         <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto"></div>
       </div>
 
       <header
-        class="flex items-center justify-between md:rounded-t-xl bg-white md:bg-[#F8F9FB] md:border-b md:border-[#D7DCE2] px-4 md:px-5 pt-2.5 pb-3 md:py-3 shrink-0"
+        class="flex items-center justify-between md:rounded-t-xl bg-white md:bg-[#F8F9FB] md:border-b md:border-[#D7DCE2] px-4 md:px-5 pt-1.5 pb-3 md:py-3 shrink-0 touch-none md:touch-auto"
+        data-sheet-drag-handle
       >
         <div class="flex items-center gap-2.5">
           <div

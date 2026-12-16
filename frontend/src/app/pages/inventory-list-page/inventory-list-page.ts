@@ -29,6 +29,7 @@ import {
   formatCardScopeMvo,
   formatCardScopeSubaccounts,
 } from '../../utils/inventory-scope.util';
+import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
 
 export type SessionStatusFilter = 'all' | 'Open' | 'Completed';
 
@@ -39,6 +40,7 @@ export type SessionStatusFilter = 'all' | 'Open' | 'Completed';
     RouterLink,
     SearchableSelect,
     InventoryExportDialog,
+    SheetSwipeDismissDirective,
     LucidePlus,
     LucideRotateCw,
     LucideX,
