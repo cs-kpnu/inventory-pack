@@ -164,7 +164,8 @@ export class SheetSwipeDismissDirective {
     const el = this.host.nativeElement;
     el.style.transform = '';
     el.style.transition = '';
-    el.style.animation = '';
+    // Keep animation: 'none' so CSS entrance animations (e.g. .animate-sheet-up)
+    // do not replay after snapping back from a partial drag.
   }
 
   private clearTimers(): void {
