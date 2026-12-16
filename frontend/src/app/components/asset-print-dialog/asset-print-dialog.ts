@@ -12,16 +12,39 @@ import {
   resource,
   signal,
 } from '@angular/core';
-import { LucidePrinter, LucideRotateCw, LucideX } from '@lucide/angular';
+import {
+  LucideCheck,
+  LucideFileText,
+  LucidePrinter,
+  LucideRotateCcw,
+  LucideRotateCw,
+  LucideSlidersHorizontal,
+  LucideX,
+} from '@lucide/angular';
 import { PrintableLabelItem } from '../../models/printable-label.model';
 import { AssetPrintService } from '../../services/asset-print.service';
 
 const DEFAULT_LABEL_WIDTH_MM = 72;
 const DEFAULT_LABEL_HEIGHT_MM = 40;
 
+interface LabelPreset {
+  label: string;
+  width: number;
+  height: number;
+}
+
 @Component({
   selector: 'app-asset-print-dialog',
-  imports: [CommonModule, LucidePrinter, LucideX, LucideRotateCw],
+  imports: [
+    CommonModule,
+    LucidePrinter,
+    LucideX,
+    LucideRotateCw,
+    LucideRotateCcw,
+    LucideSlidersHorizontal,
+    LucideFileText,
+    LucideCheck,
+  ],
   templateUrl: './asset-print-dialog.html',
   styleUrl: './asset-print-dialog.css',
 })
@@ -29,6 +52,14 @@ export class AssetPrintDialog {
   readonly dismiss = output<void>();
 
   readonly printService = inject(AssetPrintService);
+
+  readonly labelPresets: readonly LabelPreset[] = [
+    { label: '72 × 40', width: 72, height: 40 },
+    { label: '58 × 40', width: 58, height: 40 },
+    { label: '50 × 30', width: 50, height: 30 },
+  ];
+
+  readonly sidebarOpen = signal(true);
 
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -53,8 +84,9 @@ export class AssetPrintDialog {
   readonly confirmationIds = signal<Set<string>>(new Set());
   private readonly activePrint = signal<'labels' | 'checklist' | null>(null);
   readonly busy = computed(() => this.activePrint() !== null || this.printService.saving());
-  readonly canPrint = computed(() =>
-    !this.loading() && !this.preparationError() && !this.busy() && this.preparedLabels().length > 0,
+  readonly canPrint = computed(
+    () =>
+      !this.loading() && !this.preparationError() && !this.busy() && this.preparedLabels().length > 0,
   );
   private readonly pageSizeStyle = document.createElement('style');
   private previousTitle: string | null = null;
@@ -81,6 +113,19 @@ export class AssetPrintDialog {
       this.clearPrintLayout();
       this.previousFocus?.focus();
     });
+  }
+
+  toggleSidebar(): void {
+    this.sidebarOpen.update((open) => !open);
+  }
+
+  applyPreset(preset: LabelPreset): void {
+    this.labelWidthMm.set(preset.width);
+    this.labelHeightMm.set(preset.height);
+  }
+
+  isPresetActive(preset: LabelPreset): boolean {
+    return this.labelWidthMm() === preset.width && this.labelHeightMm() === preset.height;
   }
 
   retryPreparation(): void {
@@ -168,7 +213,6 @@ export class AssetPrintDialog {
       document.title = `Перелік для наклеювання етикеток ${this.checklistCreatedAt.toLocaleDateString('uk-UA')}`;
 
     try {
-      // Render the frozen selection and wait for fonts and QR images before opening print preview.
       this.changeDetector.detectChanges();
       await document.fonts.ready;
       if (kind === 'labels') {

@@ -3,8 +3,9 @@ import { Component, computed, HostListener, inject, input, output, signal } from
 import { from } from 'rxjs';
 import { concatMap, toArray } from 'rxjs/operators';
 import {
-  LucideAlertCircle,
   LucideCheck,
+  LucideCircleAlert,
+  LucideMinus,
   LucidePlus,
   LucideRotateCw,
   LucideX,
@@ -19,8 +20,29 @@ import { AssetRegistrationService } from '../../services/asset-registration.serv
 
 @Component({
   selector: 'app-asset-registration-dialog',
-  imports: [CommonModule, LucidePlus, LucideX, LucideCheck, LucideAlertCircle, LucideRotateCw],
+  imports: [
+    CommonModule,
+    LucidePlus,
+    LucideMinus,
+    LucideX,
+    LucideCheck,
+    LucideCircleAlert,
+    LucideRotateCw,
+  ],
   templateUrl: './asset-registration-dialog.html',
+  styles: [
+    `
+      input.no-spin::-webkit-outer-spin-button,
+      input.no-spin::-webkit-inner-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+      }
+
+      input.no-spin {
+        -moz-appearance: textfield;
+      }
+    `,
+  ],
 })
 export class AssetRegistrationDialog {
   readonly entries = input.required<LedgerEntrySummaryDto[]>();
@@ -96,15 +118,15 @@ export class AssetRegistrationDialog {
     const mod10 = count % 10;
     const mod100 = count % 100;
     if (mod100 >= 11 && mod100 <= 19) {
-      return `${count} об'єктів`;
+      return `${count} об’єктів`;
     }
     if (mod10 === 1) {
-      return `${count} об'єкт`;
+      return `${count} об’єкт`;
     }
     if (mod10 >= 2 && mod10 <= 4) {
-      return `${count} об'єкти`;
+      return `${count} об’єкти`;
     }
-    return `${count} об'єктів`;
+    return `${count} об’єктів`;
   }
 
   quantityFor(entryId: string, codeId: string): string {
@@ -132,13 +154,29 @@ export class AssetRegistrationDialog {
     return Number.isInteger(quantity) && quantity >= 1 && quantity <= 50;
   }
 
+  stepQuantity(entryId: string, codeId: string, delta: number): void {
+    if (this.submitting()) return;
+    this.confirming.set(false);
+    const currentRaw = this.quantityFor(entryId, codeId).trim();
+    const currentNum = Number(currentRaw);
+    const base = Number.isFinite(currentNum) && currentRaw !== '' ? Math.trunc(currentNum) : 0;
+    const next = Math.max(1, Math.min(50, base + delta));
+    const nextStr = String(next);
+    this.registrationService.setQuantity(entryId, codeId, nextStr);
+    this.quantities.update((quantities) => {
+      const copy = new Map(quantities);
+      copy.set(this.quantityKey(entryId, codeId), nextStr);
+      return copy;
+    });
+  }
+
   updateQuantity(entryId: string, codeId: string, event: Event): void {
     this.confirming.set(false);
-    const input = event.target as HTMLInputElement;
-    this.registrationService.setQuantity(entryId, codeId, input.value);
+    const inputEl = event.target as HTMLInputElement;
+    this.registrationService.setQuantity(entryId, codeId, inputEl.value);
     this.quantities.update((quantities) => {
       const next = new Map(quantities);
-      next.set(this.quantityKey(entryId, codeId), input.value);
+      next.set(this.quantityKey(entryId, codeId), inputEl.value);
       return next;
     });
   }
