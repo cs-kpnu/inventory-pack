@@ -139,7 +139,8 @@ public sealed class InventoryReportBuilder(AppDbContext db)
                 linkedEntries,
                 session.ScopeMvo,
                 session.ScopeSubaccount,
-                scan.RegisteredFromLedgerEntryId);
+                scan.RegisteredFromLedgerEntryId,
+                scan.RegisteredForMvo);
 
             outOfScopeScans.Add(new OutOfScopeScanReportItem(
                 scan.ScanId,

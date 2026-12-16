@@ -21,6 +21,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="InventoryPack.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
         <EmbeddedResource Include="Resources\Fonts\Roboto-Regular.ttf" />
         <EmbeddedResource Include="Resources\Fonts\Roboto-Bold.ttf" />
     </ItemGroup>
