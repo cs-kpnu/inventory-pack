@@ -24,6 +24,7 @@ import {
 } from '../../models/rejected-row.model';
 import { RejectedRowsApiService } from '../../services/rejected-rows-api.service';
 import { AssetImportService } from '../../services/asset-import.service';
+import { DesktopOnlyGate } from '../../components/desktop-only-gate/desktop-only-gate';
 
 interface ReasonChipOption {
   value: RejectionReasonFilter;
@@ -35,6 +36,7 @@ interface ReasonChipOption {
   selector: 'app-rejected-rows-page',
   imports: [
     CommonModule,
+    DesktopOnlyGate,
     LucideSearch,
     LucideX,
     LucideRotateCw,
