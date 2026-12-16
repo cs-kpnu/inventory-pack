@@ -24,7 +24,7 @@
 
 ---
 
-InventoryPack replaces paper checklists and manual spreadsheet reconciliation during university asset audits. Accounting exports are imported from Excel, turned into registered items with QR labels, and checked on site with a phone camera or a USB scanner.
+InventoryPack replaces paper checklists and manual spreadsheet reconciliation during university asset audits. Accounting exports are imported from Excel, turned into registered items with QR labels, checked on site with a phone camera or a USB scanner, and exported as ready-to-print reconciliation reports.
 
 Production instance: **[inventorypack.app](https://inventorypack.app/)**
 
@@ -34,6 +34,7 @@ Production instance: **[inventorypack.app](https://inventorypack.app/)**
 2. **Register and label** — Filter the catalog by materially responsible person (MVO) or subaccount, register assets, and generate `UA1:` QR codes for thermal label printing.
 3. **Run an inventory session** — Start a session scoped to a specific MVO, subaccount, or the full catalog and track progress across found, missing, and out-of-scope items.
 4. **Scan on site** — Scan QR tags via a smartphone camera or a keyboard-wedge USB scanner while results update in real time.
+5. **Export reports** — Download reconciliation reports in `.xlsx`, `.pdf`, or `.csv` with filterable discrepancies, missing QR tags, and out-of-scope scans.
 
 ## Status & Roadmap
 
@@ -42,15 +43,17 @@ Production instance: **[inventorypack.app](https://inventorypack.app/)**
 - [x] Google Sign-In cookie authentication and role-based access (`Admin` / `Operator`)
 - [x] Inventory session API and `/inventory` session list
 - [x] Docker + PostgreSQL + automated deployment to `inventorypack.app`
-- [ ] Live `/inventory/:id` session screen with mobile QR camera scanner
-- [ ] Inventory report export (`.xlsx`, `.pdf`, `.csv`)
-- [ ] Thermal QR label print calibration and screenshots
+- [x] Live `/inventory/:id` session screen with mobile QR camera scanner
+- [x] Inventory report export (`.xlsx`, `.pdf`, `.csv`)
+- [ ] Dedicated mobile field-scanning mode separated from desktop management
+- [ ] Offline-resilient PWA scanning with local scan queue
+- [ ] Extended live session workflows, richer reports, and advanced catalog filtering
 
 ## Tech Stack
 
 | Layer | Technology |
 | --- | --- |
-| Backend | ASP.NET Core (.NET 10, Minimal APIs, Vertical Slice), EF Core, MiniExcel |
+| Backend | ASP.NET Core (.NET 10, Minimal APIs, Vertical Slice), EF Core, MiniExcel, QuestPDF |
 | Frontend | Angular 22, TypeScript 6, Tailwind CSS v4, Lucide icons, Vitest |
 | Database | SQLite (local dev), PostgreSQL / Npgsql (production) |
 | Auth | Google ID-token sign-in, HTTP-only cookies, `Admin` / `Operator` RBAC |
