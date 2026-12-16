@@ -1,3 +1,4 @@
+using System.Data;
 using InventoryPack.Features.Auth;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +40,10 @@ public static class DatabaseStartupExtensions
         );
         """;
 
+    private const string PostgresSchemaUpgradeSql = """
+        ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "AvatarUrl" character varying(1000);
+        """;
+
     public static IServiceCollection AddApplicationDatabase(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -68,7 +73,7 @@ public static class DatabaseStartupExtensions
         await db.Database.EnsureCreatedAsync();
 
         // EnsureCreatedAsync skips schema additions on pre-existing databases (no EF migrations),
-        // so ensure DataProtectionKeys exists explicitly on both PostgreSQL and SQLite.
+        // so ensure DataProtectionKeys and incremental columns exist explicitly on both PostgreSQL and SQLite.
         if (db.Database.IsNpgsql())
         {
             await db.Database.ExecuteSqlRawAsync(PostgresFunctionsSql);
@@ -79,7 +84,71 @@ public static class DatabaseStartupExtensions
             await db.Database.ExecuteSqlRawAsync(SqliteDataProtectionKeysTableSql);
         }
 
+        await EnsureSchemaUpgradesAsync(db);
+
         await UserSeeder.SeedAsync(db, app.Configuration, app.Environment.IsDevelopment());
+    }
+
+    internal static async Task EnsureSchemaUpgradesAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        if (db.Database.IsNpgsql())
+        {
+            await db.Database.ExecuteSqlRawAsync(PostgresSchemaUpgradeSql, ct);
+            return;
+        }
+
+        if (db.Database.IsSqlite())
+        {
+            await EnsureSqliteColumnAsync(db, "Users", "AvatarUrl", "TEXT NULL", ct);
+        }
+    }
+
+    private static async Task EnsureSqliteColumnAsync(
+        AppDbContext db,
+        string tableName,
+        string columnName,
+        string columnDefinition,
+        CancellationToken ct)
+    {
+        var connection = db.Database.GetDbConnection();
+        var shouldClose = connection.State != ConnectionState.Open;
+        if (shouldClose)
+        {
+            await connection.OpenAsync(ct);
+        }
+
+        try
+        {
+            var hasColumn = false;
+            await using (var pragmaCmd = connection.CreateCommand())
+            {
+                pragmaCmd.CommandText = $"PRAGMA table_info(\"{tableName}\");";
+                await using var reader = await pragmaCmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    var existingName = reader.GetString(1);
+                    if (string.Equals(existingName, columnName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasColumn = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!hasColumn)
+            {
+                await using var alterCmd = connection.CreateCommand();
+                alterCmd.CommandText = $"ALTER TABLE \"{tableName}\" ADD COLUMN \"{columnName}\" {columnDefinition};";
+                await alterCmd.ExecuteNonQueryAsync(ct);
+            }
+        }
+        finally
+        {
+            if (shouldClose)
+            {
+                await connection.CloseAsync();
+            }
+        }
     }
 
     internal static string BuildPostgresConnectionString(string databaseUrl)

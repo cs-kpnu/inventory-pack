@@ -66,7 +66,7 @@ public static partial class AuthEndpoints
 
         return Results.Ok(new AuthMeResponse(
             true,
-            new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role.ToString())));
+            new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role.ToString(), user.AvatarUrl)));
     }
 
     private static async Task<IResult> LoginWithGoogleAsync(
@@ -173,6 +173,12 @@ public static partial class AuthEndpoints
             user.DisplayName = trimmedName.Length > 150 ? trimmedName[..150] : trimmedName;
         }
 
+        var normalizedAvatar = NormalizeAvatarUrl(payload.Picture);
+        if (normalizedAvatar is not null)
+        {
+            user.AvatarUrl = normalizedAvatar;
+        }
+
         user.LastLoginAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
@@ -186,7 +192,29 @@ public static partial class AuthEndpoints
                 IssuedUtc = DateTimeOffset.UtcNow
             });
 
-        return Results.Ok(new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role.ToString()));
+        return Results.Ok(new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role.ToString(), user.AvatarUrl));
+    }
+
+    internal static string? NormalizeAvatarUrl(string? rawPicture)
+    {
+        if (string.IsNullOrWhiteSpace(rawPicture))
+        {
+            return null;
+        }
+
+        var trimmed = rawPicture.Trim();
+        if (trimmed.Length > 1000)
+        {
+            return null;
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            return null;
+        }
+
+        return trimmed;
     }
 
     private static async Task<NoContent> LogoutAsync(HttpContext httpContext)
