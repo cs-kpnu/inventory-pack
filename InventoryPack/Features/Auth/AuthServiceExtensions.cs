@@ -3,6 +3,7 @@ using InventoryPack.Data;
 using InventoryPack.Data.Entities;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 namespace InventoryPack.Features.Auth;
@@ -16,6 +17,11 @@ public static class AuthServiceExtensions
         IHostEnvironment environment)
     {
         services
+            .AddDataProtection()
+            .SetApplicationName("InventoryPack")
+            .PersistKeysToDbContext<AppDbContext>();
+
+        services
             .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(options =>
             {
@@ -25,7 +31,7 @@ public static class AuthServiceExtensions
                 options.Cookie.SecurePolicy = environment.IsDevelopment()
                     ? CookieSecurePolicy.SameAsRequest
                     : CookieSecurePolicy.Always;
-                options.ExpireTimeSpan = TimeSpan.FromDays(7);
+                options.ExpireTimeSpan = TimeSpan.FromDays(14);
                 options.SlidingExpiration = true;
 
                 options.Events.OnRedirectToLogin = context =>

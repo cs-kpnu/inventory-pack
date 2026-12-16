@@ -1,10 +1,11 @@
 using System.Data;
 using InventoryPack.Data.Entities;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace InventoryPack.Data;
 
-public sealed class AppDbContext : DbContext
+public sealed class AppDbContext : DbContext, IDataProtectionKeyContext
 {
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -23,6 +24,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<InventorySession> InventorySessions => Set<InventorySession>();
     public DbSet<InventoryScan> InventoryScans => Set<InventoryScan>();
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
