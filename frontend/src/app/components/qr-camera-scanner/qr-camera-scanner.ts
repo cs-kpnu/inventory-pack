@@ -25,12 +25,15 @@ import {
 } from '@lucide/angular';
 
 const UA1_PAYLOAD_REGEX = /^UA1:[0-9A-Fa-f]{32}$/i;
-const DETECT_INTERVAL_MS = 120; // ~8 FPS
+const NATIVE_DETECT_INTERVAL_MS = 65; // ~15 FPS for hardware BarcodeDetector
+const JSQR_DETECT_INTERVAL_MS = 100; // ~10 FPS for jsQR center-ROI decode (leaves frame budget for 60fps UI)
 const DETECTION_HOLD_MS = 900;
 const FOREIGN_QR_HINT_MS = 1600;
 const AUTO_SCAN_COOLDOWN_MS = 1500;
 const LENS_TOAST_MS = 1600;
-const MAX_CANVAS_DIMENSION = 640;
+const MAX_CANVAS_DIMENSION = 448;
+const ROI_CROP_RATIO = 0.68;
+const FULL_FRAME_FALLBACK_EVERY_N = 3;
 
 export type ReticleFeedbackTone = 'emerald' | 'amber' | 'sky' | 'red' | null;
 
@@ -88,9 +91,11 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
   readonly defaultAutoScan = input<boolean | null>(null);
   readonly persistAutoScanKey = input<string | null>(null);
   readonly reticleFeedback = input<ReticleFeedbackTone>(null);
+  readonly showStopButton = input(false);
 
   readonly scanned = output<string>();
   readonly requestManualInput = output<void>();
+  readonly requestStopCamera = output<void>();
 
   readonly starting = signal(true);
   readonly cameraActive = signal(false);
@@ -156,6 +161,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
 
   private lastValidSeenAt = 0;
   private lastForeignSeenAt = 0;
+  private jsQrFrameCount = 0;
   private readonly autoScanCooldowns = new Map<string, number>();
 
   constructor() {
@@ -233,7 +239,10 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
         return;
       }
 
-      const activeTrackDeviceId = stream.getVideoTracks()[0]?.getSettings().deviceId ?? '';
+      const videoTrack = stream.getVideoTracks()[0];
+      await this.enableContinuousAutofocus(videoTrack);
+
+      const activeTrackDeviceId = videoTrack?.getSettings().deviceId ?? '';
       if (activeTrackDeviceId) {
         this.selectedDeviceId.set(activeTrackDeviceId);
       }
@@ -448,13 +457,13 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       video: preferredDeviceId
         ? {
             deviceId: { exact: preferredDeviceId },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
           }
         : {
             facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
           },
       audio: false,
     };
@@ -467,6 +476,29 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
         return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       }
       throw err;
+    }
+  }
+
+  private async enableContinuousAutofocus(track: MediaStreamTrack | undefined): Promise<void> {
+    if (!track || typeof track.applyConstraints !== 'function') {
+      return;
+    }
+
+    try {
+      const capabilities =
+        typeof track.getCapabilities === 'function'
+          ? (track.getCapabilities() as MediaTrackCapabilities & { focusMode?: string[] })
+          : null;
+
+      if (capabilities?.focusMode && !capabilities.focusMode.includes('continuous')) {
+        return;
+      }
+
+      await track.applyConstraints({
+        advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet],
+      });
+    } catch {
+      // Non-fatal: many desktop/iOS drivers ignore or reject focusMode constraints
     }
   }
 
@@ -532,9 +564,10 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       return;
     }
 
+    const intervalMs = this.nativeDetector ? NATIVE_DETECT_INTERVAL_MS : JSQR_DETECT_INTERVAL_MS;
     this.detectTimerId = setTimeout(() => {
       void this.runDetectionStep();
-    }, DETECT_INTERVAL_MS);
+    }, intervalMs);
   }
 
   private async runDetectionStep(): Promise<void> {
@@ -583,7 +616,6 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       return null;
     }
 
-    const { width, height } = this.computeDownscaledSize(video.videoWidth, video.videoHeight);
     if (!this.offscreenCanvas) {
       this.offscreenCanvas = document.createElement('canvas');
       this.offscreenCtx = this.offscreenCanvas.getContext('2d', { willReadFrequently: true });
@@ -593,14 +625,61 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       return null;
     }
 
-    if (this.offscreenCanvas.width !== width || this.offscreenCanvas.height !== height) {
-      this.offscreenCanvas.width = width;
-      this.offscreenCanvas.height = height;
+    this.jsQrFrameCount++;
+    const useFullFrame = this.jsQrFrameCount % FULL_FRAME_FALLBACK_EVERY_N === 0;
+
+    if (!useFullFrame) {
+      const roiDecoded = this.decodeCenterRoiWithJsQr(video);
+      if (roiDecoded) {
+        return roiDecoded;
+      }
+      return null;
     }
 
-    this.offscreenCtx.drawImage(video, 0, 0, width, height);
-    const imageData = this.offscreenCtx.getImageData(0, 0, width, height);
-    const result = this.jsQrFn(imageData.data, width, height, { inversionAttempts: 'dontInvert' });
+    const { width, height } = this.computeDownscaledSize(video.videoWidth, video.videoHeight);
+    return this.drawAndDecodeWithJsQr(
+      video,
+      0,
+      0,
+      video.videoWidth,
+      video.videoHeight,
+      width,
+      height,
+    );
+  }
+
+  private decodeCenterRoiWithJsQr(video: HTMLVideoElement): string | null {
+    const srcW = video.videoWidth;
+    const srcH = video.videoHeight;
+    const roiSize = Math.max(1, Math.round(Math.min(srcW, srcH) * ROI_CROP_RATIO));
+    const sx = Math.max(0, Math.round((srcW - roiSize) / 2));
+    const sy = Math.max(0, Math.round((srcH - roiSize) / 2));
+    const targetSize = Math.min(roiSize, MAX_CANVAS_DIMENSION);
+
+    return this.drawAndDecodeWithJsQr(video, sx, sy, roiSize, roiSize, targetSize, targetSize);
+  }
+
+  private drawAndDecodeWithJsQr(
+    video: HTMLVideoElement,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number,
+    dw: number,
+    dh: number,
+  ): string | null {
+    if (!this.offscreenCanvas || !this.offscreenCtx || !this.jsQrFn) {
+      return null;
+    }
+
+    if (this.offscreenCanvas.width !== dw || this.offscreenCanvas.height !== dh) {
+      this.offscreenCanvas.width = dw;
+      this.offscreenCanvas.height = dh;
+    }
+
+    this.offscreenCtx.drawImage(video, sx, sy, sw, sh, 0, 0, dw, dh);
+    const imageData = this.offscreenCtx.getImageData(0, 0, dw, dh);
+    const result = this.jsQrFn(imageData.data, dw, dh, { inversionAttempts: 'dontInvert' });
     return result?.data ?? null;
   }
 

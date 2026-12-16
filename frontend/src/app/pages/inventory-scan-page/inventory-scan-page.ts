@@ -45,6 +45,7 @@ import {
   ReticleFeedbackTone,
 } from '../../components/qr-camera-scanner/qr-camera-scanner';
 import { formatHudScopeSubtitle, normalizeScopeList } from '../../utils/inventory-scope.util';
+import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
 
 const POLL_INTERVAL_MS = 3000;
 const MOBILE_TOAST_DURATION_MS = 5000;
@@ -72,6 +73,7 @@ export type ScanFeedbackBanner =
     RouterLink,
     QrCameraScanner,
     InventoryExportDialog,
+    SheetSwipeDismissDirective,
     LucideArrowLeft,
     LucideCamera,
     LucideCameraOff,
@@ -104,6 +106,7 @@ export class InventoryScanPage {
   private readonly mobileManualInputEl = viewChild<ElementRef<HTMLInputElement>>(
     'mobileManualInputEl',
   );
+  readonly mobileScanner = viewChild<QrCameraScanner>('mobileScanner');
 
   readonly isMobileViewport = signal(false);
 
@@ -127,6 +130,7 @@ export class InventoryScanPage {
   readonly cameraOpen = signal(false);
 
   readonly activeMobileSheet = signal<MobileScanSheet>(null);
+  readonly mobileCameraStopped = signal(false);
   readonly mobileToastVisible = signal(false);
   readonly reticleFlash = signal<ReticleFeedbackTone>(null);
 
@@ -211,6 +215,7 @@ export class InventoryScanPage {
       this.confirmCompleteOpen.set(false);
       this.exportSession.set(null);
       this.activeMobileSheet.set(null);
+      this.mobileCameraStopped.set(false);
       this.completeError.set(null);
       this.pollError.set(null);
       this.notFound.set(false);
@@ -274,6 +279,14 @@ export class InventoryScanPage {
 
   closeMobileSheet(): void {
     this.activeMobileSheet.set(null);
+  }
+
+  stopMobileCamera(): void {
+    this.mobileCameraStopped.set(true);
+  }
+
+  resumeMobileCamera(): void {
+    this.mobileCameraStopped.set(false);
   }
 
   onManualPayloadInput(value: string): void {
@@ -629,9 +642,9 @@ export class InventoryScanPage {
       this.focusTimerId = null;
       const input = this.mobileManualInputEl()?.nativeElement;
       if (input && !input.disabled) {
-        input.focus();
+        input.focus({ preventScroll: true });
       }
-    }, 80);
+    }, 30);
   }
 
   private clearFocusTimer(): void {

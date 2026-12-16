@@ -6,6 +6,11 @@
   --thermal-label-height: 40mm;
 }
 
+html,
+body {
+  overscroll-behavior: none;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -33,6 +38,7 @@
 }
 
 .animate-scan-sweep {
+  will-change: transform, opacity;
   animation: scan-sweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
@@ -48,6 +54,7 @@
 }
 
 .animate-toast-in {
+  will-change: transform, opacity;
   animation: toast-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
@@ -61,6 +68,7 @@
 }
 
 .animate-sheet-up {
+  will-change: transform;
   animation: sheet-up 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 

@@ -67,17 +67,46 @@
         class="relative flex-1 min-h-0 w-full overflow-hidden bg-[#111317] select-none"
         data-mobile-open-session
       >
-        <app-qr-camera-scanner
-          #mobileScanner
-          (requestManualInput)="openMobileSheet('manual')"
-          (scanned)="onQrDetected($event)"
-          [defaultAutoScan]="true"
-          [disabled]="submittingScan()"
-          [paused]="anyMobileSheetOpen()"
-          [reticleFeedback]="reticleFlash()"
-          mode="fullscreen"
-          persistAutoScanKey="inventorypack.mobile.autoScan"
-        />
+        @if (mobileCameraStopped()) {
+          <!-- Standby State when User Manually Stops Camera (hardware tracks released; 3s polling stays live) -->
+          <div
+            class="absolute inset-0 z-10 flex items-center justify-center px-6"
+            data-mobile-camera-stopped
+          >
+            <div class="w-full max-w-[300px] rounded-2xl bg-[#1A1D24] p-5 text-center text-white shadow-2xl">
+              <div class="inline-flex p-3 rounded-full bg-white/10 text-white/80 mb-3">
+                <svg [size]="20" lucideCameraOff></svg>
+              </div>
+              <div class="text-sm font-semibold">Камеру вимкнено</div>
+              <p class="mt-1.5 text-xs text-white/65 leading-relaxed">
+                Ви залишаєтесь у сесії — лічильники оновлюються автоматично кожні 3 с.
+              </p>
+              <button
+                (click)="resumeMobileCamera()"
+                class="mt-4 w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-white text-[#202124] text-xs font-semibold cursor-pointer active:scale-[0.98] transition-transform"
+                data-mobile-resume-camera-btn
+                type="button"
+              >
+                <svg [size]="15" lucideCamera></svg>
+                <span>Увімкнути камеру</span>
+              </button>
+            </div>
+          </div>
+        } @else {
+          <app-qr-camera-scanner
+            #mobileScanner
+            (requestManualInput)="openMobileSheet('manual')"
+            (requestStopCamera)="stopMobileCamera()"
+            (scanned)="onQrDetected($event)"
+            [defaultAutoScan]="true"
+            [disabled]="submittingScan()"
+            [paused]="anyMobileSheetOpen()"
+            [reticleFeedback]="reticleFlash()"
+            [showStopButton]="true"
+            mode="fullscreen"
+            persistAutoScanKey="inventorypack.mobile.autoScan"
+          />
+        }
 
         <!-- Top Floating Scrim HUD -->
         <div
@@ -86,7 +115,7 @@
           <div class="pointer-events-auto flex items-center justify-between gap-2">
             <a
               aria-label="До списку сесій"
-              class="w-9 h-9 rounded-full bg-black/50 backdrop-blur-md text-white flex items-center justify-center active:scale-95 transition-transform shrink-0"
+              class="w-9 h-9 rounded-full bg-[#14161A]/80 text-white flex items-center justify-center active:scale-95 transition-transform shrink-0"
               routerLink="/inventory"
             >
               <svg [size]="16" lucideArrowLeft></svg>
@@ -108,7 +137,7 @@
             <button
               (click)="openMobileSheet('actions')"
               aria-label="Дії та деталі сесії"
-              class="w-9 h-9 rounded-full bg-black/50 backdrop-blur-md text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer shrink-0"
+              class="w-9 h-9 rounded-full bg-[#14161A]/80 text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer shrink-0"
               data-mobile-actions-btn
               type="button"
             >
@@ -121,7 +150,7 @@
             <button
               (click)="openMobileSheet('scans')"
               aria-label="Відкрити стрічку сканів"
-              class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/55 hover:bg-black/70 backdrop-blur-md text-white text-[11px] active:scale-95 transition-all cursor-pointer"
+              class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#14161A]/82 hover:bg-[#14161A]/92 text-white text-[11px] active:scale-95 transition-transform cursor-pointer"
               data-mobile-progress-pill
               type="button"
             >
@@ -173,7 +202,7 @@
             @if (pollError()) {
               <button
                 (click)="refreshNow()"
-                class="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950/90 text-amber-100 text-[11px] font-medium backdrop-blur-md animate-fade-in cursor-pointer"
+                class="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950/95 text-amber-100 text-[11px] font-medium animate-fade-in cursor-pointer"
                 data-mobile-poll-error-pill
                 role="status"
                 type="button"
@@ -197,7 +226,7 @@
                 @case ('Matched') {
                   <div
                     aria-live="polite"
-                    class="rounded-2xl px-3.5 py-2.5 backdrop-blur-md shadow-2xl animate-toast-in bg-emerald-950/92 text-emerald-50"
+                    class="rounded-2xl px-3.5 py-2.5 shadow-2xl animate-toast-in bg-emerald-950/95 text-emerald-50"
                     role="status"
                   >
                     <div class="flex items-start gap-2.5">
@@ -231,7 +260,7 @@
                 @case ('Duplicate') {
                   <div
                     aria-live="polite"
-                    class="rounded-2xl px-3.5 py-2.5 backdrop-blur-md shadow-2xl animate-toast-in bg-sky-950/92 text-sky-50"
+                    class="rounded-2xl px-3.5 py-2.5 shadow-2xl animate-toast-in bg-sky-950/95 text-sky-50"
                     role="status"
                   >
                     <div class="flex items-start gap-2.5">
@@ -266,7 +295,7 @@
                 @case ('OutOfScopeMvo') {
                   <div
                     aria-live="polite"
-                    class="rounded-2xl px-3.5 py-2.5 backdrop-blur-md shadow-2xl animate-toast-in bg-amber-950/95 text-amber-50"
+                    class="rounded-2xl px-3.5 py-2.5 shadow-2xl animate-toast-in bg-amber-950/95 text-amber-50"
                     role="status"
                   >
                     <div class="flex items-start gap-2.5">
@@ -300,7 +329,7 @@
                 @case ('OutOfScopeSubaccount') {
                   <div
                     aria-live="polite"
-                    class="rounded-2xl px-3.5 py-2.5 backdrop-blur-md shadow-2xl animate-toast-in bg-amber-950/95 text-amber-50"
+                    class="rounded-2xl px-3.5 py-2.5 shadow-2xl animate-toast-in bg-amber-950/95 text-amber-50"
                     role="status"
                   >
                     <div class="flex items-start gap-2.5">
@@ -334,7 +363,7 @@
                 @case ('Error') {
                   <div
                     aria-live="assertive"
-                    class="rounded-2xl px-3.5 py-2.5 backdrop-blur-md shadow-2xl animate-toast-in bg-red-950/95 text-red-50"
+                    class="rounded-2xl px-3.5 py-2.5 shadow-2xl animate-toast-in bg-red-950/95 text-red-50"
                     role="alert"
                   >
                     <div class="flex items-start gap-2.5">
@@ -367,38 +396,40 @@
             </div>
           }
 
-          <!-- Manual Capture Shutter (shown only when autoScan is OFF and camera has no error) -->
-          @if (!mobileScanner.autoScan() && !mobileScanner.errorMessage()) {
-            <button
-              (click)="mobileScanner.captureDetected()"
-              [class]="
-                mobileScanner.canCapture()
-                  ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white cursor-pointer'
-                  : 'bg-white/15 text-white/65 backdrop-blur-md cursor-not-allowed'
-              "
-              [disabled]="!mobileScanner.canCapture()"
-              class="pointer-events-auto w-full py-3 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all shadow-lg"
-              data-mobile-manual-shutter
-              type="button"
-            >
-              @if (submittingScan()) {
-                <svg [size]="16" class="animate-spin" lucideRotateCw></svg>
-                <span>Фіксація скану…</span>
-              } @else if (mobileScanner.detectedPayload()) {
-                <svg [size]="16" lucideCircleCheck></svg>
-                <span>Зафіксувати QR-мітку</span>
-              } @else {
-                <svg [size]="16" lucideQrCode></svg>
-                <span>Очікування мітки UA1 у рамці…</span>
-              }
-            </button>
+          <!-- Manual Capture Shutter (shown only when camera is active, autoScan is OFF, and no camera error) -->
+          @if (!mobileCameraStopped() && mobileScanner(); as scanner) {
+            @if (!scanner.autoScan() && !scanner.errorMessage()) {
+              <button
+                (click)="scanner.captureDetected()"
+                [class]="
+                  scanner.canCapture()
+                    ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white cursor-pointer'
+                    : 'bg-[#14161A]/75 text-white/70 cursor-not-allowed'
+                "
+                [disabled]="!scanner.canCapture()"
+                class="pointer-events-auto w-full py-3 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors shadow-lg"
+                data-mobile-manual-shutter
+                type="button"
+              >
+                @if (submittingScan()) {
+                  <svg [size]="16" class="animate-spin" lucideRotateCw></svg>
+                  <span>Фіксація скану…</span>
+                } @else if (scanner.detectedPayload()) {
+                  <svg [size]="16" lucideCircleCheck></svg>
+                  <span>Зафіксувати QR-мітку</span>
+                } @else {
+                  <svg [size]="16" lucideQrCode></svg>
+                  <span>Очікування мітки UA1 у рамці…</span>
+                }
+              </button>
+            }
           }
 
           <!-- Clean 2-Pill Borderless Bottom Dock -->
           <div class="pointer-events-auto flex items-center gap-2">
             <button
               (click)="openMobileSheet('manual')"
-              class="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-full bg-black/60 hover:bg-black/75 backdrop-blur-md text-white text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+              class="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-full bg-[#14161A]/82 hover:bg-[#14161A]/92 text-white text-xs font-semibold active:scale-95 transition-transform cursor-pointer"
               data-mobile-manual-btn
               type="button"
             >
@@ -406,24 +437,26 @@
               <span>Ввести UA1 вручну</span>
             </button>
 
-            <button
-              (click)="mobileScanner.toggleAutoScan()"
-              [attr.aria-pressed]="mobileScanner.autoScan()"
-              [class]="
-                mobileScanner.autoScan()
-                  ? 'bg-emerald-600/95 text-white'
-                  : 'bg-white text-[#202124]'
-              "
-              class="shrink-0 flex items-center gap-1.5 py-2.5 px-4 rounded-full backdrop-blur-md text-xs font-semibold active:scale-95 transition-all cursor-pointer"
-              data-mobile-autoscan-toggle
-              type="button"
-            >
-              <span
-                [class]="mobileScanner.autoScan() ? 'bg-white animate-pulse' : 'bg-[#667085]'"
-                class="w-1.5 h-1.5 rounded-full shrink-0"
-              ></span>
-              <span>{{ mobileScanner.autoScan() ? 'Авто' : 'Ручн.' }}</span>
-            </button>
+            @if (!mobileCameraStopped() && mobileScanner(); as scanner) {
+              <button
+                (click)="scanner.toggleAutoScan()"
+                [attr.aria-pressed]="scanner.autoScan()"
+                [class]="
+                  scanner.autoScan()
+                    ? 'bg-emerald-600/95 text-white'
+                    : 'bg-white text-[#202124]'
+                "
+                class="shrink-0 flex items-center gap-1.5 py-2.5 px-4 rounded-full text-xs font-semibold active:scale-95 transition-transform cursor-pointer"
+                data-mobile-autoscan-toggle
+                type="button"
+              >
+                <span
+                  [class]="scanner.autoScan() ? 'bg-white animate-pulse' : 'bg-[#667085]'"
+                  class="w-1.5 h-1.5 rounded-full shrink-0"
+                ></span>
+                <span>{{ scanner.autoScan() ? 'Авто' : 'Ручн.' }}</span>
+              </button>
+            }
           </div>
         </div>
       </div>
@@ -591,20 +624,27 @@
     @if (activeMobileSheet(); as sheet) {
       <div
         (click)="closeMobileSheet()"
-        class="fixed inset-0 z-40 flex flex-col justify-end bg-black/50 backdrop-blur-[2px] animate-fade-in"
+        [class]="
+          sheet === 'manual'
+            ? 'items-start justify-center pt-16 px-3.5'
+            : 'flex-col justify-end'
+        "
+        class="fixed inset-0 z-40 flex bg-black/55 animate-fade-in"
         data-mobile-sheet-backdrop
       >
         @switch (sheet) {
           @case ('scans') {
             <section
               (click)="$event.stopPropagation()"
+              (sheetDismiss)="closeMobileSheet()"
+              appSheetSwipeDismiss
               aria-label="Стрічка сканів"
               aria-modal="true"
               class="w-full h-[80dvh] bg-white rounded-t-2xl flex flex-col overflow-hidden shadow-2xl animate-sheet-up"
               data-mobile-scans-sheet
               role="dialog"
             >
-              <div class="pt-2.5 pb-2.5 px-3.5 bg-white shrink-0">
+              <div class="pt-2.5 pb-2.5 px-3.5 bg-white shrink-0 touch-none" data-sheet-drag-handle>
                 <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto mb-2.5"></div>
                 <div class="flex items-center justify-between gap-2">
                   <div class="text-sm font-bold text-[#20262E]">
@@ -676,15 +716,15 @@
           }
 
           @case ('manual') {
+            <!-- Upper-positioned card so opening the mobile keyboard never shifts or scrolls the page -->
             <section
               (click)="$event.stopPropagation()"
               aria-labelledby="mobile-manual-sheet-title"
               aria-modal="true"
-              class="w-full bg-white rounded-t-2xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl animate-sheet-up space-y-3.5"
+              class="w-full max-w-md bg-white rounded-2xl p-4 shadow-2xl animate-fade-in space-y-3.5"
               data-mobile-manual-sheet
               role="dialog"
             >
-              <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto"></div>
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2.5">
                   <div
@@ -771,13 +811,17 @@
           @case ('actions') {
             <section
               (click)="$event.stopPropagation()"
+              (sheetDismiss)="closeMobileSheet()"
+              appSheetSwipeDismiss
               aria-label="Дії та деталі сесії"
               aria-modal="true"
               class="w-full max-h-[86dvh] overflow-y-auto bg-white rounded-t-2xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl animate-sheet-up space-y-3 no-scrollbar"
               data-mobile-actions-sheet
               role="dialog"
             >
-              <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto"></div>
+              <div class="-mx-4 -mt-4 px-4 pt-3 pb-1 touch-none" data-sheet-drag-handle>
+                <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto"></div>
+              </div>
 
               <!-- Session Metadata + 3 KPIs + Full Scope Breakdown -->
               <div class="p-3 rounded-2xl bg-[#F2F4F7] space-y-2.5">
@@ -929,17 +973,22 @@
     @if (confirmCompleteOpen()) {
       <div
         (click)="cancelCompleteConfirmation()"
-        class="fixed inset-0 z-40 flex flex-col justify-end bg-black/50 backdrop-blur-[2px] animate-fade-in"
+        class="fixed inset-0 z-40 flex flex-col justify-end bg-black/55 animate-fade-in"
       >
         <section
           (click)="$event.stopPropagation()"
+          (sheetDismiss)="cancelCompleteConfirmation()"
+          [sheetSwipeDisabled]="completing()"
+          appSheetSwipeDismiss
           aria-labelledby="mobile-complete-sheet-title"
           aria-modal="true"
           class="w-full bg-white rounded-t-2xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl animate-sheet-up space-y-3.5"
           data-mobile-complete-sheet
           role="dialog"
         >
-          <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto"></div>
+          <div class="-mx-4 -mt-4 px-4 pt-3 pb-1 touch-none" data-sheet-drag-handle>
+            <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto"></div>
+          </div>
           <div class="flex items-start gap-3">
             <div class="p-2.5 rounded-xl bg-[#F2F4F7] text-[#20262E] shrink-0">
               <svg [size]="20" lucideCircleCheck></svg>
