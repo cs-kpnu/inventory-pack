@@ -12,6 +12,8 @@ import {
   LucidePlus,
   LucideRotateCw,
   LucideSearch,
+  LucideTriangleAlert,
+  LucideUser,
   LucideX,
 } from '@lucide/angular';
 import { InventorySessionSummaryDto } from '../../models/inventory.model';
@@ -23,6 +25,10 @@ import {
   SearchableSelect,
   SearchableSelectOption,
 } from '../../components/searchable-select/searchable-select';
+import {
+  formatCardScopeMvo,
+  formatCardScopeSubaccounts,
+} from '../../utils/inventory-scope.util';
 
 export type SessionStatusFilter = 'all' | 'Open' | 'Completed';
 
@@ -41,10 +47,12 @@ export type SessionStatusFilter = 'all' | 'Open' | 'Completed';
     LucideSearch,
     LucideChevronRight,
     LucideDownload,
+    LucideTriangleAlert,
+    LucideUser,
   ],
   templateUrl: './inventory-list-page.html',
   host: {
-    class: 'flex-1 flex flex-col min-h-0 overflow-hidden bg-white',
+    class: 'relative flex-1 flex flex-col min-h-0 overflow-hidden bg-white',
   },
 })
 export class InventoryListPage {
@@ -86,26 +94,28 @@ export class InventoryListPage {
     const status = this.statusFilter();
     const query = this.searchQuery().trim().toLowerCase();
 
-    return this.sessions().filter((session) => {
-      if (status !== 'all' && session.status !== status) {
-        return false;
-      }
+    return this.sessions()
+      .filter((session) => {
+        if (status !== 'all' && session.status !== status) {
+          return false;
+        }
 
-      if (!query) {
-        return true;
-      }
+        if (!query) {
+          return true;
+        }
 
-      const haystack = [
-        session.title,
-        session.scopeMvo ?? 'Усі МВО',
-        session.scopeSubaccount ?? '',
-        session.createdByName,
-      ]
-        .join(' ')
-        .toLowerCase();
+        const haystack = [
+          session.title,
+          session.scopeMvo ?? 'Усі МВО',
+          session.scopeSubaccount ?? '',
+          session.createdByName,
+        ]
+          .join(' ')
+          .toLowerCase();
 
-      return haystack.includes(query);
-    });
+        return haystack.includes(query);
+      })
+      .sort((a, b) => (a.status === 'Open' ? 0 : 1) - (b.status === 'Open' ? 0 : 1));
   });
 
   readonly hasActiveFilters = computed(
@@ -114,6 +124,10 @@ export class InventoryListPage {
 
   readonly openSessionCount = computed(
     () => this.sessions().filter((s) => s.status === 'Open').length,
+  );
+
+  readonly completedSessionCount = computed(
+    () => this.sessions().length - this.openSessionCount(),
   );
 
   readonly mvoOptions = computed<SearchableSelectOption[]>(() =>
@@ -334,6 +348,31 @@ export class InventoryListPage {
 
   closeExportDialog(): void {
     this.exportSession.set(null);
+  }
+
+  statusCount(status: SessionStatusFilter): number {
+    if (status === 'Open') {
+      return this.openSessionCount();
+    }
+    if (status === 'Completed') {
+      return this.completedSessionCount();
+    }
+    return this.sessions().length;
+  }
+
+  formatScopeMvo(session: InventorySessionSummaryDto): string {
+    return formatCardScopeMvo(session);
+  }
+
+  formatScopeSubaccounts(session: InventorySessionSummaryDto): string | null {
+    return formatCardScopeSubaccounts(session);
+  }
+
+  sessionProgressPercent(session: InventorySessionSummaryDto): number {
+    if (session.registeredInScopeAssets <= 0) {
+      return 0;
+    }
+    return Math.min(100, Math.round((session.matchedScans / session.registeredInScopeAssets) * 100));
   }
 
   private buildSuggestedTitle(mvo: string): string {

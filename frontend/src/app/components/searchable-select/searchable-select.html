@@ -64,8 +64,12 @@
 @if (isOpen()) {
   <div
     #listboxEl
+    [class]="
+      mobileInline()
+        ? 'static md:absolute md:left-0 md:right-0 md:top-full mt-1.5 md:mt-1 z-40 max-h-44 md:max-h-60 overflow-y-auto rounded-xl md:rounded-lg bg-[#F8F9FB] md:bg-white md:border md:border-[#D7DCE2] p-1 md:shadow-lg text-xs'
+        : 'absolute left-0 right-0 top-full mt-1 z-40 max-h-60 overflow-y-auto rounded-lg border border-[#D7DCE2] bg-white p-1 shadow-lg text-xs'
+    "
     [id]="listboxId"
-    class="absolute left-0 right-0 top-full mt-1 z-40 max-h-60 overflow-y-auto rounded-lg border border-[#D7DCE2] bg-white p-1 shadow-lg text-xs"
     role="listbox"
   >
     @for (item of filteredItems(); track item.value; let idx = $index) {

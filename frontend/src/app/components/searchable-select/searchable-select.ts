@@ -46,6 +46,7 @@ export class SearchableSelect {
   readonly inputId = input<string>('');
   readonly ariaLabel = input<string>('');
   readonly monospace = input<boolean>(false);
+  readonly mobileInline = input<boolean>(false);
 
   readonly valueChange = output<string>();
 
