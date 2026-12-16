@@ -5,6 +5,7 @@ import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryScanPage } from './inventory-scan-page';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { MobileChromeService } from '../../services/mobile-chrome.service';
 import { ReportsApiService } from '../../services/reports-api.service';
 import {
   InventoryScanItemDto,
@@ -45,10 +46,34 @@ describe('InventoryScanPage', () => {
     scans: [existingScan],
   };
 
+  const originalMatchMedia = window.matchMedia;
+
   afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    });
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
+
+  function mockMobileViewport(isMobile: boolean): void {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: isMobile && query.includes('max-width: 767px'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+  }
 
   function setup(options?: {
     session?: InventorySessionDetailDto;
@@ -400,5 +425,124 @@ describe('InventoryScanPage', () => {
       title: 'Інвентаризація — Іванчук М.І.',
     });
     expect(el.querySelector('app-inventory-export-dialog')).not.toBeNull();
+  });
+
+  it('auto-opens fullscreen camera on mobile Open sessions, enables dark bottom nav, and pauses camera while sheets are open', () => {
+    mockMobileViewport(true);
+    const { fixture, component } = setup();
+    const mobileChrome = TestBed.inject(MobileChromeService);
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(component.isMobileViewport()).toBe(true);
+    expect(mobileChrome.darkBottomNav()).toBe(true);
+    expect(el.querySelector('[data-mobile-open-session]')).not.toBeNull();
+    expect(el.querySelector('[data-fullscreen-camera]')).not.toBeNull();
+    expect(el.querySelector('[data-mobile-progress-pill]')?.textContent).toContain('1/4');
+    expect(el.querySelector('[data-mobile-manual-btn]')?.textContent).toContain('Ввести UA1 вручну');
+    expect(el.querySelector('[data-mobile-autoscan-toggle]')).not.toBeNull();
+    expect(component.anyMobileSheetOpen()).toBe(false);
+
+    // Opening Scans sheet via top progress pill pauses scanner
+    el.querySelector<HTMLButtonElement>('[data-mobile-progress-pill]')!.click();
+    fixture.detectChanges();
+    expect(component.activeMobileSheet()).toBe('scans');
+    expect(component.anyMobileSheetOpen()).toBe(true);
+    expect(el.querySelector('[data-mobile-scans-sheet]')?.textContent).toContain(
+      existingScan.payload,
+    );
+
+    component.closeMobileSheet();
+    fixture.detectChanges();
+    expect(component.anyMobileSheetOpen()).toBe(false);
+
+    // Opening Actions (⋯) sheet shows metadata + pauses scanner
+    el.querySelector<HTMLButtonElement>('[data-mobile-actions-btn]')!.click();
+    fixture.detectChanges();
+    const actionsSheet = el.querySelector('[data-mobile-actions-sheet]') as HTMLElement;
+    expect(actionsSheet).not.toBeNull();
+    expect(actionsSheet.textContent).toContain('За обліком');
+    expect(actionsSheet.textContent).toContain('Адміністратор');
+    expect(component.anyMobileSheetOpen()).toBe(true);
+
+    // Poll warning pill displays on mobile when pollError is set
+    component.closeMobileSheet();
+    component.pollError.set('Немає зв’язку із сервером — повторна спроба через 3 с.');
+    fixture.detectChanges();
+    expect(el.querySelector('[data-mobile-poll-error-pill]')?.textContent).toContain('Повторити');
+
+    fixture.destroy();
+    expect(mobileChrome.darkBottomNav()).toBe(false);
+  });
+
+  it('submits manual UA1 from mobile bottom sheet, shows floating toast, and switches to Completed view cleanly', () => {
+    vi.useFakeTimers();
+    mockMobileViewport(true);
+    const { fixture, component, spies } = setup();
+    const mobileChrome = TestBed.inject(MobileChromeService);
+    const el = fixture.nativeElement as HTMLElement;
+
+    // Open Manual UA1 sheet
+    el.querySelector<HTMLButtonElement>('[data-mobile-manual-btn]')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-mobile-manual-sheet]')).not.toBeNull();
+    expect(component.anyMobileSheetOpen()).toBe(true);
+
+    component.onManualPayloadInput(validPayload);
+    component.submitMobileManualScan(new Event('submit'));
+    fixture.detectChanges();
+
+    expect(spies.recordScan).toHaveBeenCalledWith('session-1', { payload: validPayload });
+    expect(component.activeMobileSheet()).toBeNull();
+    expect(el.querySelector('[data-mobile-scan-toast]')?.textContent).toContain('Ноутбук Lenovo');
+
+    // Floating toast auto-dismisses after 5s
+    vi.advanceTimersByTime(5100);
+    fixture.detectChanges();
+    expect(el.querySelector('[data-mobile-scan-toast]')).toBeNull();
+
+    // Complete session via mobile confirmation sheet
+    component.requestCompleteConfirmation();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-mobile-complete-sheet]')).not.toBeNull();
+    expect(component.anyMobileSheetOpen()).toBe(true);
+
+    component.confirmCompleteSession();
+    fixture.detectChanges();
+
+    expect(component.session()?.status).toBe('Completed');
+    expect(mobileChrome.darkBottomNav()).toBe(false);
+    expect(el.querySelector('[data-mobile-open-session]')).toBeNull();
+    expect(el.querySelector('[data-fullscreen-camera]')).toBeNull();
+    const completedView = el.querySelector('[data-mobile-completed-session]') as HTMLElement;
+    expect(completedView).not.toBeNull();
+    expect(completedView.textContent).toContain('Експорт звіту');
+    expect(completedView.textContent).toContain('Стрічка сканів');
+    expect(completedView.textContent).toContain(existingScan.payload);
+  });
+
+  it('closes stale manual and complete-confirmation mobile sheets when a remote poll marks session Completed', () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    mockMobileViewport(true);
+    const { fixture, component, spies } = setup();
+
+    component.openMobileSheet('manual');
+    component.confirmCompleteOpen.set(true);
+    fixture.detectChanges();
+
+    spies.getSession.mockReturnValueOnce(
+      of({
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T11:15:00Z',
+      }),
+    );
+
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+
+    expect(component.session()?.status).toBe('Completed');
+    expect(component.activeMobileSheet()).toBeNull();
+    expect(component.confirmCompleteOpen()).toBe(false);
   });
 });

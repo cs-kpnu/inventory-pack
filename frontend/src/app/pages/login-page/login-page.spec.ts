@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { LoginPage } from './login-page';
@@ -8,10 +8,16 @@ import { AuthService } from '../../services/auth.service';
 describe('LoginPage mobile Google Sign-In button', () => {
   const originalGoogle = window.google;
   const originalResizeObserver = globalThis.ResizeObserver;
+  const originalMatchMedia = window.matchMedia;
 
   afterEach(() => {
     window.google = originalGoogle;
     globalThis.ResizeObserver = originalResizeObserver;
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    });
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -144,5 +150,34 @@ describe('LoginPage mobile Google Sign-In button', () => {
 
     fixture.destroy();
     expect(spies.disconnect).toHaveBeenCalled();
+  });
+
+  it('redirects after login without returnUrl to /inventory on mobile and /catalog on desktop', async () => {
+    const { component } = setup();
+    const authService = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    vi.spyOn(authService, 'loadSession').mockResolvedValue({
+      id: 'user-1',
+      email: 'dev@kpnu.edu.ua',
+      displayName: 'Dev',
+      role: 'Admin',
+    });
+    const navSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockReturnValue({ matches: true }),
+    });
+    await component.continueWithDevBypass();
+    expect(navSpy).toHaveBeenLastCalledWith('/inventory', { replaceUrl: true });
+
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockReturnValue({ matches: false }),
+    });
+    await component.continueWithDevBypass();
+    expect(navSpy).toHaveBeenLastCalledWith('/catalog', { replaceUrl: true });
   });
 });

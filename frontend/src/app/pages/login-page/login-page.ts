@@ -15,6 +15,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LucideAlertCircle } from '@lucide/angular';
 import { AuthService } from '../../services/auth.service';
 import { BrandLogo } from '../../components/brand-logo/brand-logo';
+import { resolveRootRedirect } from '../../app.routes';
 
 @Component({
   selector: 'app-login-page',
@@ -285,7 +286,7 @@ export class LoginPage implements OnInit {
       !rawReturnUrl.startsWith('//') &&
       rawReturnUrl.split('?')[0] !== '/login'
         ? rawReturnUrl
-        : '/catalog';
+        : `/${resolveRootRedirect()}`;
 
     await this.router.navigateByUrl(safeReturnUrl, { replaceUrl: true });
   }

@@ -1,22 +1,29 @@
-<app-ledger-toolbar />
+<app-desktop-only-gate
+  bannerText="Режим перегляду · Друк міток та імпорт — на ПК"
+  bypassLabel="Все одно відкрити каталог"
+  description="Таблиця обліку, імпорт Excel, реєстрація та друк QR-міток оптимізовані для великого екрана. На телефоні головний сценарій — сканування інвентаризації."
+  title="Каталог краще відкрити на комп’ютері"
+>
+  <app-ledger-toolbar />
 
-@if (ledgerService.error()) {
-  <div
-    class="px-4 py-2 bg-red-100/80 border-b border-red-200 text-red-900 text-xs font-medium flex items-center justify-between shrink-0"
-  >
-    <span>{{ ledgerService.error() }}</span>
-    <button
-      (click)="ledgerService.loadEntries()"
-      class="underline hover:no-underline font-semibold cursor-pointer"
-      type="button"
+  @if (ledgerService.error()) {
+    <div
+      class="px-4 py-2 bg-red-100/80 border-b border-red-200 text-red-900 text-xs font-medium flex items-center justify-between shrink-0"
     >
-      Повторити
-    </button>
-  </div>
-}
+      <span>{{ ledgerService.error() }}</span>
+      <button
+        (click)="ledgerService.loadEntries()"
+        class="underline hover:no-underline font-semibold cursor-pointer"
+        type="button"
+      >
+        Повторити
+      </button>
+    </div>
+  }
 
-<!-- Objects Spreadsheet Table -->
-<app-ledger-table class="flex-1 min-h-0 flex flex-col" />
+  <!-- Objects Spreadsheet Table -->
+  <app-ledger-table class="flex-1 min-h-0 flex flex-col" />
 
-<!-- Pinned Bottom Pagination -->
-<app-ledger-pagination />
+  <!-- Pinned Bottom Pagination -->
+  <app-ledger-pagination />
+</app-desktop-only-gate>

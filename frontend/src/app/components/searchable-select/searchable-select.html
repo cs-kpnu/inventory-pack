@@ -19,7 +19,7 @@
     [value]="displayValue()"
     aria-autocomplete="list"
     autocomplete="off"
-    class="w-full pl-2.5 pr-12 py-1.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] text-xs font-normal text-[#20262E] placeholder-[#7C8796] rounded-md shadow-2xs focus:outline-none transition-all disabled:bg-[#F8F9FB] disabled:text-[#98A2B3] disabled:cursor-not-allowed"
+    class="w-full pl-2.5 pr-12 py-1.5 bg-white border border-[#D7DCE2] hover:border-[#C8D0D9] focus:border-[#8091A5] focus:ring-1 focus:ring-[#8091A5] text-base md:text-xs font-normal text-[#20262E] placeholder-[#7C8796] rounded-md shadow-2xs focus:outline-none transition-all disabled:bg-[#F8F9FB] disabled:text-[#98A2B3] disabled:cursor-not-allowed"
     role="combobox"
     type="text"
   />
@@ -64,8 +64,12 @@
 @if (isOpen()) {
   <div
     #listboxEl
+    [class]="
+      mobileInline()
+        ? 'static md:absolute md:left-0 md:right-0 md:top-full mt-1.5 md:mt-1 z-40 max-h-44 md:max-h-60 overflow-y-auto rounded-xl md:rounded-lg bg-[#F8F9FB] md:bg-white md:border md:border-[#D7DCE2] p-1 md:shadow-lg text-xs'
+        : 'absolute left-0 right-0 top-full mt-1 z-40 max-h-60 overflow-y-auto rounded-lg border border-[#D7DCE2] bg-white p-1 shadow-lg text-xs'
+    "
     [id]="listboxId"
-    class="absolute left-0 right-0 top-full mt-1 z-40 max-h-60 overflow-y-auto rounded-lg border border-[#D7DCE2] bg-white p-1 shadow-lg text-xs"
     role="listbox"
   >
     @for (item of filteredItems(); track item.value; let idx = $index) {

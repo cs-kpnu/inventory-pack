@@ -1,12 +1,22 @@
-import { Component, HostListener, inject, signal } from '@angular/core';
+import { Component, computed, HostListener, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
-import { LucideChevronDown, LucideLogOut, LucideUpload, LucideX } from '@lucide/angular';
+import {
+  LucideBookOpen,
+  LucideChevronDown,
+  LucideFileWarning,
+  LucideLogOut,
+  LucideMonitor,
+  LucideScanLine,
+  LucideUpload,
+  LucideX,
+} from '@lucide/angular';
 import { LedgerEntryService } from './services/ledger-entry.service';
 import { AssetImportService } from './services/asset-import.service';
 import { AuthService } from './services/auth.service';
+import { MobileChromeService } from './services/mobile-chrome.service';
 import { BrandLogo } from './components/brand-logo/brand-logo';
 
 @Component({
@@ -16,8 +26,12 @@ import { BrandLogo } from './components/brand-logo/brand-logo';
     RouterLink,
     RouterLinkActive,
     BrandLogo,
+    LucideBookOpen,
     LucideChevronDown,
+    LucideFileWarning,
     LucideLogOut,
+    LucideMonitor,
+    LucideScanLine,
     LucideUpload,
     LucideX,
   ],
@@ -27,6 +41,7 @@ import { BrandLogo } from './components/brand-logo/brand-logo';
 export class App {
   readonly authService = inject(AuthService);
   readonly ledgerService = inject(LedgerEntryService);
+  readonly mobileChrome = inject(MobileChromeService);
   readonly userMenuOpen = signal(false);
   readonly importingExcel = signal(false);
   readonly importNotice = signal<{
@@ -36,13 +51,22 @@ export class App {
   private readonly router = inject(Router);
   private readonly assetImportService = inject(AssetImportService);
 
-  readonly showShellHeader = toSignal(
+  readonly currentPath = toSignal(
     this.router.events.pipe(
       filter((event): event is NavigationEnd => event instanceof NavigationEnd),
-      map((event) => !this.isLoginPath(event.urlAfterRedirects)),
-      startWith(!this.isLoginPath(this.router.url)),
+      map((event) => this.normalizePath(event.urlAfterRedirects)),
+      startWith(this.normalizePath(this.router.url)),
     ),
-    { initialValue: !this.isLoginPath(this.router.url) },
+    { initialValue: this.normalizePath(this.router.url) },
+  );
+
+  readonly showShellHeader = computed(() => this.currentPath() !== '/login');
+  readonly isInventorySessionRoute = computed(() => /^\/inventory\/[^/]+/.test(this.currentPath()));
+  readonly isInventoryTabActive = computed(
+    () => this.currentPath() === '/inventory' || this.currentPath().startsWith('/inventory/'),
+  );
+  readonly isCatalogTabActive = computed(
+    () => this.currentPath() === '/catalog' || this.currentPath().startsWith('/catalog/'),
   );
 
   uploadExcel(event: Event): void {
@@ -119,9 +143,8 @@ export class App {
     }
   }
 
-  private isLoginPath(url: string): boolean {
-    const path = url.split('?')[0].split('#')[0];
-    return path === '/login';
+  private normalizePath(url: string): string {
+    return url.split('?')[0].split('#')[0];
   }
 
   private getImportErrorMessage(error: unknown): string {

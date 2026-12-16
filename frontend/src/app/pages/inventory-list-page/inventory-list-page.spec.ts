@@ -266,4 +266,50 @@ describe('InventoryListPage', () => {
       'Загальна перевірка',
     );
   });
+
+  it('sorts Open sessions before Completed sessions while preserving relative order within each status group', () => {
+    const completedFirst: InventorySessionSummaryDto = {
+      ...completedSession,
+      id: 'completed-1',
+      title: 'Завершена 1',
+    };
+    const openFirst: InventorySessionSummaryDto = {
+      ...sampleSession,
+      id: 'open-1',
+      title: 'Активна 1',
+    };
+    const completedSecond: InventorySessionSummaryDto = {
+      ...completedSession,
+      id: 'completed-2',
+      title: 'Завершена 2',
+    };
+    const openSecond: InventorySessionSummaryDto = {
+      ...sampleSession,
+      id: 'open-2',
+      title: 'Активна 2',
+      registeredInScopeAssets: 0,
+      matchedScans: 0,
+      outOfScopeScans: 0,
+    };
+
+    const { fixture, component } = setup({
+      sessions: [completedFirst, openFirst, completedSecond, openSecond],
+    });
+
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'open-1',
+      'open-2',
+      'completed-1',
+      'completed-2',
+    ]);
+
+    const el = fixture.nativeElement as HTMLElement;
+    const mobileList = el.querySelector('[data-mobile-session-list]') as HTMLElement;
+    expect(mobileList).not.toBeNull();
+    expect(mobileList.textContent).toContain('1 поза межами');
+    expect(mobileList.textContent).toContain('Немає зареєстрованих QR-міток у межах');
+    expect(el.textContent).toContain('Усі (4)');
+    expect(el.textContent).toContain('Тривають (2)');
+    expect(el.textContent).toContain('Завершені (2)');
+  });
 });

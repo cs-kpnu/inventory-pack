@@ -16,6 +16,8 @@ import { LedgerApiService } from './services/ledger-api.service';
 import { LedgerEntryService } from './services/ledger-entry.service';
 import { RejectedRowsApiService } from './services/rejected-rows-api.service';
 import { AuthService } from './services/auth.service';
+import { MobileChromeService } from './services/mobile-chrome.service';
+import { InventoryApiService } from './services/inventory-api.service';
 import { AuthUserDto } from './models/auth.model';
 
 describe('App Routes', () => {
@@ -37,6 +39,34 @@ describe('App Routes', () => {
     displayName: 'Оператор Тест',
     role: 'Operator',
   };
+
+  const originalMatchMedia = window.matchMedia;
+
+  afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    });
+    vi.restoreAllMocks();
+  });
+
+  function mockMobileMatchMedia(isMobile: boolean): void {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: isMobile && query.includes('max-width: 767px'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+  }
 
   beforeEach(async () => {
     authUserSignal = signal<AuthUserDto | null>(adminUser);
@@ -106,19 +136,48 @@ describe('App Routes', () => {
             ),
           },
         },
+        {
+          provide: InventoryApiService,
+          useValue: {
+            getSessions: vi.fn().mockReturnValue(of([])),
+            getSession: vi.fn().mockReturnValue(
+              of({
+                id: 'session-42',
+                title: 'Тестова сесія',
+                scopeMvo: null,
+                scopeSubaccount: null,
+                status: 'Open',
+                createdByName: 'Адмін Тест',
+                startedAt: '2026-12-16T10:00:00Z',
+                completedAt: null,
+                expectedLedgerRows: 0,
+                registeredInScopeAssets: 0,
+                matchedScans: 0,
+                outOfScopeScans: 0,
+                scans: [],
+              }),
+            ),
+          },
+        },
       ],
     });
 
     harness = await RouterTestingHarness.create();
   });
 
-  it('redirects root path to /catalog and loads CatalogPage for authenticated user', async () => {
-    const component = await harness.navigateByUrl('/', CatalogPage);
+  it('redirects root path to /catalog on desktop and /inventory on mobile viewports', async () => {
+    mockMobileMatchMedia(false);
+    const desktopComponent = await harness.navigateByUrl('/', CatalogPage);
     const router = TestBed.inject(Router);
 
-    expect(component).toBeInstanceOf(CatalogPage);
+    expect(desktopComponent).toBeInstanceOf(CatalogPage);
     expect(router.url).toBe('/catalog');
     expect(getEntriesSpy).toHaveBeenCalledTimes(1);
+
+    mockMobileMatchMedia(true);
+    const mobileComponent = await harness.navigateByUrl('/', InventoryListPage);
+    expect(mobileComponent).toBeInstanceOf(InventoryListPage);
+    expect(router.url).toBe('/inventory');
   });
 
   it('redirects unauthenticated users from protected routes to /login with returnUrl', async () => {
@@ -182,12 +241,18 @@ describe('App Routes', () => {
     expect(login).toBeInstanceOf(LoginPage);
   });
 
-  it('redirects unknown paths to /catalog', async () => {
-    const component = await harness.navigateByUrl('/unknown/path', CatalogPage);
+  it('redirects unknown paths to /catalog on desktop and /inventory on mobile', async () => {
+    mockMobileMatchMedia(false);
+    const desktopComponent = await harness.navigateByUrl('/unknown/path', CatalogPage);
     const router = TestBed.inject(Router);
 
-    expect(component).toBeInstanceOf(CatalogPage);
+    expect(desktopComponent).toBeInstanceOf(CatalogPage);
     expect(router.url).toBe('/catalog');
+
+    mockMobileMatchMedia(true);
+    const mobileComponent = await harness.navigateByUrl('/unknown/mobile-path', InventoryListPage);
+    expect(mobileComponent).toBeInstanceOf(InventoryListPage);
+    expect(router.url).toBe('/inventory');
   });
 
   it('hides the global top header on /login, shows Excel upload only for Admin, and hides it for Operator', async () => {
@@ -220,5 +285,41 @@ describe('App Routes', () => {
     authUserSignal.set(null);
     appFixture.detectChanges();
     expect(appFixture.nativeElement.querySelector('header')).toBeNull();
+  });
+
+  it('renders mobile bottom navigation on authenticated routes, hides mobile header on /inventory/:id, and adapts bottom nav surface', async () => {
+    const appFixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    const mobileChrome = TestBed.inject(MobileChromeService);
+
+    await router.navigateByUrl('/login');
+    appFixture.detectChanges();
+    expect(appFixture.nativeElement.querySelector('nav[aria-label="Мобільна навігація"]')).toBeNull();
+
+    await router.navigateByUrl('/inventory');
+    appFixture.detectChanges();
+    const el = appFixture.nativeElement as HTMLElement;
+    const header = el.querySelector('header') as HTMLElement;
+    const bottomNav = el.querySelector('nav[aria-label="Мобільна навігація"]') as HTMLElement;
+
+    expect(header.className).not.toContain('hidden md:block');
+    expect(bottomNav).not.toBeNull();
+    expect(bottomNav.textContent).toContain('Інвентаризація');
+    expect(bottomNav.textContent).toContain('Каталог');
+    expect(bottomNav.className).toContain('bg-white');
+
+    const userMenuButtons = header.querySelectorAll<HTMLButtonElement>('[data-user-menu] button');
+    userMenuButtons[userMenuButtons.length - 1].click();
+    appFixture.detectChanges();
+    expect(header.textContent).toContain('Відхилені рядки');
+
+    await router.navigateByUrl('/inventory/session-42');
+    appFixture.detectChanges();
+    expect(header.className).toContain('hidden');
+    expect(header.className).toContain('md:block');
+
+    mobileChrome.setDarkBottomNav(true);
+    appFixture.detectChanges();
+    expect(bottomNav.className).toContain('bg-[#14161A]');
   });
 });

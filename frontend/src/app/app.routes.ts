@@ -1,8 +1,19 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './guards/auth.guard';
 
+export function resolveRootRedirect(): string {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 767px)').matches
+  ) {
+    return 'inventory';
+  }
+  return 'catalog';
+}
+
 export const routes: Routes = [
-  { path: '', redirectTo: 'catalog', pathMatch: 'full' },
+  { path: '', redirectTo: resolveRootRedirect, pathMatch: 'full' },
   {
     path: 'login',
     loadComponent: () => import('./pages/login-page/login-page').then((m) => m.LoginPage),
@@ -30,5 +41,5 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./pages/inventory-scan-page/inventory-scan-page').then((m) => m.InventoryScanPage),
   },
-  { path: '**', redirectTo: 'catalog' },
+  { path: '**', redirectTo: resolveRootRedirect },
 ];

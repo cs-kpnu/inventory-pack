@@ -1,0 +1,48 @@
+@for (scan of scans(); track scan.scanId) {
+  <div
+    [class]="
+      isOutOfScope(scan)
+        ? 'border-l-amber-500 bg-amber-50/35'
+        : 'border-l-transparent bg-white'
+    "
+    class="px-3.5 py-2.5 border-l-[3px]"
+  >
+    <div class="flex items-center justify-between gap-2">
+      @if (scan.outcome === 'Matched') {
+        <span
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-semibold"
+        >
+          <svg [size]="12" class="text-emerald-600 shrink-0" lucideCircleCheck></svg>
+          <span>Знайдено</span>
+        </span>
+      } @else {
+        <span
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 text-[10px] font-semibold truncate"
+        >
+          <svg [size]="12" class="text-amber-600 shrink-0" lucideTriangleAlert></svg>
+          <span class="truncate">{{ getOutcomeLabel(scan) }}</span>
+        </span>
+      }
+      <span class="font-mono text-[10px] text-[#667085] shrink-0">
+        {{ scan.scannedAt | date: 'HH:mm:ss' }}
+      </span>
+    </div>
+
+    <div class="mt-1 text-xs font-semibold text-[#20262E] leading-snug">
+      {{ scan.name }}
+    </div>
+    <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#667085]">
+      <span class="font-mono text-[#344054]">{{ scan.code }}</span>
+      <span class="text-[#C8D0D9]">·</span>
+      <span class="truncate">{{ scan.scannedByName }}</span>
+    </div>
+    <div class="mt-0.5 font-mono text-[10px] text-[#7C8796] truncate">
+      {{ scan.payload }}
+    </div>
+  </div>
+} @empty {
+  <div class="py-12 px-4 text-center text-[#667085]">
+    <div class="text-xs font-semibold text-[#20262E]">Сканів ще немає</div>
+    <div class="text-[11px] mt-0.5">{{ emptySubtitle() }}</div>
+  </div>
+}
