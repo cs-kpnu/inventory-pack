@@ -45,7 +45,15 @@ import {
   ReticleFeedbackTone,
 } from '../../components/qr-camera-scanner/qr-camera-scanner';
 import { formatHudScopeSubtitle, normalizeScopeList } from '../../utils/inventory-scope.util';
-import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
+import {
+  getScanOutcomeLabel,
+  isOutOfScopeScan,
+  MobileScanSheet,
+  ScanFeedbackBanner,
+} from '../../utils/inventory-scan.util';
+import { InventoryMobileScanFeed } from '../../components/inventory-mobile-scan-feed/inventory-mobile-scan-feed';
+import { InventoryMobileScanToast } from '../../components/inventory-mobile-scan-toast/inventory-mobile-scan-toast';
+import { InventoryMobileSheets } from '../../components/inventory-mobile-sheets/inventory-mobile-sheets';
 
 const POLL_INTERVAL_MS = 3000;
 const MOBILE_TOAST_DURATION_MS = 5000;
@@ -53,18 +61,7 @@ const RETICLE_FLASH_DURATION_MS = 600;
 const MOBILE_MEDIA_QUERY = '(max-width: 767px)';
 const UA1_PAYLOAD_REGEX = /^UA1:[0-9A-Fa-f]{32}$/i;
 
-export type MobileScanSheet = 'scans' | 'manual' | 'actions' | null;
-
-export type ScanFeedbackBanner =
-  | {
-      kind: 'Matched' | 'Duplicate' | 'OutOfScopeMvo' | 'OutOfScopeSubaccount';
-      scan: InventoryScanItemDto;
-    }
-  | {
-      kind: 'Error';
-      message: string;
-      payload?: string;
-    };
+export type { MobileScanSheet, ScanFeedbackBanner };
 
 @Component({
   selector: 'app-inventory-scan-page',
@@ -73,7 +70,9 @@ export type ScanFeedbackBanner =
     RouterLink,
     QrCameraScanner,
     InventoryExportDialog,
-    SheetSwipeDismissDirective,
+    InventoryMobileScanFeed,
+    InventoryMobileScanToast,
+    InventoryMobileSheets,
     LucideArrowLeft,
     LucideCamera,
     LucideCameraOff,
@@ -103,9 +102,6 @@ export class InventoryScanPage {
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly manualInputEl = viewChild<ElementRef<HTMLInputElement>>('manualPayloadInputEl');
-  private readonly mobileManualInputEl = viewChild<ElementRef<HTMLInputElement>>(
-    'mobileManualInputEl',
-  );
   readonly mobileScanner = viewChild<QrCameraScanner>('mobileScanner');
 
   readonly isMobileViewport = signal(false);
@@ -272,9 +268,6 @@ export class InventoryScanPage {
 
   openMobileSheet(sheet: Exclude<MobileScanSheet, null>): void {
     this.activeMobileSheet.set(sheet);
-    if (sheet === 'manual') {
-      this.focusMobileManualInput();
-    }
   }
 
   closeMobileSheet(): void {
@@ -295,9 +288,7 @@ export class InventoryScanPage {
 
   clearManualPayloadInput(): void {
     this.manualPayloadInput.set('');
-    if (this.activeMobileSheet() === 'manual') {
-      this.focusMobileManualInput();
-    } else {
+    if (!this.isMobileViewport()) {
       this.focusManualInput();
     }
   }
@@ -496,20 +487,11 @@ export class InventoryScanPage {
   }
 
   getOutcomeLabel(scan: InventoryScanItemDto): string {
-    switch (scan.outcome) {
-      case 'Matched':
-        return 'Знайдено';
-      case 'OutOfScopeMvo':
-        return `Чужа МВО: ${scan.registeredForMvo || 'Не вказано'}`;
-      case 'OutOfScopeSubaccount':
-        return 'Інший субрахунок';
-      case 'Duplicate':
-        return 'Дублікат';
-    }
+    return getScanOutcomeLabel(scan);
   }
 
   isOutOfScope(scan: InventoryScanItemDto): boolean {
-    return scan.outcome === 'OutOfScopeMvo' || scan.outcome === 'OutOfScopeSubaccount';
+    return isOutOfScopeScan(scan);
   }
 
   private setupViewportWatcher(): void {
@@ -634,17 +616,6 @@ export class InventoryScanPage {
         input.select();
       }
     }, 0);
-  }
-
-  private focusMobileManualInput(): void {
-    this.clearFocusTimer();
-    this.focusTimerId = setTimeout(() => {
-      this.focusTimerId = null;
-      const input = this.mobileManualInputEl()?.nativeElement;
-      if (input && !input.disabled) {
-        input.focus({ preventScroll: true });
-      }
-    }, 30);
   }
 
   private clearFocusTimer(): void {

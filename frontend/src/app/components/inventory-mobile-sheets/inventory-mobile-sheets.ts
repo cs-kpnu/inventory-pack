@@ -1,0 +1,106 @@
+import {
+  Component,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  input,
+  output,
+  viewChild,
+} from '@angular/core';
+import { CommonModule } from '@angular/common';
+import {
+  LucideAlertCircle,
+  LucideCircleCheck,
+  LucideDownload,
+  LucideQrCode,
+  LucideRotateCw,
+  LucideX,
+} from '@lucide/angular';
+import { InventorySessionDetailDto } from '../../models/inventory.model';
+import { MobileScanSheet } from '../../utils/inventory-scan.util';
+import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
+import { InventoryMobileScanFeed } from '../inventory-mobile-scan-feed/inventory-mobile-scan-feed';
+
+@Component({
+  selector: 'app-inventory-mobile-sheets',
+  imports: [
+    CommonModule,
+    SheetSwipeDismissDirective,
+    InventoryMobileScanFeed,
+    LucideAlertCircle,
+    LucideCircleCheck,
+    LucideDownload,
+    LucideQrCode,
+    LucideRotateCw,
+    LucideX,
+  ],
+  templateUrl: './inventory-mobile-sheets.html',
+})
+export class InventoryMobileSheets {
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly manualInputEl = viewChild<ElementRef<HTMLInputElement>>('mobileManualInputEl');
+  private focusTimerId: ReturnType<typeof setTimeout> | null = null;
+
+  readonly session = input.required<InventorySessionDetailDto>();
+  readonly activeSheet = input<MobileScanSheet>(null);
+  readonly confirmCompleteOpen = input(false);
+  readonly totalScans = input(0);
+  readonly lastSyncedAt = input<Date | null>(null);
+  readonly scopeMvoList = input<readonly string[]>([]);
+  readonly scopeSubaccountList = input<readonly string[]>([]);
+  readonly manualPayloadInput = input('');
+  readonly submittingScan = input(false);
+  readonly canSubmitManualScan = input(false);
+  readonly refreshing = input(false);
+  readonly loading = input(false);
+  readonly completing = input(false);
+  readonly completeError = input<string | null>(null);
+
+  readonly closeSheet = output<void>();
+  readonly manualPayloadChange = output<string>();
+  readonly clearManualPayload = output<void>();
+  readonly submitManualScan = output<Event>();
+  readonly refreshNow = output<void>();
+  readonly openExport = output<InventorySessionDetailDto>();
+  readonly requestComplete = output<void>();
+  readonly cancelComplete = output<void>();
+  readonly confirmComplete = output<void>();
+
+  constructor() {
+    effect(() => {
+      if (this.activeSheet() === 'manual') {
+        this.focusManualInput();
+      } else {
+        this.clearFocusTimer();
+      }
+    });
+
+    this.destroyRef.onDestroy(() => {
+      this.clearFocusTimer();
+    });
+  }
+
+  onClearManualClick(): void {
+    this.clearManualPayload.emit();
+    this.focusManualInput();
+  }
+
+  private focusManualInput(): void {
+    this.clearFocusTimer();
+    this.focusTimerId = setTimeout(() => {
+      this.focusTimerId = null;
+      const input = this.manualInputEl()?.nativeElement;
+      if (input && !input.disabled) {
+        input.focus({ preventScroll: true });
+      }
+    }, 30);
+  }
+
+  private clearFocusTimer(): void {
+    if (this.focusTimerId !== null) {
+      clearTimeout(this.focusTimerId);
+      this.focusTimerId = null;
+    }
+  }
+}

@@ -1,0 +1,164 @@
+<div data-mobile-scan-toast>
+  @let current = feedback();
+  @switch (current.kind) {
+    @case ('Matched') {
+      <div
+        aria-live="polite"
+        class="rounded-2xl px-3.5 py-2.5 shadow-2xl animate-toast-in bg-emerald-950/95 text-emerald-50"
+        role="status"
+      >
+        <div class="flex items-start gap-2.5">
+          <svg [size]="16" class="mt-0.5 shrink-0 text-emerald-400" lucideCircleCheck></svg>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-bold uppercase tracking-wider opacity-80">Знайдено</span>
+              <span class="font-mono text-[10px] opacity-75">· {{ current.scan.code }}</span>
+            </div>
+            <div class="text-xs font-semibold leading-snug truncate mt-0.5">
+              {{ current.scan.name }}
+            </div>
+            <div class="text-[11px] font-mono opacity-80 truncate">
+              {{ current.scan.scannedAt | date: 'HH:mm:ss' }} · {{ current.scan.payload }}
+            </div>
+          </div>
+          <button
+            (click)="dismiss.emit()"
+            aria-label="Закрити результат сканування"
+            class="p-1 opacity-65 hover:opacity-100 cursor-pointer shrink-0"
+            type="button"
+          >
+            <svg [size]="14" lucideX></svg>
+          </button>
+        </div>
+      </div>
+    }
+
+    @case ('Duplicate') {
+      <div
+        aria-live="polite"
+        class="rounded-2xl px-3.5 py-2.5 shadow-2xl animate-toast-in bg-sky-950/95 text-sky-50"
+        role="status"
+      >
+        <div class="flex items-start gap-2.5">
+          <svg [size]="16" class="mt-0.5 shrink-0 text-sky-400" lucideRotateCw></svg>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-bold uppercase tracking-wider opacity-80">Дублікат</span>
+              <span class="font-mono text-[10px] opacity-75">· {{ current.scan.code }}</span>
+            </div>
+            <div class="text-xs font-semibold leading-snug truncate mt-0.5">
+              {{ current.scan.name }}
+            </div>
+            <div class="text-[11px] opacity-80 truncate">
+              Вже відскановано о {{ current.scan.scannedAt | date: 'HH:mm:ss' }} · лічильник не
+              змінено
+            </div>
+          </div>
+          <button
+            (click)="dismiss.emit()"
+            aria-label="Закрити результат сканування"
+            class="p-1 opacity-65 hover:opacity-100 cursor-pointer shrink-0"
+            type="button"
+          >
+            <svg [size]="14" lucideX></svg>
+          </button>
+        </div>
+      </div>
+    }
+
+    @case ('OutOfScopeMvo') {
+      <div
+        aria-live="polite"
+        class="rounded-2xl px-3.5 py-2.5 shadow-2xl animate-toast-in bg-amber-950/95 text-amber-50"
+        role="status"
+      >
+        <div class="flex items-start gap-2.5">
+          <svg [size]="16" class="mt-0.5 shrink-0 text-amber-400" lucideTriangleAlert></svg>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-bold uppercase tracking-wider opacity-80">Чужа МВО</span>
+              <span class="font-mono text-[10px] opacity-75">· {{ current.scan.code }}</span>
+            </div>
+            <div class="text-xs font-semibold leading-snug truncate mt-0.5">
+              {{ current.scan.name }}
+            </div>
+            <div class="text-[11px] opacity-80 line-clamp-2 break-words">
+              Чужа МВО: {{ current.scan.registeredForMvo || 'Не вказано' }} · зафіксовано
+            </div>
+          </div>
+          <button
+            (click)="dismiss.emit()"
+            aria-label="Закрити результат сканування"
+            class="p-1 opacity-65 hover:opacity-100 cursor-pointer shrink-0"
+            type="button"
+          >
+            <svg [size]="14" lucideX></svg>
+          </button>
+        </div>
+      </div>
+    }
+
+    @case ('OutOfScopeSubaccount') {
+      <div
+        aria-live="polite"
+        class="rounded-2xl px-3.5 py-2.5 shadow-2xl animate-toast-in bg-amber-950/95 text-amber-50"
+        role="status"
+      >
+        <div class="flex items-start gap-2.5">
+          <svg [size]="16" class="mt-0.5 shrink-0 text-amber-400" lucideTriangleAlert></svg>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-bold uppercase tracking-wider opacity-80">
+                Інший рах.
+              </span>
+              <span class="font-mono text-[10px] opacity-75">· {{ current.scan.code }}</span>
+            </div>
+            <div class="text-xs font-semibold leading-snug truncate mt-0.5">
+              {{ current.scan.name }}
+            </div>
+            <div class="text-[11px] opacity-80 truncate">Інший субрахунок · зафіксовано</div>
+          </div>
+          <button
+            (click)="dismiss.emit()"
+            aria-label="Закрити результат сканування"
+            class="p-1 opacity-65 hover:opacity-100 cursor-pointer shrink-0"
+            type="button"
+          >
+            <svg [size]="14" lucideX></svg>
+          </button>
+        </div>
+      </div>
+    }
+
+    @case ('Error') {
+      <div
+        aria-live="assertive"
+        class="rounded-2xl px-3.5 py-2.5 shadow-2xl animate-toast-in bg-red-950/95 text-red-50"
+        role="alert"
+      >
+        <div class="flex items-start gap-2.5">
+          <svg [size]="16" class="mt-0.5 shrink-0 text-red-400" lucideAlertCircle></svg>
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] font-bold uppercase tracking-wider opacity-80">Помилка</div>
+            <div class="text-xs font-semibold leading-snug line-clamp-2 break-words mt-0.5">
+              {{ current.message }}
+            </div>
+            @if (current.payload) {
+              <div class="text-[11px] font-mono opacity-80 truncate">
+                {{ current.payload }}
+              </div>
+            }
+          </div>
+          <button
+            (click)="dismiss.emit()"
+            aria-label="Закрити повідомлення про помилку"
+            class="p-1 opacity-65 hover:opacity-100 cursor-pointer shrink-0"
+            type="button"
+          >
+            <svg [size]="14" lucideX></svg>
+          </button>
+        </div>
+      </div>
+    }
+  }
+</div>
