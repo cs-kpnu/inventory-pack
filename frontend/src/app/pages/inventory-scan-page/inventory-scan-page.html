@@ -61,7 +61,7 @@
 
   <!-- Right Controls -->
   @if (session(); as current) {
-    <div class="flex items-center gap-2 shrink-0 ml-auto">
+    <div class="flex flex-wrap items-center justify-end gap-2 shrink-0 ml-auto">
       @if (lastSyncedAt(); as syncedAt) {
         <span class="hidden lg:inline text-[11px] font-mono text-[#7C8796] whitespace-nowrap">
           Оновлено {{ syncedAt | date: 'HH:mm:ss' }}
@@ -77,6 +77,20 @@
         type="button"
       >
         <svg [class.animate-spin]="refreshing()" [size]="14" lucideRotateCw></svg>
+      </button>
+
+      <button
+        (click)="openExportDialog(current)"
+        [class]="
+          current.status === 'Open'
+            ? 'bg-white hover:bg-[#E9EDF2] text-[#20262E] border-[#D7DCE2]'
+            : 'bg-[#202124] hover:bg-[#303134] text-white border-[#202124]'
+        "
+        class="inline-flex items-center gap-1.5 px-3 py-1 border rounded-md text-xs font-semibold shadow-2xs transition-colors cursor-pointer whitespace-nowrap"
+        type="button"
+      >
+        <svg [size]="13" lucideDownload></svg>
+        <span>Експорт звіту</span>
       </button>
 
       @if (current.status === 'Open') {
@@ -773,4 +787,13 @@
       }
     </div>
   </div>
+}
+
+<!-- Report Export Dialog -->
+@if (exportSession(); as target) {
+  <app-inventory-export-dialog
+    (dismiss)="closeExportDialog()"
+    [sessionId]="target.id"
+    [sessionTitle]="target.title"
+  />
 }

@@ -5,6 +5,7 @@ import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryScanPage } from './inventory-scan-page';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { ReportsApiService } from '../../services/reports-api.service';
 import {
   InventoryScanItemDto,
   InventorySessionDetailDto,
@@ -93,6 +94,8 @@ describe('InventoryScanPage', () => {
         }),
       );
 
+    const downloadSessionReport = vi.fn().mockReturnValue(of('inventory-report-session1.xlsx'));
+
     TestBed.configureTestingModule({
       imports: [InventoryScanPage],
       providers: [
@@ -109,6 +112,12 @@ describe('InventoryScanPage', () => {
             completeSession,
           },
         },
+        {
+          provide: ReportsApiService,
+          useValue: {
+            downloadSessionReport,
+          },
+        },
       ],
     });
 
@@ -118,7 +127,7 @@ describe('InventoryScanPage', () => {
     return {
       fixture,
       component: fixture.componentInstance,
-      spies: { getSession, recordScan, completeSession },
+      spies: { getSession, recordScan, completeSession, downloadSessionReport },
     };
   }
 
@@ -344,5 +353,52 @@ describe('InventoryScanPage', () => {
     expect(input.disabled).toBe(false);
     vi.runOnlyPendingTimers();
     expect(focusSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens and dismisses export dialog from header for both Open and Completed sessions', () => {
+    const { fixture, component } = setup();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const findExportBtn = () =>
+      Array.from(el.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Експорт звіту'),
+      );
+
+    const openExportBtn = findExportBtn();
+    expect(openExportBtn).toBeDefined();
+
+    openExportBtn!.click();
+    fixture.detectChanges();
+
+    expect(component.exportSession()).toEqual({
+      id: 'session-1',
+      title: 'Інвентаризація — Іванчук М.І.',
+    });
+    expect(el.querySelector('app-inventory-export-dialog')).not.toBeNull();
+
+    const closeBtn = el.querySelector<HTMLButtonElement>(
+      'app-inventory-export-dialog button[aria-label="Закрити"]',
+    );
+    closeBtn!.click();
+    fixture.detectChanges();
+
+    expect(component.exportSession()).toBeNull();
+    expect(el.querySelector('app-inventory-export-dialog')).toBeNull();
+
+    component.session.update((s) =>
+      s ? { ...s, status: 'Completed', completedAt: '2026-12-13T11:00:00Z' } : s,
+    );
+    fixture.detectChanges();
+
+    const completedExportBtn = findExportBtn();
+    expect(completedExportBtn).toBeDefined();
+    completedExportBtn!.click();
+    fixture.detectChanges();
+
+    expect(component.exportSession()).toEqual({
+      id: 'session-1',
+      title: 'Інвентаризація — Іванчук М.І.',
+    });
+    expect(el.querySelector('app-inventory-export-dialog')).not.toBeNull();
   });
 });
