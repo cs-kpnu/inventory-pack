@@ -7,6 +7,7 @@ import { Subscription } from 'rxjs';
 import {
   LucideAlertCircle,
   LucideChevronRight,
+  LucideDownload,
   LucideInbox,
   LucidePlus,
   LucideRotateCw,
@@ -17,6 +18,7 @@ import { InventorySessionSummaryDto } from '../../models/inventory.model';
 import { MvoSummaryDto, SubaccountSummaryDto } from '../../models/ledger-entry.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { LedgerApiService } from '../../services/ledger-api.service';
+import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
 import {
   SearchableSelect,
   SearchableSelectOption,
@@ -30,6 +32,7 @@ export type SessionStatusFilter = 'all' | 'Open' | 'Completed';
     CommonModule,
     RouterLink,
     SearchableSelect,
+    InventoryExportDialog,
     LucidePlus,
     LucideRotateCw,
     LucideX,
@@ -37,6 +40,7 @@ export type SessionStatusFilter = 'all' | 'Open' | 'Completed';
     LucideInbox,
     LucideSearch,
     LucideChevronRight,
+    LucideDownload,
   ],
   templateUrl: './inventory-list-page.html',
   host: {
@@ -63,6 +67,7 @@ export class InventoryListPage {
   readonly statusFilter = signal<SessionStatusFilter>('all');
 
   readonly createModalOpen = signal(false);
+  readonly exportSession = signal<{ id: string; title: string } | null>(null);
   readonly titleInput = signal('');
   readonly scopeMvoInput = signal('');
   readonly scopeSubaccountInput = signal('');
@@ -143,7 +148,7 @@ export class InventoryListPage {
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
-    if (this.createModalOpen() && !this.submitting()) {
+    if (!this.exportSession() && this.createModalOpen() && !this.submitting()) {
       this.closeCreateModal();
     }
   }
@@ -320,6 +325,15 @@ export class InventoryListPage {
 
   openSession(sessionId: string): void {
     void this.router.navigate(['/inventory', sessionId]);
+  }
+
+  openExportDialog(session: InventorySessionSummaryDto, event?: Event): void {
+    event?.stopPropagation();
+    this.exportSession.set({ id: session.id, title: session.title });
+  }
+
+  closeExportDialog(): void {
+    this.exportSession.set(null);
   }
 
   private buildSuggestedTitle(mvo: string): string {

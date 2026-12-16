@@ -20,6 +20,7 @@ import {
   LucideCameraOff,
   LucideCheck,
   LucideCircleCheck,
+  LucideDownload,
   LucideInbox,
   LucideQrCode,
   LucideRotateCw,
@@ -32,6 +33,7 @@ import {
   RecordInventoryScanResponse,
 } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
 import { QrCameraScanner } from '../../components/qr-camera-scanner/qr-camera-scanner';
 
 const POLL_INTERVAL_MS = 3000;
@@ -54,12 +56,14 @@ export type ScanFeedbackBanner =
     CommonModule,
     RouterLink,
     QrCameraScanner,
+    InventoryExportDialog,
     LucideArrowLeft,
     LucideCamera,
     LucideCameraOff,
     LucideRotateCw,
     LucideCheck,
     LucideCircleCheck,
+    LucideDownload,
     LucideTriangleAlert,
     LucideAlertCircle,
     LucideInbox,
@@ -90,6 +94,7 @@ export class InventoryScanPage {
   readonly confirmCompleteOpen = signal(false);
   readonly completing = signal(false);
   readonly completeError = signal<string | null>(null);
+  readonly exportSession = signal<{ id: string; title: string } | null>(null);
 
   readonly manualPayloadInput = signal('');
   readonly submittingScan = signal(false);
@@ -140,6 +145,7 @@ export class InventoryScanPage {
       this.sessionId.set(id);
       this.session.set(null);
       this.confirmCompleteOpen.set(false);
+      this.exportSession.set(null);
       this.completeError.set(null);
       this.pollError.set(null);
       this.notFound.set(false);
@@ -165,7 +171,7 @@ export class InventoryScanPage {
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
-    if (this.confirmCompleteOpen() && !this.completing()) {
+    if (!this.exportSession() && this.confirmCompleteOpen() && !this.completing()) {
       this.cancelCompleteConfirmation();
     }
   }
@@ -285,6 +291,18 @@ export class InventoryScanPage {
           }
         },
       });
+  }
+
+  openExportDialog(target?: InventorySessionDetailDto): void {
+    const current = target ?? this.session();
+    if (!current) {
+      return;
+    }
+    this.exportSession.set({ id: current.id, title: current.title });
+  }
+
+  closeExportDialog(): void {
+    this.exportSession.set(null);
   }
 
   requestCompleteConfirmation(): void {

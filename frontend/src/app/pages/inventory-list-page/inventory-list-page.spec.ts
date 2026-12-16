@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 import { InventoryListPage } from './inventory-list-page';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { LedgerApiService } from '../../services/ledger-api.service';
+import { ReportsApiService } from '../../services/reports-api.service';
 import { InventorySessionSummaryDto } from '../../models/inventory.model';
 import { MvoSummaryDto, SubaccountSummaryDto } from '../../models/ledger-entry.model';
 
@@ -61,6 +62,8 @@ describe('InventoryListPage', () => {
       }),
     );
 
+    const downloadSessionReport = vi.fn().mockReturnValue(of('inventory-report-session1.xlsx'));
+
     TestBed.configureTestingModule({
       imports: [InventoryListPage],
       providers: [
@@ -79,6 +82,12 @@ describe('InventoryListPage', () => {
             getSubaccounts,
           },
         },
+        {
+          provide: ReportsApiService,
+          useValue: {
+            downloadSessionReport,
+          },
+        },
       ],
     });
 
@@ -89,7 +98,7 @@ describe('InventoryListPage', () => {
       fixture,
       component: fixture.componentInstance,
       router: TestBed.inject(Router),
-      spies: { getSessions, getMvos, getSubaccounts, createSession },
+      spies: { getSessions, getMvos, getSubaccounts, createSession, downloadSessionReport },
     };
   }
 
@@ -206,5 +215,55 @@ describe('InventoryListPage', () => {
     expect(component.subaccountsLoading()).toBe(false);
     expect(component.scopeSubaccountInput()).toBe('');
     expect(component.canSubmit()).toBe(true);
+  });
+
+  it('opens and dismisses export dialog from table row without navigating for both Open and Completed sessions', () => {
+    const { fixture, component, router } = setup();
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const el = fixture.nativeElement as HTMLElement;
+
+    const openRowExportBtn = el.querySelector<HTMLButtonElement>(
+      'table button[aria-label="Експорт звіту: Інвентаризація — Іванчук М.І."]',
+    );
+    expect(openRowExportBtn).not.toBeNull();
+
+    openRowExportBtn!.click();
+    fixture.detectChanges();
+
+    expect(navSpy).not.toHaveBeenCalled();
+    expect(component.exportSession()).toEqual({
+      id: 'session-1',
+      title: 'Інвентаризація — Іванчук М.І.',
+    });
+    expect(el.querySelector('app-inventory-export-dialog')).not.toBeNull();
+    expect(el.querySelector('app-inventory-export-dialog')?.textContent).toContain(
+      'Інвентаризація — Іванчук М.І.',
+    );
+
+    const closeBtn = el.querySelector<HTMLButtonElement>(
+      'app-inventory-export-dialog button[aria-label="Закрити"]',
+    );
+    closeBtn!.click();
+    fixture.detectChanges();
+
+    expect(component.exportSession()).toBeNull();
+    expect(el.querySelector('app-inventory-export-dialog')).toBeNull();
+
+    const completedRowExportBtn = el.querySelector<HTMLButtonElement>(
+      'table button[aria-label="Експорт звіту: Загальна перевірка"]',
+    );
+    expect(completedRowExportBtn).not.toBeNull();
+
+    completedRowExportBtn!.click();
+    fixture.detectChanges();
+
+    expect(navSpy).not.toHaveBeenCalled();
+    expect(component.exportSession()).toEqual({
+      id: 'session-2',
+      title: 'Загальна перевірка',
+    });
+    expect(el.querySelector('app-inventory-export-dialog')?.textContent).toContain(
+      'Загальна перевірка',
+    );
   });
 });
