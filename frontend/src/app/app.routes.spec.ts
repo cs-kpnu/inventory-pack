@@ -274,20 +274,32 @@ describe('App Routes', () => {
     userMenuButton.click();
     appFixture.detectChanges();
     expect(header.textContent).toContain('Адміністратор');
-    expect(header.textContent).toContain('Вийти');
+    expect(header.textContent).toContain('Вийти з акаунта');
+
+    // Clicking "Вийти з акаунта" opens D3 confirmation modal before calling logout
+    const logoutMenuItem = header.querySelector('[role="menuitem"]') as HTMLButtonElement;
+    logoutMenuItem.click();
+    appFixture.detectChanges();
+    expect(logoutSpy).not.toHaveBeenCalled();
+    expect(appFixture.nativeElement.textContent).toContain('Вийти з облікового запису?');
+
+    const cancelBtn = appFixture.nativeElement.querySelector(
+      '[role="dialog"] button:not([aria-label="Закрити"])',
+    ) as HTMLButtonElement;
+    cancelBtn.click();
+    appFixture.detectChanges();
 
     authUserSignal.set(operatorUser);
     appFixture.detectChanges();
     expect(header.textContent).not.toContain('Завантажити Excel');
     expect(header.textContent).toContain('Оператор Тест');
-    expect(header.textContent).toContain('Оператор');
 
     authUserSignal.set(null);
     appFixture.detectChanges();
     expect(appFixture.nativeElement.querySelector('header')).toBeNull();
   });
 
-  it('renders mobile bottom navigation on authenticated routes, hides mobile header on /inventory/:id, and adapts bottom nav surface', async () => {
+  it('renders 3-tab mobile bottom navigation on authenticated routes, hides mobile header on /inventory/:id, and adapts bottom nav surface', async () => {
     const appFixture = TestBed.createComponent(App);
     const router = TestBed.inject(Router);
     const mobileChrome = TestBed.inject(MobileChromeService);
@@ -304,14 +316,10 @@ describe('App Routes', () => {
 
     expect(header.className).not.toContain('hidden md:block');
     expect(bottomNav).not.toBeNull();
-    expect(bottomNav.textContent).toContain('Інвентаризація');
     expect(bottomNav.textContent).toContain('Каталог');
+    expect(bottomNav.textContent).toContain('Відхилені');
+    expect(bottomNav.textContent).toContain('Інвентаризація');
     expect(bottomNav.className).toContain('bg-white');
-
-    const userMenuButtons = header.querySelectorAll<HTMLButtonElement>('[data-user-menu] button');
-    userMenuButtons[userMenuButtons.length - 1].click();
-    appFixture.detectChanges();
-    expect(header.textContent).toContain('Відхилені рядки');
 
     await router.navigateByUrl('/inventory/session-42');
     appFixture.detectChanges();

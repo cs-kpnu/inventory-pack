@@ -85,6 +85,34 @@ body {
   animation: fade-in 0.15s ease-out forwards;
 }
 
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d4d4d4;
+  border-radius: 999px;
+}
+
+@keyframes d3-pulse-bar {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.d3-animate-bar {
+  animation: d3-pulse-bar 1.1s ease-in-out infinite;
+}
+
 @media print {
   @page {
     margin: 0;
@@ -105,11 +133,14 @@ body {
   /* Hide app chrome during print */
   header,
   nav[aria-label="Мобільна навігація"],
+  app-toast-container,
+  app-excel-import-modal,
   app-root > div > div,
   main > div,
   app-ledger-toolbar > div,
   app-ledger-table,
   app-ledger-pagination,
+  .d3-no-print,
   .print-dialog-backdrop,
   .print-dialog-header,
   .print-dialog-settings,
