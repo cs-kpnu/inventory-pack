@@ -101,7 +101,8 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
                 linkedEntries,
                 session.ScopeMvo,
                 session.ScopeSubaccount,
-                scan.RegisteredFromLedgerEntryId);
+                scan.RegisteredFromLedgerEntryId,
+                scan.RegisteredForMvo);
 
             scanItems.Add(new InventoryScanItemDto(
                 scan.ScanId,

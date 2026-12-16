@@ -92,7 +92,8 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
             linkedEntries,
             session.ScopeMvo,
             session.ScopeSubaccount,
-            asset.RegisteredFromLedgerEntryId);
+            asset.RegisteredFromLedgerEntryId,
+            asset.RegisteredForMvo);
 
         var formattedPayload = TagPayloadFormatter.Format(asset.Id);
 

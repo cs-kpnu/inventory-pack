@@ -44,6 +44,26 @@ internal static class InventoryScopeEvaluator
         string? scopeSubaccount,
         CancellationToken ct)
     {
+        return BuildRegisteredInScopeAssetsQuery(db, scopeMvo, scopeSubaccount).CountAsync(ct);
+    }
+
+    internal static IQueryable<Asset> BuildRegisteredInScopeAssetsQuery(
+        AppDbContext db,
+        string? scopeMvo,
+        string? scopeSubaccount)
+    {
+        if (scopeMvo is null && scopeSubaccount is not null)
+        {
+            return db.Assets
+                .AsNoTracking()
+                .Where(a => db.LedgerEntryCodes.Any(lec =>
+                    lec.CodeGroupId == a.CodeGroupId &&
+                    SqliteCustomFunctions.EqualsIgnoreCase(lec.LedgerEntry.Subaccount, scopeSubaccount) &&
+                    ((string.IsNullOrWhiteSpace(a.RegisteredForMvo) && string.IsNullOrWhiteSpace(lec.LedgerEntry.Mvo)) ||
+                     (a.RegisteredForMvo != null && lec.LedgerEntry.Mvo != null &&
+                      SqliteCustomFunctions.EqualsIgnoreCase(lec.LedgerEntry.Mvo, a.RegisteredForMvo)))));
+        }
+
         var inScopeLedgerEntries = ApplyLedgerEntryScope(
             db.LedgerEntries.AsNoTracking(),
             scopeMvo,
@@ -66,7 +86,7 @@ internal static class InventoryScopeEvaluator
                 SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, scopeMvo));
         }
 
-        return registeredAssetsQuery.CountAsync(ct);
+        return registeredAssetsQuery;
     }
 
     public static bool IsLedgerEntryInScope(
@@ -81,7 +101,7 @@ internal static class InventoryScopeEvaluator
         }
 
         if (scopeSubaccount is not null &&
-            !string.Equals(entrySubaccount.Trim(), scopeSubaccount, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(entrySubaccount.Trim(), scopeSubaccount.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -106,7 +126,8 @@ internal static class InventoryScopeEvaluator
         }
 
         var hasInScopeEntry = linkedEntries.Any(e =>
-            IsLedgerEntryInScope(e.Mvo, e.Subaccount, scopeMvo, scopeSubaccount));
+            IsLedgerEntryInScope(e.Mvo, e.Subaccount, scopeMvo, scopeSubaccount) &&
+            MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo));
 
         if (hasInScopeEntry)
         {
@@ -134,7 +155,8 @@ internal static class InventoryScopeEvaluator
         IReadOnlyList<LedgerEntryScopeInfo> linkedEntries,
         string? scopeMvo,
         string? scopeSubaccount,
-        Guid? registeredFromLedgerEntryId)
+        Guid? registeredFromLedgerEntryId,
+        string? assetRegisteredForMvo)
     {
         if (linkedEntries.Count == 0)
         {
@@ -142,7 +164,9 @@ internal static class InventoryScopeEvaluator
         }
 
         var inScope = linkedEntries
-            .Where(e => IsLedgerEntryInScope(e.Mvo, e.Subaccount, scopeMvo, scopeSubaccount))
+            .Where(e =>
+                IsLedgerEntryInScope(e.Mvo, e.Subaccount, scopeMvo, scopeSubaccount) &&
+                (scopeMvo is null && scopeSubaccount is null || MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo)))
             .OrderBy(e => e.SourceRowNumber)
             .ToList();
 
