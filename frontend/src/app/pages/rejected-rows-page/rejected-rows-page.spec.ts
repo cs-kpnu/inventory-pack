@@ -311,19 +311,44 @@ describe('RejectedRowsPage (PR 8B)', () => {
     expect(component.search()).toBe('10140001');
   });
 
-  it('renders S1 skeleton, S1 error with Ukrainian HttpErrorResponse fallback, empty states, out-of-range page, and reloads on import', async () => {
-    const entries$ = new Subject<RejectedRowListResponse>();
-    const getRejectedRows = vi.fn().mockImplementation(() => entries$.asObservable());
-    const { imported$ } = setup({ getRejectedRows });
+  it('renders S1 skeleton without pagination flash, retries all endpoints on error, handles HttpErrorResponse variants, and restores focus', async () => {
+    const first$ = new Subject<RejectedRowListResponse>();
+    const second$ = new Subject<RejectedRowListResponse>();
+    let callIndex = 0;
+    const getRejectedRows = vi.fn().mockImplementation(() => (++callIndex === 1 ? first$ : second$));
+    const { getMvos, getSubaccounts, imported$ } = setup({ getRejectedRows });
 
     const harness = await RouterTestingHarness.create();
     const component = await harness.navigateByUrl('/rejected', RejectedRowsPage);
+    component.sidebarOpen.set(true);
     harness.detectChanges();
 
     const el = harness.fixture.nativeElement as HTMLElement;
     expect(el.querySelector('app-d3-table-skeleton')).not.toBeNull();
+    // Pagination must not flash while initial skeleton is visible
+    expect(el.querySelector('app-d3-pagination')).toBeNull();
+    // Reason counts show "—" before initial load
+    const initialCounts = Array.from(
+      el.querySelectorAll('[data-reason-count]') as NodeListOf<HTMLElement>,
+    ).map((n) => n.textContent?.trim());
+    expect(initialCounts.every((v) => v === '—')).toBe(true);
 
-    // HttpErrorResponse status 0 -> Ukrainian fallback message in D3ErrorState
+    // Out-of-order response protection: trigger second load, resolve second then stale first
+    component.loadRows();
+    second$.next(sampleResponse);
+    first$.next({ ...sampleResponse, items: [], totalCount: 0, matchingWithoutReasonCount: 0 });
+    harness.detectChanges();
+    expect(component.items().length).toBe(1);
+    expect(el.querySelector('app-d3-pagination')).not.toBeNull();
+
+    const loadedCounts = Array.from(
+      el.querySelectorAll('[data-reason-count]') as NodeListOf<HTMLElement>,
+    ).map((n) => n.textContent?.trim());
+    expect(loadedCounts[0]).toBe('3');
+    expect(loadedCounts[5]).toBe('1'); // InvalidQuantity
+    expect(loadedCounts[6]).toBe('2'); // ConflictingNamesForCode
+
+    // HttpErrorResponse variants: status 0, 400 plain string, JSON detail, 502 HTML fallback
     getRejectedRows.mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 0, statusText: 'Unknown Error' })),
     );
@@ -331,6 +356,33 @@ describe('RejectedRowsPage (PR 8B)', () => {
     harness.detectChanges();
     expect(el.querySelector('app-d3-error-state')).not.toBeNull();
     expect(el.textContent).toContain('Сервер не відповідає або зникло підключення до інтернету.');
+    expect(
+      (el.querySelector('[data-reason-count]') as HTMLElement).textContent?.trim(),
+    ).toBe('—');
+
+    // Retry button triggers refreshAll (reloading mvos, subaccounts, and rows)
+    getMvos.mockClear();
+    getSubaccounts.mockClear();
+    getRejectedRows.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 400, error: 'Invalid query.' })),
+    );
+    (el.querySelector('app-d3-error-state button') as HTMLButtonElement).click();
+    harness.detectChanges();
+    expect(getMvos).toHaveBeenCalledTimes(1);
+    expect(getSubaccounts).toHaveBeenCalledTimes(1);
+    expect(component.error()).toBe('Invalid query.');
+
+    getRejectedRows.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 400, error: { detail: 'Некоректна причина' } })),
+    );
+    component.loadRows();
+    expect(component.error()).toBe('Некоректна причина');
+
+    getRejectedRows.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 502, error: '<html><body>502 Bad Gateway</body></html>' })),
+    );
+    component.loadRows();
+    expect(component.error()).toBe('Не вдалося завантажити відхилені рядки імпорту.');
 
     // Completely empty state (0 rejected rows total)
     getRejectedRows.mockReturnValueOnce(
@@ -350,31 +402,92 @@ describe('RejectedRowsPage (PR 8B)', () => {
     expect(el.querySelector('[data-rejected-empty]')).not.toBeNull();
     expect(el.textContent).toContain('Відхилених рядків немає');
 
-    // Out-of-range page without filters -> "На першу сторінку" button works
-    getRejectedRows.mockReturnValue(
-      of({
+    // closeSidebar returns focus to toggle button; clearSearch button returns focus to search input
+    const toggleBtn = el.querySelector('[data-toggle-filters]') as HTMLButtonElement;
+    component.closeSidebar();
+    harness.detectChanges();
+    expect(document.activeElement).toBe(toggleBtn);
+
+    const searchInput = el.querySelector('[data-rejected-search]') as HTMLInputElement;
+    searchInput.value = 'abc';
+    searchInput.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    (el.querySelector('[data-clear-search]') as HTMLButtonElement).click();
+    harness.detectChanges();
+    expect(document.activeElement).toBe(searchInput);
+
+    // Import clears pending searchDraft even when URL has no active filters
+    searchInput.value = 'draft';
+    searchInput.dispatchEvent(new Event('input'));
+    getRejectedRows.mockReturnValue(of(sampleResponse));
+    imported$.next({ importedLedgerEntries: 100, rejectedRows: 5 });
+    await harness.fixture.whenStable();
+    expect(component.searchDraft()).toBe('');
+  });
+
+  it('handles out-of-range page WITH active filters via "На першу сторінку" and filtered-empty via "Скинути фільтри"', async () => {
+    const { getRejectedRows } = setup({
+      response: {
         items: [],
-        page: 99,
+        page: 5,
         pageSize: 25,
         totalCount: 10,
         totalRejectedCount: 10,
         totalReasonCounts: {},
         matchingWithoutReasonCount: 10,
         reasonCounts: {},
-      }),
+      },
+    });
+
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl(
+      '/rejected?mvo=%D0%9A%D0%BE%D1%81%D1%96%D0%BD%D0%BE%D0%B2&page=5',
+      RejectedRowsPage,
     );
-    await harness.navigateByUrl('/rejected?page=99', RejectedRowsPage);
+    const router = TestBed.inject(Router);
     harness.detectChanges();
+
+    const el = harness.fixture.nativeElement as HTMLElement;
     expect(component.rangeStart()).toBe(0);
     expect(component.rangeEnd()).toBe(0);
+    expect(el.textContent).toContain('На цій сторінці рядків немає');
+
+    // Clicking "На першу сторінку" navigates to page 1 while keeping active MVO filter
     const goFirstBtn = el.querySelector('[data-go-first-page]') as HTMLButtonElement;
     expect(goFirstBtn).not.toBeNull();
-
-    // Excel import resets page to 1 and reloads
-    imported$.next({ importedLedgerEntries: 100, rejectedRows: 5 });
+    goFirstBtn.click();
     await harness.fixture.whenStable();
-    expect(getRejectedRows).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 1, search: '', reason: 'all', mvo: [], subaccount: [] }),
+    expect(router.url).toBe('/rejected?mvo=%D0%9A%D0%BE%D1%81%D1%96%D0%BD%D0%BE%D0%B2');
+    expect(component.selectedMvos()).toEqual(['Косінов']);
+
+    // Mid-debounce filter change cancels pending search and resets searchDraft
+    const searchInput = el.querySelector('[data-rejected-search]') as HTMLInputElement;
+    searchInput.value = 'uncommitted';
+    searchInput.dispatchEvent(new Event('input'));
+    component.setReason('InvalidQuantity');
+    await harness.fixture.whenStable();
+    expect(component.searchDraft()).toBe('');
+
+    // Filtered-empty (totalCount === 0 with active filters) -> "Скинути фільтри" clears URL
+    getRejectedRows.mockReturnValue(
+      of({
+        items: [],
+        page: 1,
+        pageSize: 25,
+        totalCount: 0,
+        totalRejectedCount: 10,
+        totalReasonCounts: {},
+        matchingWithoutReasonCount: 0,
+        reasonCounts: {},
+      }),
     );
+    component.loadRows();
+    harness.detectChanges();
+    expect(el.textContent).toContain('Рядків не знайдено');
+    const resetBtn = el.querySelector('[data-reset-filters-empty]') as HTMLButtonElement;
+    expect(resetBtn).not.toBeNull();
+    resetBtn.click();
+    await harness.fixture.whenStable();
+    expect(router.url).toBe('/rejected');
   });
 });

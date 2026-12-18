@@ -110,6 +110,8 @@ export class RejectedRowsPage {
 
   private readonly toggleSidebarBtn =
     viewChild<ElementRef<HTMLButtonElement>>('toggleSidebarBtn');
+  private readonly searchInputEl =
+    viewChild<ElementRef<HTMLInputElement>>('searchInput');
 
   // Data state
   readonly items = signal<RejectedRowDto[]>([]);
@@ -178,7 +180,11 @@ export class RejectedRowsPage {
   );
 
   readonly showPagination = computed(
-    () => !this.isCompletelyEmpty() && !this.error() && (this.hasLoadedOnce() || this.loading()),
+    () =>
+      this.hasLoadedOnce() &&
+      !this.isCompletelyEmpty() &&
+      !this.error() &&
+      !(this.loading() && this.items().length === 0),
   );
 
   readonly mvoOptions = computed<D3MultiSelectOption[]>(() =>
@@ -247,11 +253,14 @@ export class RejectedRowsPage {
     }, 300);
   }
 
-  clearSearch(): void {
+  clearSearch(focusInput = false): void {
     this.cancelPendingSearch();
     this.searchDraft.set('');
     if (this.search() !== '') {
       this.updateUrl({ search: '', page: 1 });
+    }
+    if (focusInput) {
+      this.searchInputEl()?.nativeElement.focus();
     }
   }
 
@@ -456,6 +465,7 @@ export class RejectedRowsPage {
 
   private resetAfterImport(): void {
     this.cancelPendingSearch();
+    this.searchDraft.set('');
     this.loadMvos();
 
     const willResetUrl =
@@ -469,7 +479,6 @@ export class RejectedRowsPage {
     }
 
     if (willResetUrl) {
-      this.searchDraft.set('');
       this.updateUrl({
         search: '',
         reason: 'all',
@@ -640,8 +649,11 @@ function extractLoadErrorMessage(error: unknown): string {
       return DEFAULT_NETWORK_ERROR;
     }
 
-    if (typeof error.error === 'string' && error.error.trim().length > 0) {
-      return error.error.trim();
+    if (typeof error.error === 'string') {
+      const trimmed = error.error.trim();
+      if (trimmed.length > 0 && !trimmed.startsWith('<')) {
+        return trimmed;
+      }
     }
 
     if (error.error && typeof error.error === 'object') {
