@@ -7,28 +7,31 @@ namespace InventoryPack.Features.LedgerEntries.Handlers;
 public class GetLedgerEntriesHandler(AppDbContext db)
 {
     public async Task<LedgerEntryListResponse> HandleAsync(
-        string? search,
-        LedgerEntryStatus? status = null,
-        string? mvo = null,
-        int page = 1,
-        int pageSize = 25,
+        LedgerEntryListQuery request,
         CancellationToken ct = default)
     {
-        var query = FilterBySearch(db.LedgerEntries.AsNoTracking(), search);
-        query = FilterByStatus(query, status);
-        query = FilterByMvo(query, mvo);
+        var baseQuery = BuildBaseQuery(request.Search, request.Mvos, request.Subaccounts);
+        var statusCounts = await LoadStatusCountsAsync(baseQuery, ct);
 
-        var totalCount = await query.CountAsync(ct);
+        var totalCount = request.Status switch
+        {
+            LedgerEntryStatus.Registered => statusCounts.Registered,
+            LedgerEntryStatus.Partial => statusCounts.Partial,
+            LedgerEntryStatus.Unregistered => statusCounts.Unregistered,
+            null => statusCounts.All,
+            _ => throw new ArgumentOutOfRangeException(nameof(request), request.Status, null)
+        };
+
         var hasRejectedRows = await db.RejectedRows.AnyAsync(ct);
-        var offset = (long)(page - 1) * pageSize;
+        var offset = (long)(request.Page - 1) * request.PageSize;
         if (offset >= totalCount)
-            return new LedgerEntryListResponse([], page, pageSize, totalCount, hasRejectedRows);
+        {
+            return new LedgerEntryListResponse([], request.Page, request.PageSize, totalCount, hasRejectedRows, statusCounts);
+        }
 
-        var rows = await query
-            .OrderBy(e => e.SourceRowNumber)
-            .ThenBy(e => e.Id)
+        var rows = await ApplySorting(FilterByStatus(baseQuery, request.Status), request.SortBy, request.SortDir)
             .Skip((int)offset)
-            .Take(pageSize)
+            .Take(request.PageSize)
             .Select(e => new LedgerEntrySummaryDto(
                 e.Id, e.SourceRowNumber, e.Name, e.Quantity, e.Unit, e.Mvo, e.Subaccount,
                 new List<LedgerEntryCodeDto>()))
@@ -37,13 +40,91 @@ public class GetLedgerEntriesHandler(AppDbContext db)
         var codesByRow = await LoadCodeSummariesAsync(rows.Select(r => r.Id).ToList(), ct);
         var items = rows.Select(row => row with { Codes = codesByRow[row.Id].ToList() }).ToList();
 
-        return new LedgerEntryListResponse(items, page, pageSize, totalCount, hasRejectedRows);
+        return new LedgerEntryListResponse(items, request.Page, request.PageSize, totalCount, hasRejectedRows, statusCounts);
+    }
+
+    internal IQueryable<LedgerEntry> BuildOrderedQuery(LedgerEntryListQuery request)
+    {
+        var baseQuery = BuildBaseQuery(request.Search, request.Mvos, request.Subaccounts);
+        return ApplySorting(FilterByStatus(baseQuery, request.Status), request.SortBy, request.SortDir);
+    }
+
+    private IQueryable<LedgerEntry> BuildBaseQuery(
+        string? search,
+        IReadOnlyList<string>? mvos,
+        IReadOnlyList<string>? subaccounts)
+    {
+        var normalizedMvos = LedgerEntryFilterExtensions.NormalizeValues(mvos);
+        var normalizedSubaccounts = LedgerEntryFilterExtensions.NormalizeValues(subaccounts);
+
+        var query = FilterBySearch(db.LedgerEntries.AsNoTracking(), search);
+        query = query.WhereEqualsAnyIgnoreCase(e => e.Mvo, normalizedMvos, checkNotNull: true);
+        query = query.WhereEqualsAnyIgnoreCase(e => e.Subaccount, normalizedSubaccounts);
+        return query;
+    }
+
+    private static async Task<LedgerEntryStatusCounts> LoadStatusCountsAsync(
+        IQueryable<LedgerEntry> baseQuery,
+        CancellationToken ct)
+    {
+        var allCount = await baseQuery.CountAsync(ct);
+        if (allCount == 0)
+        {
+            return new LedgerEntryStatusCounts(0, 0, 0, 0);
+        }
+
+        var registeredCount = await FilterRegistered(baseQuery).CountAsync(ct);
+        var partialCount = await FilterPartial(baseQuery).CountAsync(ct);
+        var unregisteredCount = Math.Max(0, allCount - registeredCount - partialCount);
+
+        return new LedgerEntryStatusCounts(allCount, unregisteredCount, partialCount, registeredCount);
+    }
+
+    private IQueryable<LedgerEntry> ApplySorting(
+        IQueryable<LedgerEntry> query,
+        LedgerEntrySortBy sortBy,
+        SortDirection sortDir)
+    {
+        var desc = sortDir == SortDirection.Desc;
+        var isSqlite = db.Database.IsSqlite();
+
+        var ordered = sortBy switch
+        {
+            LedgerEntrySortBy.RowNumber => desc
+                ? query.OrderByDescending(e => e.SourceRowNumber)
+                : query.OrderBy(e => e.SourceRowNumber),
+            LedgerEntrySortBy.Subaccount => desc
+                ? query.OrderByDescending(e => e.Subaccount)
+                : query.OrderBy(e => e.Subaccount),
+            LedgerEntrySortBy.Name => desc
+                ? query.OrderByDescending(e => e.Name)
+                : query.OrderBy(e => e.Name),
+            LedgerEntrySortBy.Mvo => desc
+                ? query.OrderBy(e => e.Mvo == null || e.Mvo.Trim() == "")
+                    .ThenByDescending(e => e.Mvo == null || e.Mvo.Trim() == "" ? null : e.Mvo.Trim())
+                : query.OrderBy(e => e.Mvo == null || e.Mvo.Trim() == "")
+                    .ThenBy(e => e.Mvo == null || e.Mvo.Trim() == "" ? null : e.Mvo.Trim()),
+            LedgerEntrySortBy.Quantity => (desc, isSqlite) switch
+            {
+                (false, true) => query.OrderBy(e => (double)e.Quantity),
+                (true, true) => query.OrderByDescending(e => (double)e.Quantity),
+                (false, false) => query.OrderBy(e => e.Quantity),
+                (true, false) => query.OrderByDescending(e => e.Quantity)
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(sortBy), sortBy, null)
+        };
+
+        return sortBy == LedgerEntrySortBy.RowNumber
+            ? ordered.ThenBy(e => e.Id)
+            : ordered.ThenBy(e => e.SourceRowNumber).ThenBy(e => e.Id);
     }
 
     private static IQueryable<LedgerEntry> FilterBySearch(IQueryable<LedgerEntry> query, string? search)
     {
         if (string.IsNullOrWhiteSpace(search))
+        {
             return query;
+        }
 
         var term = search.Trim();
 
@@ -52,16 +133,6 @@ public class GetLedgerEntriesHandler(AppDbContext db)
             (e.Mvo != null && SqliteCustomFunctions.ContainsIgnoreCase(e.Mvo, term)) ||
             SqliteCustomFunctions.ContainsIgnoreCase(e.Subaccount, term) ||
             e.Codes.Any(c => SqliteCustomFunctions.ContainsIgnoreCase(c.CodeGroup.Code, term)));
-    }
-
-    private static IQueryable<LedgerEntry> FilterByMvo(IQueryable<LedgerEntry> query, string? mvo)
-    {
-        var normalized = MvoNormalizer.Normalize(mvo);
-        if (normalized is null)
-            return query;
-
-        return query.Where(e =>
-            e.Mvo != null && SqliteCustomFunctions.EqualsIgnoreCase(e.Mvo, normalized));
     }
 
     private static IQueryable<LedgerEntry> FilterByStatus(IQueryable<LedgerEntry> query, LedgerEntryStatus? status) =>
