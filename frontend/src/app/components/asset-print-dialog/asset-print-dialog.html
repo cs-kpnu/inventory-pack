@@ -32,13 +32,13 @@
         @if (!confirmation()) {
           <button
             (click)="toggleSidebar()"
+            [attr.aria-controls]="sidebarOpen() ? 'print-settings-sidebar' : null"
             [attr.aria-expanded]="sidebarOpen()"
             [class]="
               sidebarOpen()
                 ? 'border-[#171717] bg-[#171717] text-white hover:bg-[#262626]'
                 : 'border-[#D4D4D4] bg-white text-[#171717] hover:bg-[#F5F5F5]'
             "
-            aria-controls="print-settings-sidebar"
             class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors"
             type="button"
           >
@@ -83,6 +83,7 @@
               </span>
               <button
                 (click)="resetLabelDimensions()"
+                aria-label="Скинути розмір до 72 × 40 мм"
                 class="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-xs text-[#737373] transition-colors hover:text-[#171717]"
                 title="Скинути до 72 × 40 мм"
                 type="button"
@@ -171,11 +172,11 @@
 
       <!-- Preview Canvas -->
       <div
-        class="print-preview-scroll d3-workbench-dots flex min-w-0 flex-1 flex-col items-center overflow-auto p-6"
+        class="print-preview-scroll d3-workbench-dots flex min-w-0 flex-1 flex-col overflow-auto p-6"
       >
         @if (confirmation()) {
           <div
-            class="my-auto w-full max-w-md space-y-4 rounded-md border border-[#E5E5E5] bg-white p-5 shadow-xs"
+            class="m-auto w-full max-w-md space-y-4 rounded-md border border-[#E5E5E5] bg-white p-5 shadow-xs"
           >
             <h3 class="text-base font-semibold text-[#171717]">
               Етикетки успішно надруковано?
@@ -218,7 +219,7 @@
               </button>
               @if (confirmation() !== 'partial') {
                 <button
-                  (click)="confirmation.set('partial')"
+                  (click)="openPartialConfirmation()"
                   [disabled]="printService.saving()"
                   class="cursor-pointer whitespace-nowrap rounded-md border border-[#D4D4D4] bg-white px-3.5 py-2 text-sm font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5] disabled:cursor-not-allowed disabled:opacity-40"
                   type="button"
@@ -244,7 +245,7 @@
           </div>
         } @else if (preparationError()) {
           <div
-            class="my-auto w-full max-w-md space-y-3 rounded-md border border-[#FECACA] bg-white p-5 text-center shadow-xs"
+            class="m-auto w-full max-w-md space-y-3 rounded-md border border-[#FECACA] bg-white p-5 text-center shadow-xs"
             role="alert"
           >
             <p class="text-sm font-medium text-[#DC2626]">
@@ -259,26 +260,26 @@
             </button>
           </div>
         } @else if (loading()) {
-          <div class="my-auto flex flex-col items-center justify-center gap-3 text-[#525252]">
+          <div class="m-auto flex flex-col items-center justify-center gap-3 text-[#525252]">
             <svg [size]="24" aria-hidden="true" class="animate-spin text-[#171717]" lucideRotateCw></svg>
             <span class="text-sm font-medium">Підготовка етикеток…</span>
           </div>
         } @else if (preparedLabels().length === 0) {
-          <div class="my-auto flex flex-col items-center justify-center text-[#525252]">
+          <div class="m-auto flex flex-col items-center justify-center text-[#525252]">
             <span class="text-sm">Немає вибраних об’єктів для друку.</span>
           </div>
         } @else {
           <div
             [class]="
-              !sidebarOpen() && preparedLabels().length > 1
+              useTwoColumnGrid()
                 ? 'grid grid-cols-1 justify-items-center gap-6 lg:grid-cols-2'
-                : 'flex flex-col items-center gap-5'
+                : 'flex flex-col gap-5'
             "
             class="w-full"
             data-preview-list
           >
             @for (item of preparedLabels(); track item.assetId; let index = $index) {
-              <div class="flex flex-col items-center gap-1.5">
+              <div class="mx-auto flex flex-col items-center gap-1.5">
                 <div class="flex w-full items-center justify-between gap-3 font-mono text-xs text-[#525252]">
                   <span class="truncate">#{{ index + 1 }} · {{ item.code }}</span>
                   <span class="shrink-0 whitespace-nowrap text-[#737373]">
