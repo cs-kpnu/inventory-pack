@@ -22,12 +22,20 @@ public record LedgerEntrySummaryDto(
     IReadOnlyList<LedgerEntryCodeDto> Codes
 );
 
+public record LedgerEntryStatusCounts(
+    int All,
+    int Unregistered,
+    int Partial,
+    int Registered
+);
+
 public record LedgerEntryListResponse(
     IReadOnlyList<LedgerEntrySummaryDto> Items,
     int Page,
     int PageSize,
     int TotalCount,
-    bool HasRejectedRows
+    bool HasRejectedRows,
+    LedgerEntryStatusCounts StatusCounts
 );
 
 public record LedgerEntryDetailCodeDto(
