@@ -9,6 +9,8 @@ namespace InventoryPack.Features.Auth;
 
 public static partial class AuthEndpoints
 {
+    internal const int MaxAvatarUrlLength = 1000;
+
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/auth")
@@ -66,7 +68,7 @@ public static partial class AuthEndpoints
 
         return Results.Ok(new AuthMeResponse(
             true,
-            new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role.ToString())));
+            new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role.ToString(), NormalizeAvatarUrl(user.AvatarUrl))));
     }
 
     private static async Task<IResult> LoginWithGoogleAsync(
@@ -173,6 +175,7 @@ public static partial class AuthEndpoints
             user.DisplayName = trimmedName.Length > 150 ? trimmedName[..150] : trimmedName;
         }
 
+        user.AvatarUrl = NormalizeAvatarUrl(payload.Picture);
         user.LastLoginAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
@@ -186,13 +189,37 @@ public static partial class AuthEndpoints
                 IssuedUtc = DateTimeOffset.UtcNow
             });
 
-        return Results.Ok(new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role.ToString()));
+        return Results.Ok(new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role.ToString(), user.AvatarUrl));
     }
 
     private static async Task<NoContent> LogoutAsync(HttpContext httpContext)
     {
         await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return TypedResults.NoContent();
+    }
+
+    internal static string? NormalizeAvatarUrl(string? rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl))
+        {
+            return null;
+        }
+
+        var trimmed = rawUrl.Trim();
+        if (trimmed.Length > MaxAvatarUrlLength)
+        {
+            return null;
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(uri.Host))
+        {
+            return null;
+        }
+
+        var normalized = uri.AbsoluteUri;
+        return normalized.Length <= MaxAvatarUrlLength ? normalized : null;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Rejected invalid Google ID token during login.")]
