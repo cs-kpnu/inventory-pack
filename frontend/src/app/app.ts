@@ -11,7 +11,6 @@ import {
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { HttpErrorResponse } from '@angular/common/http';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
 import {
@@ -24,11 +23,12 @@ import {
   LucideUpload,
   LucideX,
 } from '@lucide/angular';
-import { LedgerEntryService } from './services/ledger-entry.service';
 import { AssetImportService } from './services/asset-import.service';
 import { AuthService } from './services/auth.service';
 import { MobileChromeService } from './services/mobile-chrome.service';
 import { BrandLogo } from './components/brand-logo/brand-logo';
+import { ExcelImportModal } from './components/excel-import-modal/excel-import-modal';
+import { ToastContainer } from './components/toast-container/toast-container';
 
 @Component({
   selector: 'app-root',
@@ -36,6 +36,8 @@ import { BrandLogo } from './components/brand-logo/brand-logo';
     RouterOutlet,
     RouterLink,
     BrandLogo,
+    ExcelImportModal,
+    ToastContainer,
     LucideBookOpen,
     LucideChevronDown,
     LucideFileWarning,
@@ -50,7 +52,7 @@ import { BrandLogo } from './components/brand-logo/brand-logo';
 })
 export class App {
   readonly authService = inject(AuthService);
-  readonly ledgerService = inject(LedgerEntryService);
+  readonly assetImportService = inject(AssetImportService);
   readonly mobileChrome = inject(MobileChromeService);
   private readonly currentUserId = computed(() => this.authService.currentUser()?.id ?? null);
   private readonly injector = inject(Injector);
@@ -63,13 +65,7 @@ export class App {
     source: this.currentUserId,
     computation: () => false,
   });
-  readonly importingExcel = signal(false);
-  readonly importNotice = signal<{
-    kind: 'success' | 'warning' | 'error';
-    message: string;
-  } | null>(null);
   private readonly router = inject(Router);
-  private readonly assetImportService = inject(AssetImportService);
 
   readonly currentPath = toSignal(
     this.router.events.pipe(
@@ -136,49 +132,6 @@ export class App {
     this.avatarLoadFailed.set(true);
   }
 
-  uploadExcel(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-
-    if (!file) return;
-
-    if (!file.name.toLowerCase().endsWith('.xlsx')) {
-      this.importNotice.set({
-        kind: 'error',
-        message: 'Виберіть файл Excel у форматі .xlsx.',
-      });
-      return;
-    }
-
-    this.importingExcel.set(true);
-    this.importNotice.set(null);
-
-    this.assetImportService.importExcel(file).subscribe({
-      next: (result) => {
-        this.importingExcel.set(false);
-        this.ledgerService.resetAfterImport();
-
-        const kind = result.rejectedRows > 0 ? 'warning' : 'success';
-        this.importNotice.set({
-          kind,
-          message: `Імпортовано рядків: ${result.importedLedgerEntries}. Відхилено: ${result.rejectedRows}.`,
-        });
-      },
-      error: (error: unknown) => {
-        this.importingExcel.set(false);
-        this.importNotice.set({
-          kind: 'error',
-          message: this.getImportErrorMessage(error),
-        });
-      },
-    });
-  }
-
-  dismissImportNotice(): void {
-    this.importNotice.set(null);
-  }
-
   toggleUserMenu(): void {
     this.userMenuOpen.update((open) => !open);
   }
@@ -210,6 +163,7 @@ export class App {
     if (this.authService.loggingOut()) {
       return;
     }
+    this.assetImportService.closeUploadModal();
     this.authService.logout();
   }
 
@@ -244,32 +198,5 @@ export class App {
 
   private normalizePath(url: string): string {
     return url.split('?')[0].split('#')[0];
-  }
-
-  private getImportErrorMessage(error: unknown): string {
-    if (!(error instanceof HttpErrorResponse)) {
-      return 'Не вдалося імпортувати файл.';
-    }
-
-    if (error.status === 403) {
-      return 'Імпорт Excel доступний лише адміністраторам.';
-    }
-
-    if (error.status === 409) {
-      return 'Дані вже імпортовано. Повторний імпорт не підтримується.';
-    }
-
-    if (error.status === 415) {
-      return 'Сервер підтримує лише файли Excel у форматі .xlsx.';
-    }
-
-    if (error.status === 0) {
-      return 'Не вдалося зв’язатися із сервером. Перевірте з’єднання та спробуйте ще раз.';
-    }
-
-    const detail = error.error?.detail;
-    return typeof detail === 'string' && detail.length > 0
-      ? detail
-      : 'Не вдалося імпортувати файл. Перевірте файл і спробуйте ще раз.';
   }
 }

@@ -55,25 +55,14 @@
 
         <div class="flex items-center md:gap-2.5 lg:gap-3.5 shrink-0">
           @if (authService.isAdmin()) {
-            <input
-              #excelFileInput
-              (change)="uploadExcel($event)"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              class="hidden"
-              type="file"
-            />
             <button
-              (click)="excelFileInput.click()"
-              [disabled]="importingExcel()"
-              class="inline-flex items-center gap-1.5 lg:gap-2 rounded-md bg-white md:px-2.5 lg:px-3.5 py-1.5 text-sm font-semibold text-[#0F1115] whitespace-nowrap transition-colors hover:bg-zinc-200 cursor-pointer disabled:cursor-wait disabled:opacity-60"
+              (click)="assetImportService.openUploadModal()"
+              class="inline-flex items-center gap-1.5 lg:gap-2 rounded-md bg-white md:px-2.5 lg:px-3.5 py-1.5 text-sm font-semibold text-[#0F1115] whitespace-nowrap transition-colors hover:bg-zinc-200 cursor-pointer"
+              data-open-import-modal
               type="button"
             >
               <svg [size]="16" lucideUpload></svg>
-              @if (importingExcel()) {
-                <span>Імпортуємо…</span>
-              } @else {
-                <span><span class="hidden lg:inline">Завантажити </span>Excel</span>
-              }
+              <span><span class="hidden lg:inline">Завантажити </span>Excel</span>
             </button>
           }
 
@@ -224,33 +213,6 @@
         </div>
       </div>
     </header>
-
-    @if (importNotice(); as notice) {
-      <div
-        [attr.role]="notice.kind === 'error' ? 'alert' : 'status'"
-        [class.bg-amber-50]="notice.kind === 'warning'"
-        [class.bg-emerald-50]="notice.kind === 'success'"
-        [class.bg-red-50]="notice.kind === 'error'"
-        [class.border-amber-200]="notice.kind === 'warning'"
-        [class.border-emerald-200]="notice.kind === 'success'"
-        [class.border-red-200]="notice.kind === 'error'"
-        [class.text-amber-900]="notice.kind === 'warning'"
-        [class.text-emerald-900]="notice.kind === 'success'"
-        [class.text-red-900]="notice.kind === 'error'"
-        aria-live="polite"
-        class="hidden md:flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 text-xs font-medium"
-      >
-        <span>{{ notice.message }}</span>
-        <button
-          (click)="dismissImportNotice()"
-          aria-label="Закрити повідомлення про імпорт"
-          class="shrink-0 rounded p-1 opacity-70 transition-opacity hover:opacity-100 cursor-pointer"
-          type="button"
-        >
-          <svg [size]="14" lucideX></svg>
-        </button>
-      </div>
-    }
   }
 
   <!-- Main View Area -->
@@ -399,4 +361,10 @@
       </div>
     </div>
   }
+
+  @defer (when showShellHeader() && authService.isAdmin() && assetImportService.uploadModalOpen()) {
+    <app-excel-import-modal />
+  }
+
+  <app-toast-container />
 </div>
