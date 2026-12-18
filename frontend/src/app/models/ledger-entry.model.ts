@@ -18,12 +18,30 @@ export interface LedgerEntrySummaryDto {
   codes: LedgerEntryCodeDto[];
 }
 
+export interface LedgerEntryStatusCounts {
+  all: number;
+  unregistered: number;
+  partial: number;
+  registered: number;
+}
+
+export const EMPTY_STATUS_COUNTS: LedgerEntryStatusCounts = {
+  all: 0,
+  unregistered: 0,
+  partial: 0,
+  registered: 0,
+};
+
+export type LedgerSortBy = 'rowNumber' | 'subaccount' | 'name' | 'mvo' | 'quantity';
+export type SortDirection = 'asc' | 'desc';
+
 export interface LedgerEntryListResponse {
   items: LedgerEntrySummaryDto[];
   page: number;
   pageSize: number;
   totalCount: number;
   hasRejectedRows: boolean;
+  statusCounts: LedgerEntryStatusCounts;
 }
 
 export interface MvoSummaryDto {
