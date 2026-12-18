@@ -68,7 +68,7 @@ public static partial class AuthEndpoints
 
         return Results.Ok(new AuthMeResponse(
             true,
-            new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role.ToString(), user.AvatarUrl)));
+            new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role.ToString(), NormalizeAvatarUrl(user.AvatarUrl))));
     }
 
     private static async Task<IResult> LoginWithGoogleAsync(
@@ -211,14 +211,15 @@ public static partial class AuthEndpoints
             return null;
         }
 
-        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(uri.Host))
         {
             return null;
         }
 
-        return string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-            ? trimmed
-            : null;
+        var normalized = uri.AbsoluteUri;
+        return normalized.Length <= MaxAvatarUrlLength ? normalized : null;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Rejected invalid Google ID token during login.")]

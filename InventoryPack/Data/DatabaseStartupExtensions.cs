@@ -2,6 +2,7 @@ using System.Data;
 using InventoryPack.Features.Auth;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace InventoryPack.Data;
@@ -41,7 +42,18 @@ public static class DatabaseStartupExtensions
         """;
 
     private const string PostgresAddAvatarUrlColumnSql = """
-        ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "AvatarUrl" character varying(1000);
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'Users'
+                  AND column_name = 'AvatarUrl'
+            ) THEN
+                ALTER TABLE "Users" ADD COLUMN "AvatarUrl" character varying(1000);
+            END IF;
+        END $$;
         """;
 
     public static IServiceCollection AddApplicationDatabase(
@@ -111,6 +123,7 @@ public static class DatabaseStartupExtensions
         CancellationToken ct)
     {
         var connection = db.Database.GetDbConnection();
+        var currentTransaction = db.Database.CurrentTransaction?.GetDbTransaction();
         var shouldClose = connection.State != ConnectionState.Open;
         if (shouldClose)
         {
@@ -122,6 +135,7 @@ public static class DatabaseStartupExtensions
             var hasColumn = false;
             await using (var pragmaCmd = connection.CreateCommand())
             {
+                pragmaCmd.Transaction = currentTransaction;
                 pragmaCmd.CommandText = $"PRAGMA table_info(\"{tableName}\");";
                 await using var reader = await pragmaCmd.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
@@ -137,6 +151,7 @@ public static class DatabaseStartupExtensions
             if (!hasColumn)
             {
                 await using var alterCmd = connection.CreateCommand();
+                alterCmd.Transaction = currentTransaction;
                 alterCmd.CommandText = $"ALTER TABLE \"{tableName}\" ADD COLUMN \"{columnName}\" {columnDefinition};";
                 await alterCmd.ExecuteNonQueryAsync(ct);
             }

@@ -1,4 +1,4 @@
-import { Component, computed, effect, HostListener, inject, signal } from '@angular/core';
+import { Component, computed, HostListener, inject, linkedSignal, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -43,7 +43,6 @@ export class App {
   readonly ledgerService = inject(LedgerEntryService);
   readonly mobileChrome = inject(MobileChromeService);
   readonly userMenuOpen = signal(false);
-  readonly avatarLoadFailed = signal(false);
   readonly importingExcel = signal(false);
   readonly importNotice = signal<{
     kind: 'success' | 'warning' | 'error';
@@ -70,13 +69,28 @@ export class App {
     () => this.currentPath() === '/catalog' || this.currentPath().startsWith('/catalog/'),
   );
 
-  readonly userAvatarUrl = computed(() => {
-    if (this.avatarLoadFailed()) {
+  private readonly normalizedAvatarUrl = computed(() => {
+    const raw = this.authService.currentUser()?.avatarUrl?.trim();
+    if (!raw || !/^https:\/\//i.test(raw)) {
       return null;
     }
-    const raw = this.authService.currentUser()?.avatarUrl?.trim();
-    return raw ? raw : null;
+    return raw;
   });
+
+  private readonly avatarSourceKey = computed(() => {
+    const userId = this.authService.currentUser()?.id ?? '';
+    const url = this.normalizedAvatarUrl() ?? '';
+    return `${userId}\0${url}`;
+  });
+
+  readonly avatarLoadFailed = linkedSignal({
+    source: this.avatarSourceKey,
+    computation: () => false,
+  });
+
+  readonly userAvatarUrl = computed(() =>
+    this.avatarLoadFailed() ? null : this.normalizedAvatarUrl(),
+  );
 
   readonly userInitials = computed(() => {
     const source = this.authService.displayName().trim();
@@ -84,18 +98,16 @@ export class App {
       return '?';
     }
     const parts = source.split(/[\s@._-]+/).filter((part) => part.length > 0);
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
+    if (parts.length === 0) {
+      return '?';
     }
-    return source.slice(0, 2).toUpperCase();
+    if (parts.length >= 2) {
+      const first = Array.from(parts[0])[0] ?? '';
+      const second = Array.from(parts[1])[0] ?? '';
+      return (first + second).toUpperCase() || '?';
+    }
+    return Array.from(parts[0]).slice(0, 2).join('').toUpperCase() || '?';
   });
-
-  constructor() {
-    effect(() => {
-      this.authService.currentUser()?.avatarUrl;
-      this.avatarLoadFailed.set(false);
-    });
-  }
 
   onAvatarError(): void {
     this.avatarLoadFailed.set(true);
