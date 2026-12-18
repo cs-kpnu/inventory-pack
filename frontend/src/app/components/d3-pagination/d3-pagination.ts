@@ -14,83 +14,125 @@ type PageToken = number | 'ellipsis-left' | 'ellipsis-right';
       [class.opacity-40]="dimmed()"
       [class.pointer-events-none]="dimmed()"
       aria-label="Пагінація"
-      class="px-4 lg:px-5 py-2.5 bg-[#FAFAFA] border-t border-[#E5E5E5] flex flex-wrap items-center justify-between gap-3 text-[13px] text-[#525252] shrink-0 transition-opacity"
+      class="bg-[#FAFAFA] border-t border-[#E5E5E5] text-[13px] text-[#525252] shrink-0 transition-opacity"
     >
-      <span class="whitespace-nowrap">
-        Показано
-        <strong class="font-mono text-[#171717]">{{ rangeStart() }}–{{ rangeEnd() }}</strong>
-        з
-        <strong class="font-mono text-[#171717]">{{ totalCount() }}</strong>
-      </span>
-
-      <div class="flex items-center gap-1">
-        <button
-          (click)="goToPage(page() - 1)"
-          [disabled]="page() <= 1 || dimmed()"
-          aria-label="Попередня сторінка"
-          class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#171717] text-[13px] whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
-          type="button"
-        >
-          <svg [size]="14" lucideChevronLeft></svg>
-          <span>Назад</span>
-        </button>
-
-        @for (token of pageTokens(); track token) {
-          @if (token === 'ellipsis-left' || token === 'ellipsis-right') {
-            <span aria-hidden="true" class="w-7 h-8 inline-flex items-center justify-center text-[#737373] font-mono text-xs">
-              …
-            </span>
-          } @else {
-            <button
-              (click)="goToPage(token)"
-              [attr.aria-current]="token === page() ? 'page' : null"
-              [class]="
-                token === page()
-                  ? 'bg-[#171717] text-white font-semibold'
-                  : 'text-[#525252] hover:bg-[#EFEFEF]'
-              "
-              class="min-w-8 h-8 px-2 inline-flex items-center justify-center rounded-md font-mono text-[13px] cursor-pointer transition-colors"
-              type="button"
-            >
-              {{ token }}
-            </button>
-          }
-        }
-
-        <button
-          (click)="goToPage(page() + 1)"
-          [disabled]="page() >= totalPages() || dimmed()"
-          aria-label="Наступна сторінка"
-          class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#171717] text-[13px] whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
-          type="button"
-        >
-          <span>Далі</span>
-          <svg [size]="14" lucideChevronRight></svg>
-        </button>
+      <!-- Compact mobile footer (< 768px) -->
+      <div class="flex md:hidden items-center justify-between gap-2 px-3 py-2.5 bg-white">
+        <span class="whitespace-nowrap">
+          {{ rangeStart() }}–{{ rangeEnd() }} з {{ totalCount() }}
+        </span>
+        <div class="flex items-center gap-1.5">
+          <button
+            (click)="goToPage(currentPage() - 1)"
+            [disabled]="currentPage() <= 1 || dimmed()"
+            aria-label="Попередня сторінка"
+            class="w-7 h-7 inline-flex items-center justify-center rounded-md border border-[#D4D4D4] bg-white text-[#171717] disabled:opacity-40 disabled:cursor-not-allowed"
+            type="button"
+          >
+            <svg [size]="14" lucideChevronLeft></svg>
+          </button>
+          <span class="font-mono font-semibold text-[#171717] whitespace-nowrap px-1">
+            {{ currentPage() }} / {{ totalPages() }}
+          </span>
+          <button
+            (click)="goToPage(currentPage() + 1)"
+            [disabled]="currentPage() >= totalPages() || dimmed()"
+            aria-label="Наступна сторінка"
+            class="w-7 h-7 inline-flex items-center justify-center rounded-md border border-[#D4D4D4] bg-white text-[#171717] disabled:opacity-40 disabled:cursor-not-allowed"
+            type="button"
+          >
+            <svg [size]="14" lucideChevronRight></svg>
+          </button>
+        </div>
       </div>
 
-      <div class="flex items-center gap-2 whitespace-nowrap">
-        <span class="text-xs text-[#737373]">На сторінці:</span>
-        <div
-          aria-label="Кількість записів на сторінці"
-          class="inline-flex rounded-md border border-[#D4D4D4] overflow-hidden font-mono text-xs bg-white divide-x divide-[#E5E5E5]"
-          role="group"
-        >
-          @for (size of pageSizes(); track size) {
-            <button
-              (click)="selectPageSize(size)"
-              [attr.aria-pressed]="size === pageSize()"
-              [class]="
-                size === pageSize()
-                  ? 'bg-[#171717] text-white font-semibold'
-                  : 'text-[#525252] hover:bg-[#F5F5F5]'
-              "
-              class="px-2 py-1 cursor-pointer transition-colors"
-              type="button"
-            >
-              {{ size }}
-            </button>
+      <!-- Desktop PG4 footer (>= 768px) -->
+      <div class="hidden md:flex flex-wrap items-center justify-between gap-3 px-4 lg:px-5 py-2.5">
+        <span class="whitespace-nowrap">
+          Показано
+          <strong class="font-mono text-[#171717]">{{ rangeStart() }}–{{ rangeEnd() }}</strong>
+          з
+          <strong class="font-mono text-[#171717]">{{ totalCount() }}</strong>
+        </span>
+
+        <div class="flex items-center gap-1">
+          <button
+            (click)="goToPage(currentPage() - 1)"
+            [disabled]="currentPage() <= 1 || dimmed()"
+            aria-label="Попередня сторінка"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#171717] text-[13px] whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
+            data-page-prev
+            type="button"
+          >
+            <svg [size]="14" lucideChevronLeft></svg>
+            <span>Назад</span>
+          </button>
+
+          @for (token of pageTokens(); track token) {
+            @if (token === 'ellipsis-left' || token === 'ellipsis-right') {
+              <span
+                aria-hidden="true"
+                class="w-7 h-8 inline-flex items-center justify-center text-[#737373] font-mono text-xs"
+              >
+                …
+              </span>
+            } @else {
+              <button
+                (click)="goToPage(token)"
+                [attr.aria-current]="token === currentPage() ? 'page' : null"
+                [class]="
+                  token === currentPage()
+                    ? 'bg-[#171717] text-white font-semibold'
+                    : 'text-[#525252] hover:bg-[#EFEFEF]'
+                "
+                [disabled]="dimmed()"
+                class="min-w-8 h-8 px-2 inline-flex items-center justify-center rounded-md font-mono text-[13px] cursor-pointer disabled:cursor-not-allowed transition-colors"
+                data-page-number
+                type="button"
+              >
+                {{ token }}
+              </button>
+            }
           }
+
+          <button
+            (click)="goToPage(currentPage() + 1)"
+            [disabled]="currentPage() >= totalPages() || dimmed()"
+            aria-label="Наступна сторінка"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#171717] text-[13px] whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
+            data-page-next
+            type="button"
+          >
+            <span>Далі</span>
+            <svg [size]="14" lucideChevronRight></svg>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 whitespace-nowrap">
+          <span class="text-xs text-[#737373]">На сторінці:</span>
+          <div
+            aria-label="Кількість записів на сторінці"
+            class="inline-flex rounded-md border border-[#D4D4D4] overflow-hidden font-mono text-xs bg-white divide-x divide-[#E5E5E5]"
+            role="group"
+          >
+            @for (size of pageSizes(); track size) {
+              <button
+                (click)="selectPageSize(size)"
+                [attr.aria-pressed]="size === safePageSize()"
+                [class]="
+                  size === safePageSize()
+                    ? 'bg-[#171717] text-white font-semibold'
+                    : 'text-[#525252] hover:bg-[#F5F5F5]'
+                "
+                [disabled]="dimmed()"
+                class="px-2 py-1 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                data-page-size
+                type="button"
+              >
+                {{ size }}
+              </button>
+            }
+          </div>
         </div>
       </div>
     </nav>
@@ -108,11 +150,24 @@ export class D3Pagination {
   readonly pageChange = output<number>();
   readonly pageSizeChange = output<number>();
 
-  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.totalCount() / this.pageSize())));
+  readonly safePageSize = computed(() => {
+    const raw = this.pageSize();
+    return Number.isFinite(raw) && raw >= 1 ? Math.trunc(raw) : 1;
+  });
+
+  readonly totalPages = computed(() =>
+    Math.max(1, Math.ceil(Math.max(0, this.totalCount()) / this.safePageSize())),
+  );
+
+  readonly currentPage = computed(() => {
+    const raw = this.page();
+    const normalized = Number.isFinite(raw) ? Math.trunc(raw) : 1;
+    return Math.max(1, Math.min(normalized, this.totalPages()));
+  });
 
   readonly pageTokens = computed<PageToken[]>(() => {
     const total = this.totalPages();
-    const current = Math.max(1, Math.min(this.page(), total));
+    const current = this.currentPage();
 
     if (total <= 7) {
       return Array.from({ length: total }, (_, i) => i + 1);
@@ -139,14 +194,20 @@ export class D3Pagination {
   });
 
   goToPage(next: number): void {
+    if (this.dimmed()) {
+      return;
+    }
     const clamped = Math.max(1, Math.min(next, this.totalPages()));
-    if (clamped !== this.page()) {
+    if (clamped !== this.currentPage()) {
       this.pageChange.emit(clamped);
     }
   }
 
   selectPageSize(size: number): void {
-    if (size !== this.pageSize()) {
+    if (this.dimmed()) {
+      return;
+    }
+    if (size >= 1 && size !== this.safePageSize()) {
       this.pageSizeChange.emit(size);
     }
   }

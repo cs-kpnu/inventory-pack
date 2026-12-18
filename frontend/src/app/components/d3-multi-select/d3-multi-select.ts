@@ -1,11 +1,9 @@
 import {
-  afterNextRender,
   Component,
   computed,
   ElementRef,
   HostListener,
   inject,
-  Injector,
   input,
   output,
   signal,
@@ -26,6 +24,8 @@ let nextMultiSelectId = 0;
   imports: [LucideX],
   host: {
     class: 'block',
+    '(keydown.escape)': 'onEscape($event)',
+    '(focusout)': 'onFocusOut($event)',
   },
   template: `
     <div class="space-y-1.5 relative">
@@ -44,7 +44,7 @@ let nextMultiSelectId = 0;
           }
         </label>
 
-        @if (selected().length > 0) {
+        @if (uniqueSelected().length > 0) {
           <button
             (click)="clearAll()"
             class="text-xs text-[#737373] hover:text-[#171717] underline cursor-pointer whitespace-nowrap"
@@ -60,15 +60,16 @@ let nextMultiSelectId = 0;
         [class]="open() ? 'border-[#171717]' : 'border-[#D4D4D4]'"
         class="min-h-[38px] px-2 py-1.5 rounded-md bg-white border flex flex-wrap items-center gap-1.5 cursor-text transition-colors"
       >
-        @for (val of selected(); track val.toLowerCase()) {
+        @for (item of uniqueSelected(); track item.key) {
           <span
             [class.font-mono]="mono()"
             class="inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded bg-[#F5F5F5] border border-[#E5E5E5] text-xs font-medium text-[#171717]"
+            data-ms-chip
           >
-            <span class="truncate">{{ val }}</span>
+            <span class="truncate">{{ item.value }}</span>
             <button
-              (click)="removeValue(val, $event)"
-              [attr.aria-label]="'Видалити ' + val"
+              (click)="removeValue(item.value, $event)"
+              [attr.aria-label]="'Видалити ' + item.value"
               class="text-[#737373] hover:text-[#171717] cursor-pointer shrink-0 inline-flex items-center"
               type="button"
             >
@@ -79,10 +80,8 @@ let nextMultiSelectId = 0;
 
         <input
           #searchInput
-          [attr.aria-controls]="open() ? listboxId : null"
-          [attr.aria-expanded]="open()"
           [id]="inputId"
-          [placeholder]="selected().length > 0 ? 'Додати…' : placeholder()"
+          [placeholder]="uniqueSelected().length > 0 ? 'Додати…' : placeholder()"
           [value]="query()"
           (focus)="onInputFocus()"
           (input)="onQueryInput($event)"
@@ -95,11 +94,12 @@ let nextMultiSelectId = 0;
 
       @if (open()) {
         <div
-          [id]="listboxId"
+          [attr.aria-label]="label()"
+          [id]="panelId"
           (click)="$event.stopPropagation()"
           class="absolute left-0 right-0 top-full mt-1 z-40 rounded-md border border-[#E5E5E5] bg-white shadow-lg max-h-44 overflow-y-auto p-1 space-y-0.5"
-          role="listbox"
-          aria-multiselectable="true"
+          data-ms-panel
+          role="group"
         >
           @if (loading()) {
             <div class="py-2 text-center text-xs text-[#737373]">Завантаження…</div>
@@ -109,14 +109,13 @@ let nextMultiSelectId = 0;
             @for (opt of filteredOptions(); track opt.value) {
               @let checked = isSelected(opt.value);
               <label
-                [attr.aria-selected]="checked"
                 [class]="
                   checked
                     ? 'bg-[#FAFAFA] font-semibold text-[#171717]'
                     : 'text-[#262626] hover:bg-[#F5F5F5]'
                 "
                 class="flex items-center gap-2.5 px-2.5 py-1.5 rounded cursor-pointer text-sm transition-colors"
-                role="option"
+                data-ms-option
               >
                 <input
                   (change)="toggleValue(opt.value)"
@@ -153,17 +152,33 @@ export class D3MultiSelect {
   readonly selectedChange = output<string[]>();
 
   readonly inputId = `d3-ms-input-${++nextMultiSelectId}`;
-  readonly listboxId = `d3-ms-listbox-${nextMultiSelectId}`;
+  readonly panelId = `d3-ms-panel-${nextMultiSelectId}`;
   readonly open = signal(false);
   readonly query = signal('');
 
   private readonly elRef = inject(ElementRef<HTMLElement>);
-  private readonly injector = inject(Injector);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
   private suppressNextFocusOpen = false;
 
+  readonly uniqueSelected = computed(() => {
+    const seen = new Set<string>();
+    const result: { key: string; value: string }[] = [];
+    for (const raw of this.selected()) {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        continue;
+      }
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push({ key, value: trimmed });
+      }
+    }
+    return result;
+  });
+
   private readonly selectedKeys = computed(
-    () => new Set(this.selected().map((v) => v.trim().toLowerCase())),
+    () => new Set(this.uniqueSelected().map((item) => item.key)),
   );
 
   readonly filteredOptions = computed(() => {
@@ -191,12 +206,7 @@ export class D3MultiSelect {
 
   openAndFocus(): void {
     this.open.set(true);
-    afterNextRender(
-      () => {
-        this.searchInput()?.nativeElement.focus();
-      },
-      { injector: this.injector },
-    );
+    this.searchInput()?.nativeElement.focus();
   }
 
   onQueryInput(event: Event): void {
@@ -207,26 +217,35 @@ export class D3MultiSelect {
   }
 
   onBackspace(): void {
-    if (this.query().length > 0 || this.selected().length === 0) {
+    const current = this.uniqueSelected();
+    if (this.query().length > 0 || current.length === 0) {
       return;
     }
-    this.selectedChange.emit(this.selected().slice(0, -1));
+    this.selectedChange.emit(current.slice(0, -1).map((item) => item.value));
   }
 
   toggleValue(value: string): void {
-    const key = value.trim().toLowerCase();
-    const current = this.selected();
-    if (this.isSelected(value)) {
-      this.selectedChange.emit(current.filter((v) => v.trim().toLowerCase() !== key));
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return;
+    }
+    const key = trimmed.toLowerCase();
+    const current = this.uniqueSelected();
+    if (this.isSelected(trimmed)) {
+      this.selectedChange.emit(current.filter((item) => item.key !== key).map((item) => item.value));
     } else {
-      this.selectedChange.emit([...current, value]);
+      this.selectedChange.emit([...current.map((item) => item.value), trimmed]);
     }
   }
 
   removeValue(value: string, event: MouseEvent): void {
     event.stopPropagation();
     const key = value.trim().toLowerCase();
-    this.selectedChange.emit(this.selected().filter((v) => v.trim().toLowerCase() !== key));
+    this.selectedChange.emit(
+      this.uniqueSelected()
+        .filter((item) => item.key !== key)
+        .map((item) => item.value),
+    );
   }
 
   clearAll(): void {
@@ -234,18 +253,16 @@ export class D3MultiSelect {
     this.selectedChange.emit([]);
   }
 
-  @HostListener('document:click', ['$event'])
-  onDocumentClick(event: MouseEvent): void {
+  onFocusOut(event: FocusEvent): void {
     if (!this.open()) {
       return;
     }
-    const target = event.target as Node | null;
-    if (target && !this.elRef.nativeElement.contains(target)) {
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget && !this.elRef.nativeElement.contains(nextTarget)) {
       this.open.set(false);
     }
   }
 
-  @HostListener('document:keydown.escape', ['$event'])
   onEscape(event: Event): void {
     if (!this.open()) {
       return;
@@ -260,6 +277,17 @@ export class D3MultiSelect {
       } finally {
         this.suppressNextFocusOpen = false;
       }
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.open()) {
+      return;
+    }
+    const target = event.target as Node | null;
+    if (target && !this.elRef.nativeElement.contains(target)) {
+      this.open.set(false);
     }
   }
 }
