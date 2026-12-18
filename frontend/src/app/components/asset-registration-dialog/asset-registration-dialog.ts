@@ -1,10 +1,25 @@
-import { CommonModule } from '@angular/common';
-import { Component, computed, HostListener, inject, input, output, signal } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  HostListener,
+  inject,
+  Injector,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { from } from 'rxjs';
 import { concatMap, toArray } from 'rxjs/operators';
 import {
   LucideAlertCircle,
   LucideCheck,
+  LucideMinus,
   LucidePlus,
   LucideRotateCw,
   LucideX,
@@ -17,10 +32,22 @@ import {
 } from '../../models/ledger-entry.model';
 import { AssetRegistrationService } from '../../services/asset-registration.service';
 
+const MIN_QUANTITY = 1;
+const MAX_QUANTITY = 50;
+
 @Component({
   selector: 'app-asset-registration-dialog',
-  imports: [CommonModule, LucidePlus, LucideX, LucideCheck, LucideAlertCircle, LucideRotateCw],
+  imports: [
+    DecimalPipe,
+    LucideAlertCircle,
+    LucideCheck,
+    LucideMinus,
+    LucidePlus,
+    LucideRotateCw,
+    LucideX,
+  ],
   templateUrl: './asset-registration-dialog.html',
+  styleUrl: './asset-registration-dialog.css',
 })
 export class AssetRegistrationDialog {
   readonly entries = input.required<LedgerEntrySummaryDto[]>();
@@ -37,7 +64,29 @@ export class AssetRegistrationDialog {
   readonly confirming = signal(false);
   readonly errorMessage = signal<string | null>(null);
   readonly registeredAssetCount = signal<number | null>(null);
+  readonly registeredCodeCount = signal(0);
   readonly registrationService = inject(AssetRegistrationService);
+
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly dialogEl = viewChild<ElementRef<HTMLElement>>('dialogEl');
+  private readonly doneBtn = viewChild<ElementRef<HTMLButtonElement>>('doneBtn');
+  private previousFocus: HTMLElement | null = null;
+
+  constructor() {
+    this.previousFocus =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    afterNextRender(() => {
+      this.dialogEl()?.nativeElement.focus();
+    });
+
+    this.destroyRef.onDestroy(() => {
+      this.restoreFocus();
+    });
+  }
 
   readonly groups = computed(() => {
     const selection = this.selectedCodeIdsByEntry();
@@ -93,18 +142,19 @@ export class AssetRegistrationDialog {
   }
 
   formatAssetCount(count: number): string {
-    const mod10 = count % 10;
-    const mod100 = count % 100;
+    const abs = Math.abs(count);
+    const mod10 = abs % 10;
+    const mod100 = abs % 100;
     if (mod100 >= 11 && mod100 <= 19) {
-      return `${count} об'єктів`;
+      return `${count} об’єктів`;
     }
     if (mod10 === 1) {
-      return `${count} об'єкт`;
+      return `${count} об’єкт`;
     }
     if (mod10 >= 2 && mod10 <= 4) {
-      return `${count} об'єкти`;
+      return `${count} об’єкти`;
     }
-    return `${count} об'єктів`;
+    return `${count} об’єктів`;
   }
 
   quantityFor(entryId: string, codeId: string): string {
@@ -118,8 +168,8 @@ export class AssetRegistrationDialog {
     if (!entry || !this.isPieceUnit(entry.unit)) return '';
 
     const ledgerQuantity = entry.quantity;
-    if (!Number.isInteger(ledgerQuantity) || ledgerQuantity < 1) return '';
-    if (entry.codes.length === 1 && ledgerQuantity <= 50) return String(ledgerQuantity);
+    if (!Number.isInteger(ledgerQuantity) || ledgerQuantity < MIN_QUANTITY) return '';
+    if (entry.codes.length === 1 && ledgerQuantity <= MAX_QUANTITY) return String(ledgerQuantity);
     if (ledgerQuantity === entry.codes.length) return '1';
     return '';
   }
@@ -129,18 +179,36 @@ export class AssetRegistrationDialog {
     if (value === '') return false;
 
     const quantity = Number(value);
-    return Number.isInteger(quantity) && quantity >= 1 && quantity <= 50;
+    return Number.isInteger(quantity) && quantity >= MIN_QUANTITY && quantity <= MAX_QUANTITY;
+  }
+
+  isAtMin(entryId: string, codeId: string): boolean {
+    const raw = this.quantityFor(entryId, codeId).trim();
+    if (raw === '') return true;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed <= MIN_QUANTITY;
+  }
+
+  isAtMax(entryId: string, codeId: string): boolean {
+    const raw = this.quantityFor(entryId, codeId).trim();
+    if (raw === '') return false;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed >= MAX_QUANTITY;
   }
 
   updateQuantity(entryId: string, codeId: string, event: Event): void {
-    this.confirming.set(false);
     const input = event.target as HTMLInputElement;
-    this.registrationService.setQuantity(entryId, codeId, input.value);
-    this.quantities.update((quantities) => {
-      const next = new Map(quantities);
-      next.set(this.quantityKey(entryId, codeId), input.value);
-      return next;
-    });
+    this.setQuantityValue(entryId, codeId, input.value);
+  }
+
+  stepQuantity(entryId: string, codeId: string, delta: -1 | 1): void {
+    if (this.submitting()) return;
+
+    const raw = this.quantityFor(entryId, codeId).trim();
+    const parsed = raw === '' ? 0 : Number(raw);
+    const base = Number.isFinite(parsed) ? Math.trunc(parsed) : 0;
+    const clamped = Math.max(MIN_QUANTITY, Math.min(MAX_QUANTITY, base + delta));
+    this.setQuantityValue(entryId, codeId, String(clamped));
   }
 
   promptRegister(): void {
@@ -150,13 +218,14 @@ export class AssetRegistrationDialog {
   }
 
   cancelConfirmation(): void {
-    this.confirming.set(false);
+    if (!this.submitting()) {
+      this.confirming.set(false);
+    }
   }
 
   register(): void {
     if (!this.canRegister()) return;
 
-    this.confirming.set(false);
     const requests: RegisterAssetsRequest[] = [];
     for (const group of this.groups()) {
       for (const code of group.codes) {
@@ -180,14 +249,25 @@ export class AssetRegistrationDialog {
       .pipe(
         concatMap((request) => this.registrationService.register(request)),
         toArray(),
+        takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
         next: (results) => {
           const registeredCount = results.reduce((count, assets) => count + assets.length, 0);
           this.registrationService.complete(requests);
+          this.confirming.set(false);
+          this.registeredCodeCount.set(requests.length);
           this.registeredAssetCount.set(registeredCount);
           this.submitting.set(false);
           this.registered.emit({ requests, results });
+
+          afterNextRender(
+            () => {
+              const target = this.doneBtn()?.nativeElement ?? this.dialogEl()?.nativeElement;
+              target?.focus();
+            },
+            { injector: this.injector },
+          );
         },
         error: (error: unknown) => {
           this.errorMessage.set(this.registrationError(error));
@@ -196,8 +276,12 @@ export class AssetRegistrationDialog {
       });
   }
 
-  @HostListener('window:keydown.escape')
-  closeOnEscape(): void {
+  @HostListener('document:keydown.escape', ['$event'])
+  onEscape(event: Event): void {
+    event.stopPropagation();
+    if (this.submitting()) {
+      return;
+    }
     if (this.confirming()) {
       this.confirming.set(false);
       return;
@@ -206,7 +290,28 @@ export class AssetRegistrationDialog {
   }
 
   requestDismiss(): void {
-    if (!this.submitting()) this.dismiss.emit();
+    if (this.submitting()) return;
+    this.restoreFocus();
+    this.dismiss.emit();
+  }
+
+  private setQuantityValue(entryId: string, codeId: string, value: string): void {
+    this.confirming.set(false);
+    this.errorMessage.set(null);
+    this.registrationService.setQuantity(entryId, codeId, value);
+    this.quantities.update((quantities) => {
+      const next = new Map(quantities);
+      next.set(this.quantityKey(entryId, codeId), value);
+      return next;
+    });
+  }
+
+  private restoreFocus(): void {
+    const target = this.previousFocus;
+    this.previousFocus = null;
+    if (target && target.isConnected) {
+      target.focus();
+    }
   }
 
   private isPieceUnit(unit: string | null | undefined): boolean {
@@ -225,7 +330,7 @@ export class AssetRegistrationDialog {
         const message =
           (body as { error?: unknown; message?: unknown }).error ??
           (body as { message?: unknown }).message;
-        if (typeof message === 'string') return message;
+        if (typeof message === 'string' && message.trim() !== '') return message;
       }
     }
 
