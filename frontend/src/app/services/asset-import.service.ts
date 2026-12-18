@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse, HttpEventType } from '@angular/common/http';
-import { inject, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, linkedSignal } from '@angular/core';
 import { filter, map, Observable, Subject, tap } from 'rxjs';
+import { AuthService } from './auth.service';
 
 export interface AssetImportResponse {
   importedLedgerEntries: number;
@@ -23,10 +24,20 @@ export interface ExcelImportProgress {
 })
 export class AssetImportService {
   private readonly http = inject(HttpClient);
+  private readonly authService = inject(AuthService, { optional: true });
   private readonly importedSubject = new Subject<AssetImportResponse>();
+  private readonly adminSessionKey = computed(() => {
+    if (!this.authService) {
+      return null;
+    }
+    return this.authService.isAdmin() ? (this.authService.currentUser()?.id ?? null) : null;
+  });
 
   readonly imported$ = this.importedSubject.asObservable();
-  readonly uploadModalOpen = signal(false);
+  readonly uploadModalOpen = linkedSignal({
+    source: this.adminSessionKey,
+    computation: () => false,
+  });
 
   openUploadModal(): void {
     this.uploadModalOpen.set(true);
@@ -118,6 +129,9 @@ export class AssetImportService {
 
   getImportErrorMessage(error: unknown): string {
     if (!(error instanceof HttpErrorResponse)) {
+      if (error instanceof Error && error.message.trim().length > 0) {
+        return error.message.trim();
+      }
       return 'Не вдалося імпортувати файл.';
     }
 

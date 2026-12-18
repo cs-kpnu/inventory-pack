@@ -43,6 +43,7 @@ import { ExcelImportProgress } from '../../services/asset-import.service';
 
       <div
         [attr.aria-valuenow]="p.percent"
+        [attr.aria-valuetext]="p.stage === 'processing' ? 'Обробка…' : null"
         aria-label="Прогрес імпорту Excel"
         aria-valuemax="100"
         aria-valuemin="0"
