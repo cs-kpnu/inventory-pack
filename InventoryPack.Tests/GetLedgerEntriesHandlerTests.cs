@@ -1,10 +1,20 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
 using InventoryPack.Data;
 using InventoryPack.Data.Entities;
 using InventoryPack.Features.LedgerEntries;
 using InventoryPack.Features.LedgerEntries.Handlers;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace InventoryPack.Tests;
 
@@ -33,11 +43,24 @@ public sealed class GetLedgerEntriesHandlerTests
     {
         await using var fixture = await SqliteTestFixture.CreateAsync();
         await SeedCatalogAsync(fixture.Db);
+        fixture.Db.LedgerEntries.Add(new LedgerEntry
+        {
+            SourceRowNumber = 7,
+            Name = "Принтер",
+            Subaccount = "1014/А",
+            Mvo = "Косінов С.В.",
+            Quantity = 1m
+        });
+        await fixture.Db.SaveChangesAsync();
         var handler = new GetLedgerEntriesHandler(fixture.Db);
 
-        // Must match "1014" strictly and NOT "1014/1".
+        // Must match "1014" strictly and NOT "1014/1" or "1014/А".
         var exact = await handler.HandleAsync(new LedgerEntryListQuery(Subaccounts: [" 1014 "]));
         Assert.Equal([1, 3, 5], exact.Items.Select(i => i.SourceRowNumber).ToArray());
+
+        // Must match Cyrillic letters case-insensitively ("1014/а" == "1014/А").
+        var cyrillicCase = await handler.HandleAsync(new LedgerEntryListQuery(Subaccounts: ["1014/а"]));
+        Assert.Equal([7], cyrillicCase.Items.Select(i => i.SourceRowNumber).ToArray());
 
         var multiple = await handler.HandleAsync(new LedgerEntryListQuery(Subaccounts: ["1014/1", "1113"]));
         Assert.Equal([2, 4, 6], multiple.Items.Select(i => i.SourceRowNumber).ToArray());
@@ -103,6 +126,25 @@ public sealed class GetLedgerEntriesHandlerTests
         var noMatches = await handler.HandleAsync(new LedgerEntryListQuery(Subaccounts: ["9999"]));
         Assert.Equal(new LedgerEntryStatusCounts(0, 0, 0, 0), noMatches.StatusCounts);
         Assert.Equal(0, noMatches.TotalCount);
+
+        // Row with a valid MVO and NO codes must be classified as Unregistered (not Registered).
+        fixture.Db.LedgerEntries.Add(new LedgerEntry
+        {
+            SourceRowNumber = 7,
+            Name = "Без коду",
+            Subaccount = "1016",
+            Mvo = "Косінов С.В.",
+            Quantity = 1m
+        });
+        await fixture.Db.SaveChangesAsync();
+
+        var withCodelessRow = await handler.HandleAsync(new LedgerEntryListQuery(Subaccounts: ["1016"]));
+        Assert.Equal(new LedgerEntryStatusCounts(All: 1, Unregistered: 1, Partial: 0, Registered: 0), withCodelessRow.StatusCounts);
+        var registeredCodeless = await handler.HandleAsync(new LedgerEntryListQuery(
+            Subaccounts: ["1016"],
+            Status: LedgerEntryStatus.Registered));
+        Assert.Empty(registeredCodeless.Items);
+        Assert.Equal(0, registeredCodeless.TotalCount);
     }
 
     [Fact]
@@ -232,6 +274,17 @@ public sealed class GetLedgerEntriesHandlerTests
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetSubaccountsAsync(
             tooManyDistinct, subaccountsHandler, CancellationToken.None));
 
+        // Exact boundary (MaxFilterValues distinct values) is accepted on both endpoints.
+        var exactLimit = Enumerable.Range(1, LedgerEntriesEndpoints.MaxFilterValues)
+            .Select(i => $"МВО {i}")
+            .ToArray();
+        Assert.IsType<Ok<LedgerEntryListResponse>>(await LedgerEntriesEndpoints.GetPagedAsync(
+            null, null, exactLimit, null, null, null, 1, 25, entriesHandler, CancellationToken.None));
+        Assert.IsType<Ok<LedgerEntryListResponse>>(await LedgerEntriesEndpoints.GetPagedAsync(
+            null, null, null, exactLimit, null, null, 1, 25, entriesHandler, CancellationToken.None));
+        Assert.IsType<Ok<IReadOnlyList<SubaccountSummaryDto>>>(await LedgerEntriesEndpoints.GetSubaccountsAsync(
+            exactLimit, subaccountsHandler, CancellationToken.None));
+
         // Duplicates collapsing below the limit are accepted.
         var manyDuplicates = Enumerable.Repeat("Косінов С.В.", LedgerEntriesEndpoints.MaxFilterValues + 25).ToArray();
         var dupResult = await LedgerEntriesEndpoints.GetPagedAsync(
@@ -239,6 +292,72 @@ public sealed class GetLedgerEntriesHandlerTests
         var ok = Assert.IsType<Ok<LedgerEntryListResponse>>(dupResult);
         Assert.NotNull(ok.Value);
         Assert.Equal([2, 1], ok.Value.Items.Select(i => i.SourceRowNumber).ToArray());
+    }
+
+    [Fact]
+    public async Task HttpEndpoints_BindRepeatedQueryParametersAndEncodedCyrillic()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        await SeedCatalogAsync(fixture.Db);
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton(fixture.Db);
+        builder.Services.AddScoped<GetLedgerEntriesHandler>();
+        builder.Services.AddScoped<GetLedgerEntryHandler>();
+        builder.Services.AddScoped<GetMvosHandler>();
+        builder.Services.AddScoped<GetSubaccountsHandler>();
+        builder.Services
+            .AddAuthentication(TestAuthHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+        builder.Services.AddAuthorization();
+
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapLedgerEntriesEndpoints();
+        await app.StartAsync();
+
+        try
+        {
+            using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+            var mvo1 = Uri.EscapeDataString("Косінов С.В.");
+            var mvo2 = Uri.EscapeDataString("Іванчук М.І.");
+            var sub1 = Uri.EscapeDataString("1014");
+            var sub2 = Uri.EscapeDataString("1014/1");
+
+            var filtered = await client.GetFromJsonAsync<LedgerEntryListResponse>(
+                $"/api/ledger-entries?mvo={mvo1}&mvo={mvo2}&subaccount={sub1}&subaccount={sub2}&sortBy=quantity&sortDir=desc");
+            Assert.NotNull(filtered);
+            Assert.Equal([2, 3, 1], filtered.Items.Select(i => i.SourceRowNumber).ToArray());
+            Assert.Equal(new LedgerEntryStatusCounts(All: 3, Unregistered: 1, Partial: 1, Registered: 1), filtered.StatusCounts);
+
+            // Empty query param is ignored and returns all rows.
+            var emptyParam = await client.GetFromJsonAsync<LedgerEntryListResponse>("/api/ledger-entries?mvo=");
+            Assert.NotNull(emptyParam);
+            Assert.Equal(6, emptyParam.TotalCount);
+
+            // Omitted query params return all rows.
+            var omitted = await client.GetFromJsonAsync<LedgerEntryListResponse>("/api/ledger-entries");
+            Assert.NotNull(omitted);
+            Assert.Equal(6, omitted.TotalCount);
+
+            // Multi-MVO /api/subaccounts binding.
+            var subs = await client.GetFromJsonAsync<List<SubaccountSummaryDto>>(
+                $"/api/subaccounts?mvo={mvo1}&mvo={mvo2}");
+            Assert.NotNull(subs);
+            Assert.Equal(["1014", "1014/1", "1113"], subs.Select(s => s.Subaccount).ToArray());
+
+            // Invalid sortBy returns 400.
+            var bad = await client.GetAsync("/api/ledger-entries?sortBy=bad");
+            Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
     }
 
     [Fact]
@@ -251,37 +370,72 @@ public sealed class GetLedgerEntriesHandlerTests
         using var pgDb = new AppDbContext(npgsqlOptions);
         var pgHandler = new GetLedgerEntriesHandler(pgDb);
 
+        LedgerEntryStatus?[] statuses = [null, LedgerEntryStatus.Unregistered, LedgerEntryStatus.Partial, LedgerEntryStatus.Registered];
+        foreach (var status in statuses)
+        {
+            var statusSql = pgHandler.BuildOrderedQuery(new LedgerEntryListQuery(
+                Status: status,
+                Mvos: ["O'Brien"]))
+                .ToQueryString();
+            Assert.DoesNotContain("O'Brien", ExtractSqlBody(statusSql), StringComparison.Ordinal);
+            Assert.DoesNotContain("O''Brien", ExtractSqlBody(statusSql), StringComparison.Ordinal);
+        }
+
         foreach (var sortBy in Enum.GetValues<LedgerEntrySortBy>())
         {
-            var query = pgHandler.BuildOrderedQuery(new LedgerEntryListQuery(
-                Search: "ноутбук",
-                Status: LedgerEntryStatus.Partial,
-                Mvos: ["O'Brien", "Косінов С.В."],
-                Subaccounts: ["1014", "1113"],
-                SortBy: sortBy,
-                SortDir: SortDirection.Desc));
-
-            var sql = query.ToQueryString();
-            Assert.Contains("equals_ignore_case", sql, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("'O''Brien' = ", sql, StringComparison.Ordinal);
-
-            if (sortBy == LedgerEntrySortBy.Quantity)
+            foreach (var sortDir in Enum.GetValues<SortDirection>())
             {
-                Assert.DoesNotContain("double precision", sql, StringComparison.OrdinalIgnoreCase);
+                var query = pgHandler.BuildOrderedQuery(new LedgerEntryListQuery(
+                    Search: "ноутбук",
+                    Status: LedgerEntryStatus.Partial,
+                    Mvos: ["O'Brien", "Косінов С.В."],
+                    Subaccounts: ["1014", "1113"],
+                    SortBy: sortBy,
+                    SortDir: sortDir));
+
+                var sql = query.ToQueryString();
+                var body = ExtractSqlBody(sql);
+                Assert.Contains("equals_ignore_case", body, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("O'Brien", body, StringComparison.Ordinal);
+                Assert.DoesNotContain("O''Brien", body, StringComparison.Ordinal);
+
+                if (sortBy == LedgerEntrySortBy.Quantity)
+                {
+                    Assert.DoesNotContain("double precision", body, StringComparison.OrdinalIgnoreCase);
+                }
             }
         }
 
-        // Verify distinct SQL parameters are bound for each filter value (not collapsed to one closure).
+        // Verify distinct SQL parameters are bound for all 4 filter values and never inlined into the SQL body.
         var pgMultiSql = pgHandler.BuildOrderedQuery(new LedgerEntryListQuery(
             Mvos: ["МВО А", "МВО Б"],
             Subaccounts: ["1014", "1113"]))
             .ToQueryString();
-        Assert.Contains("МВО А", pgMultiSql, StringComparison.Ordinal);
-        Assert.Contains("МВО Б", pgMultiSql, StringComparison.Ordinal);
-        Assert.Contains("@captured=", pgMultiSql, StringComparison.Ordinal);
-        Assert.Contains("@captured1=", pgMultiSql, StringComparison.Ordinal);
+        var (pgHeader, pgBody) = SplitQueryString(pgMultiSql);
+        Assert.Contains("@captured='МВО А'", pgHeader, StringComparison.Ordinal);
+        Assert.Contains("@captured1='МВО Б'", pgHeader, StringComparison.Ordinal);
+        Assert.Contains("@captured2='1014'", pgHeader, StringComparison.Ordinal);
+        Assert.Contains("@captured3='1113'", pgHeader, StringComparison.Ordinal);
+        Assert.DoesNotContain("МВО А", pgBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("МВО Б", pgBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("1014", pgBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("1113", pgBody, StringComparison.Ordinal);
+        Assert.Contains("@captured", pgBody, StringComparison.Ordinal);
+        Assert.Contains("@captured3", pgBody, StringComparison.Ordinal);
 
-        // Verify SQLite casts decimal Quantity to REAL for numeric sorting.
+        // Verify single aggregated statusCounts query translates cleanly and parameterizes on PostgreSQL.
+        var pgCountsSql = pgHandler.BuildStatusCountsQuery(new LedgerEntryListQuery(
+            Search: "ноутбук",
+            Mvos: ["O'Brien"],
+            Subaccounts: ["1014"]))
+            .ToQueryString();
+        var pgCountsBody = ExtractSqlBody(pgCountsSql);
+        Assert.Contains("GROUP BY", pgCountsBody, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("equals_ignore_case", pgCountsBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("O'Brien", pgCountsBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("O''Brien", pgCountsBody, StringComparison.Ordinal);
+
+        // Verify SQLite casts decimal Quantity to REAL and translates statusCounts as a single GROUP BY query.
         using var sqliteConn = new SqliteConnection("Data Source=:memory:");
         sqliteConn.Open();
         var sqliteOptions = new DbContextOptionsBuilder<AppDbContext>()
@@ -290,12 +444,28 @@ public sealed class GetLedgerEntriesHandlerTests
         using var sqliteDb = new AppDbContext(sqliteOptions);
         var sqliteHandler = new GetLedgerEntriesHandler(sqliteDb);
 
-        var sqliteQtySql = sqliteHandler.BuildOrderedQuery(new LedgerEntryListQuery(
+        var sqliteQtyBody = ExtractSqlBody(sqliteHandler.BuildOrderedQuery(new LedgerEntryListQuery(
             SortBy: LedgerEntrySortBy.Quantity,
             SortDir: SortDirection.Asc))
-            .ToQueryString();
-        Assert.Contains("CAST(", sqliteQtySql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("REAL", sqliteQtySql, StringComparison.OrdinalIgnoreCase);
+            .ToQueryString());
+        Assert.Contains("CAST(", sqliteQtyBody, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("REAL", sqliteQtyBody, StringComparison.OrdinalIgnoreCase);
+
+        var sqliteCountsBody = ExtractSqlBody(sqliteHandler.BuildStatusCountsQuery(new LedgerEntryListQuery(
+            Mvos: ["O'Brien"]))
+            .ToQueryString());
+        Assert.Contains("GROUP BY", sqliteCountsBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("O'Brien", sqliteCountsBody, StringComparison.Ordinal);
+    }
+
+    private static string ExtractSqlBody(string queryString) => SplitQueryString(queryString).Body;
+
+    private static (string Header, string Body) SplitQueryString(string queryString)
+    {
+        var lines = queryString.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var headerLines = lines.TakeWhile(l => l.StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(l));
+        var bodyLines = lines.SkipWhile(l => l.StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(l));
+        return (string.Join('\n', headerLines), string.Join('\n', bodyLines));
     }
 
     private static async Task SeedCatalogAsync(AppDbContext db)
@@ -385,6 +555,22 @@ public sealed class GetLedgerEntriesHandlerTests
             new Asset { CodeGroupId = code5.Id, RegisteredForMvo = "Косінов С.В.", AllocatedAt = DateTime.UtcNow });
 
         await db.SaveChangesAsync();
+    }
+
+    private sealed class TestAuthHandler(
+        IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger,
+        UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        public const string SchemeName = "Test";
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "test")], SchemeName);
+            var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
+            return Task.FromResult(AuthenticateResult.Success(ticket));
+        }
     }
 
     private sealed class SqliteTestFixture : IAsyncDisposable

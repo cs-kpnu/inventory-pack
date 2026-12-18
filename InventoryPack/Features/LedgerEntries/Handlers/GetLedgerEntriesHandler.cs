@@ -49,6 +49,12 @@ public class GetLedgerEntriesHandler(AppDbContext db)
         return ApplySorting(FilterByStatus(baseQuery, request.Status), request.SortBy, request.SortDir);
     }
 
+    internal IQueryable<LedgerEntryStatusCounts> BuildStatusCountsQuery(LedgerEntryListQuery request)
+    {
+        var baseQuery = BuildBaseQuery(request.Search, request.Mvos, request.Subaccounts);
+        return BuildStatusCountsQuery(baseQuery);
+    }
+
     private IQueryable<LedgerEntry> BuildBaseQuery(
         string? search,
         IReadOnlyList<string>? mvos,
@@ -63,21 +69,30 @@ public class GetLedgerEntriesHandler(AppDbContext db)
         return query;
     }
 
+    private static IQueryable<LedgerEntryStatusCounts> BuildStatusCountsQuery(IQueryable<LedgerEntry> baseQuery) =>
+        baseQuery
+            .Select(e => new
+            {
+                HasMvo = e.Mvo != null && e.Mvo.Trim() != "",
+                HasAnyCode = e.Codes.Any(),
+                HasMatchedCode = e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                    SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))),
+                HasUnmatchedCode = e.Codes.Any(c => !c.CodeGroup.Assets.Any(a =>
+                    SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo)))
+            })
+            .GroupBy(_ => 1)
+            .Select(g => new LedgerEntryStatusCounts(
+                g.Count(),
+                g.Sum(x => !x.HasMvo || !x.HasMatchedCode ? 1 : 0),
+                g.Sum(x => x.HasMvo && x.HasMatchedCode && x.HasUnmatchedCode ? 1 : 0),
+                g.Sum(x => x.HasMvo && x.HasAnyCode && !x.HasUnmatchedCode ? 1 : 0)));
+
     private static async Task<LedgerEntryStatusCounts> LoadStatusCountsAsync(
         IQueryable<LedgerEntry> baseQuery,
         CancellationToken ct)
     {
-        var allCount = await baseQuery.CountAsync(ct);
-        if (allCount == 0)
-        {
-            return new LedgerEntryStatusCounts(0, 0, 0, 0);
-        }
-
-        var registeredCount = await FilterRegistered(baseQuery).CountAsync(ct);
-        var partialCount = await FilterPartial(baseQuery).CountAsync(ct);
-        var unregisteredCount = Math.Max(0, allCount - registeredCount - partialCount);
-
-        return new LedgerEntryStatusCounts(allCount, unregisteredCount, partialCount, registeredCount);
+        var counts = await BuildStatusCountsQuery(baseQuery).FirstOrDefaultAsync(ct);
+        return counts ?? new LedgerEntryStatusCounts(0, 0, 0, 0);
     }
 
     private IQueryable<LedgerEntry> ApplySorting(
