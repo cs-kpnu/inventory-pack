@@ -36,6 +36,8 @@ builder.Services.AddScoped<GetMvosHandler>();
 builder.Services.AddScoped<GetSubaccountsHandler>();
 builder.Services.AddScoped<GetRejectedRowsHandler>();
 builder.Services.AddScoped<GetRejectedRowHandler>();
+builder.Services.AddScoped<GetRejectedRowMvosHandler>();
+builder.Services.AddScoped<GetRejectedRowSubaccountsHandler>();
 builder.Services.AddInventoryFeature();
 builder.Services.AddReportsFeature();
 
