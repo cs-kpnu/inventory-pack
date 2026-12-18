@@ -1,7 +1,7 @@
 import { Component, computed, HostListener, inject, linkedSignal, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
 import {
   LucideBookOpen,
@@ -24,7 +24,6 @@ import { BrandLogo } from './components/brand-logo/brand-logo';
   imports: [
     RouterOutlet,
     RouterLink,
-    RouterLinkActive,
     BrandLogo,
     LucideBookOpen,
     LucideChevronDown,
@@ -43,6 +42,10 @@ export class App {
   readonly ledgerService = inject(LedgerEntryService);
   readonly mobileChrome = inject(MobileChromeService);
   readonly userMenuOpen = signal(false);
+  readonly logoutModalOpen = linkedSignal({
+    source: this.authService.isAuthenticated,
+    computation: () => false,
+  });
   readonly importingExcel = signal(false);
   readonly importNotice = signal<{
     kind: 'success' | 'warning' | 'error';
@@ -67,6 +70,9 @@ export class App {
   );
   readonly isCatalogTabActive = computed(
     () => this.currentPath() === '/catalog' || this.currentPath().startsWith('/catalog/'),
+  );
+  readonly isRejectedTabActive = computed(
+    () => this.currentPath() === '/rejected' || this.currentPath().startsWith('/rejected/'),
   );
 
   private readonly normalizedAvatarUrl = computed(() => {
@@ -164,6 +170,26 @@ export class App {
     this.userMenuOpen.set(false);
   }
 
+  requestLogout(): void {
+    this.userMenuOpen.set(false);
+    this.logoutModalOpen.set(true);
+  }
+
+  cancelLogout(): void {
+    if (this.authService.loggingOut()) {
+      return;
+    }
+    this.logoutModalOpen.set(false);
+  }
+
+  confirmLogout(): void {
+    if (this.authService.loggingOut()) {
+      return;
+    }
+    this.logoutModalOpen.set(false);
+    this.authService.logout();
+  }
+
   logout(): void {
     this.userMenuOpen.set(false);
     this.authService.logout();
@@ -182,6 +208,10 @@ export class App {
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
+    if (this.logoutModalOpen()) {
+      this.cancelLogout();
+      return;
+    }
     if (this.userMenuOpen()) {
       this.userMenuOpen.set(false);
     }
