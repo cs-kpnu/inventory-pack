@@ -51,7 +51,7 @@ public static class DatabaseStartupExtensions
                   AND table_name = 'Users'
                   AND column_name = 'AvatarUrl'
             ) THEN
-                ALTER TABLE "Users" ADD COLUMN "AvatarUrl" character varying(1000);
+                ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "AvatarUrl" character varying(1000);
             END IF;
         END $$;
         """;
