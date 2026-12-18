@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { Params, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -15,14 +16,31 @@ import { LedgerApiService } from './ledger-api.service';
 import { LedgerExpansionService } from './ledger-expansion.service';
 import { LedgerSelectionService } from './ledger-selection.service';
 
-const VALID_STATUSES: readonly StatusFilter[] = ['all', 'unregistered', 'partial', 'registered'];
-const VALID_SORT_BY: readonly LedgerSortBy[] = ['rowNumber', 'subaccount', 'name', 'mvo', 'quantity'];
-const VALID_SORT_DIR: readonly SortDirection[] = ['asc', 'desc'];
+const STATUS_BY_LOWER = new Map<string, StatusFilter>([
+  ['all', 'all'],
+  ['unregistered', 'unregistered'],
+  ['partial', 'partial'],
+  ['registered', 'registered'],
+]);
+const SORT_BY_LOWER = new Map<string, LedgerSortBy>([
+  ['rownumber', 'rowNumber'],
+  ['subaccount', 'subaccount'],
+  ['name', 'name'],
+  ['mvo', 'mvo'],
+  ['quantity', 'quantity'],
+]);
+const SORT_DIR_BY_LOWER = new Map<string, SortDirection>([
+  ['asc', 'asc'],
+  ['desc', 'desc'],
+]);
 // 10 is kept while legacy LedgerPagination is still mounted; narrow to [25, 50, 100] in PR 7C.
 const VALID_PAGE_SIZES: readonly number[] = [10, 25, 50, 100];
 const DEFAULT_SORT_BY: LedgerSortBy = 'rowNumber';
 const DEFAULT_SORT_DIR: SortDirection = 'asc';
 const DEFAULT_PAGE_SIZE = 25;
+const MAX_INT32 = 2_147_483_647;
+const DEFAULT_NETWORK_ERROR = 'Сервер не відповідає або зникло підключення до інтернету.';
+const DEFAULT_LOAD_ERROR = 'Не вдалося завантажити каталог. Спробуйте ще раз.';
 
 @Injectable({
   providedIn: 'root',
@@ -172,12 +190,8 @@ export class LedgerEntryService {
             this.selectedId.set(null);
           }
         },
-        error: (err) => {
-          const message =
-            err?.error?.message ||
-            err?.message ||
-            'Сервер не відповідає або зникло підключення до інтернету.';
-          this.error.set(message);
+        error: (err: unknown) => {
+          this.error.set(extractLoadErrorMessage(err));
           this.loading.set(false);
         },
       });
@@ -329,6 +343,13 @@ export class LedgerEntryService {
       this.loading.set(false);
       this.subaccountsLoading.set(false);
       this.error.set(null);
+      this.expansion.clearExpansion();
+      this.entries.set([]);
+      this.totalCount.set(0);
+      this.statusCounts.set({ ...EMPTY_STATUS_COUNTS });
+      this.hasRejectedRows.set(false);
+      this.subaccounts.set([]);
+      this.selectedId.set(null);
       this.initialized = false;
       this.hasLoadedOnce.set(false);
       this.search.set('');
@@ -377,23 +398,20 @@ export class LedgerEntryService {
   syncQueryParams(params: Params): void {
     const rawSearch = (typeof params['search'] === 'string' ? params['search'] : '').trim();
 
-    const rawStatus = typeof params['status'] === 'string' ? params['status'].trim() : '';
-    const nextStatus: StatusFilter = VALID_STATUSES.includes(rawStatus as StatusFilter)
-      ? (rawStatus as StatusFilter)
-      : 'all';
+    const rawStatus =
+      typeof params['status'] === 'string' ? params['status'].trim().toLowerCase() : '';
+    const nextStatus: StatusFilter = STATUS_BY_LOWER.get(rawStatus) ?? 'all';
 
     const nextMvos = parseStringListParam(params['mvo']);
     const nextSubaccounts = parseStringListParam(params['subaccount']);
 
-    const rawSortBy = typeof params['sortBy'] === 'string' ? params['sortBy'].trim() : '';
-    const nextSortBy: LedgerSortBy = VALID_SORT_BY.includes(rawSortBy as LedgerSortBy)
-      ? (rawSortBy as LedgerSortBy)
-      : DEFAULT_SORT_BY;
+    const rawSortBy =
+      typeof params['sortBy'] === 'string' ? params['sortBy'].trim().toLowerCase() : '';
+    const nextSortBy: LedgerSortBy = SORT_BY_LOWER.get(rawSortBy) ?? DEFAULT_SORT_BY;
 
-    const rawSortDir = typeof params['sortDir'] === 'string' ? params['sortDir'].trim() : '';
-    const nextSortDir: SortDirection = VALID_SORT_DIR.includes(rawSortDir as SortDirection)
-      ? (rawSortDir as SortDirection)
-      : DEFAULT_SORT_DIR;
+    const rawSortDir =
+      typeof params['sortDir'] === 'string' ? params['sortDir'].trim().toLowerCase() : '';
+    const nextSortDir: SortDirection = SORT_DIR_BY_LOWER.get(rawSortDir) ?? DEFAULT_SORT_DIR;
 
     const nextPage = parsePositiveIntParam(params['page'], 1);
 
@@ -401,32 +419,6 @@ export class LedgerEntryService {
     const nextPageSize = VALID_PAGE_SIZES.includes(parsedPageSize)
       ? parsedPageSize
       : DEFAULT_PAGE_SIZE;
-
-    const mvosChanged = !this.initialized || !stringArraysEqual(this.selectedMvos(), nextMvos);
-    const changed =
-      !this.initialized ||
-      this.search() !== rawSearch ||
-      this.status() !== nextStatus ||
-      mvosChanged ||
-      !stringArraysEqual(this.selectedSubaccounts(), nextSubaccounts) ||
-      this.sortBy() !== nextSortBy ||
-      this.sortDir() !== nextSortDir ||
-      this.page() !== nextPage ||
-      this.pageSize() !== nextPageSize;
-
-    if (!changed) {
-      return;
-    }
-
-    this.initialized = true;
-    this.search.set(rawSearch);
-    this.status.set(nextStatus);
-    this.selectedMvos.set(nextMvos);
-    this.selectedSubaccounts.set(nextSubaccounts);
-    this.sortBy.set(nextSortBy);
-    this.sortDir.set(nextSortDir);
-    this.page.set(nextPage);
-    this.pageSize.set(nextPageSize);
 
     const isDefaultSort = nextSortBy === DEFAULT_SORT_BY && nextSortDir === DEFAULT_SORT_DIR;
     const hasRedundantDefaults =
@@ -457,6 +449,32 @@ export class LedgerEntryService {
         replaceUrl: true,
       });
     }
+
+    const mvosChanged = !this.initialized || !stringArraysEqual(this.selectedMvos(), nextMvos);
+    const changed =
+      !this.initialized ||
+      this.search() !== rawSearch ||
+      this.status() !== nextStatus ||
+      mvosChanged ||
+      !stringArraysEqual(this.selectedSubaccounts(), nextSubaccounts) ||
+      this.sortBy() !== nextSortBy ||
+      this.sortDir() !== nextSortDir ||
+      this.page() !== nextPage ||
+      this.pageSize() !== nextPageSize;
+
+    if (!changed) {
+      return;
+    }
+
+    this.initialized = true;
+    this.search.set(rawSearch);
+    this.status.set(nextStatus);
+    this.selectedMvos.set(nextMvos);
+    this.selectedSubaccounts.set(nextSubaccounts);
+    this.sortBy.set(nextSortBy);
+    this.sortDir.set(nextSortDir);
+    this.page.set(nextPage);
+    this.pageSize.set(nextPageSize);
 
     if (mvosChanged) {
       this.loadSubaccounts(nextMvos);
@@ -513,6 +531,35 @@ export class LedgerEntryService {
   }
 }
 
+function extractLoadErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 0) {
+      return DEFAULT_NETWORK_ERROR;
+    }
+
+    if (typeof error.error === 'string' && error.error.trim().length > 0) {
+      return error.error.trim();
+    }
+
+    if (error.error && typeof error.error === 'object') {
+      const body = error.error as { detail?: unknown; message?: unknown; title?: unknown };
+      for (const candidate of [body.detail, body.message, body.title]) {
+        if (typeof candidate === 'string' && candidate.trim().length > 0) {
+          return candidate.trim();
+        }
+      }
+    }
+
+    return DEFAULT_LOAD_ERROR;
+  }
+
+  if (error instanceof Error && error.message.trim().length > 0) {
+    return error.message.trim();
+  }
+
+  return DEFAULT_NETWORK_ERROR;
+}
+
 function parsePositiveIntParam(raw: unknown, fallback: number): number {
   if (typeof raw !== 'string') {
     return fallback;
@@ -522,7 +569,7 @@ function parsePositiveIntParam(raw: unknown, fallback: number): number {
     return fallback;
   }
   const parsed = Number.parseInt(trimmed, 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= MAX_INT32 ? parsed : fallback;
 }
 
 function parseStringListParam(raw: unknown): string[] {

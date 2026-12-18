@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
@@ -270,12 +270,100 @@ describe('LedgerEntryService', () => {
       },
     });
 
-    // Error state disables isCatalogEmpty and stores readable message
-    apiMock.getEntries.mockReturnValueOnce(throwError(() => new Error('Network down')));
+    // HttpErrorResponse status 0 -> Ukrainian network error (not raw Angular message)
+    apiMock.getEntries.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 0, statusText: 'Unknown Error', url: '/api/ledger-entries' })),
+    );
     service.loadEntries();
     expect(service.loading()).toBe(false);
-    expect(service.error()).toBe('Network down');
+    expect(service.error()).toBe('Сервер не відповідає або зникло підключення до інтернету.');
     expect(service.isCatalogEmpty()).toBe(false);
+
+    // HttpErrorResponse 400 with plain string body
+    apiMock.getEntries.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 400, error: 'Page must be >= 1.' })),
+    );
+    service.loadEntries();
+    expect(service.error()).toBe('Page must be >= 1.');
+
+    // HttpErrorResponse 400 with ProblemDetails.detail
+    apiMock.getEntries.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 400, error: { detail: 'Некоректний фільтр.' } })),
+    );
+    service.loadEntries();
+    expect(service.error()).toBe('Некоректний фільтр.');
+
+    // HttpErrorResponse 502 with empty body -> Ukrainian generic load error
+    apiMock.getEntries.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 502, statusText: 'Bad Gateway', error: null })),
+    );
+    service.loadEntries();
+    expect(service.error()).toBe('Не вдалося завантажити каталог. Спробуйте ще раз.');
+  });
+
+  it('normalizes dirty/redundant URL params even when normalized state is unchanged and handles case-insensitive/Int32 bounds', () => {
+    const { service, navSpy, apiMock } = setupService();
+
+    // Initial clean load
+    service.syncQueryParams({});
+    expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
+    navSpy.mockClear();
+
+    // Redundant defaults when state has not changed -> replaces URL without reloading entries
+    service.syncQueryParams({ page: '1', status: 'all', search: '   ' });
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: {
+        search: null,
+        status: null,
+        mvo: null,
+        subaccount: null,
+        sortBy: null,
+        sortDir: null,
+        page: null,
+        pageSize: null,
+      },
+      replaceUrl: true,
+    });
+    expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
+
+    // Case-insensitive status/sortBy/sortDir & page > Int32 max are canonicalized
+    navSpy.mockClear();
+    service.syncQueryParams({
+      status: 'Partial',
+      sortBy: 'RowNumber',
+      sortDir: 'DESC',
+      page: '99999999999',
+    });
+    expect(service.status()).toBe('partial');
+    expect(service.sortBy()).toBe('rowNumber');
+    expect(service.sortDir()).toBe('desc');
+    expect(service.page()).toBe(1);
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: expect.objectContaining({
+        status: 'partial',
+        sortBy: 'rowNumber',
+        sortDir: 'desc',
+        page: null,
+      }),
+      replaceUrl: true,
+    });
+
+    // Prototype property names do not break lookup
+    service.syncQueryParams({ status: 'toString', sortBy: 'constructor', sortDir: 'valueOf' });
+    expect(service.status()).toBe('all');
+    expect(service.sortBy()).toBe('rowNumber');
+    expect(service.sortDir()).toBe('asc');
+
+    // Duplicate case-variant MVO in URL when already filtered to that MVO cleans URL without reloading
+    service.syncQueryParams({ mvo: ['Косінов С.В.'] });
+    apiMock.getEntries.mockClear();
+    navSpy.mockClear();
+    service.syncQueryParams({ mvo: ['Косінов С.В.', 'косінов с.в.'] });
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: expect.objectContaining({ mvo: ['Косінов С.В.'] }),
+      replaceUrl: true,
+    });
+    expect(apiMock.getEntries).not.toHaveBeenCalled();
   });
 
   it('cancels stale facet requests for loadMvos and loadSubaccounts', () => {
@@ -309,9 +397,26 @@ describe('LedgerEntryService', () => {
   it('resets state cleanly after import both off and on /catalog', () => {
     const { service, router, navSpy, apiMock } = setupService();
 
-    // Off /catalog: resets signals and marks service uninitialized without navigating
+    // Off /catalog: resets signals and stale cached data/facets without navigating
+    const populatedEntry = makeEntry({ id: 'old-1' });
+    apiMock.getEntries.mockReturnValueOnce(
+      of(
+        makeResponse([populatedEntry], {
+          totalCount: 5,
+          hasRejectedRows: true,
+          statusCounts: { all: 5, unregistered: 2, partial: 1, registered: 2 },
+        }),
+      ),
+    );
+    apiMock.getSubaccounts.mockReturnValueOnce(of([{ subaccount: '1014', ledgerEntryCount: 5 }]));
+
     vi.spyOn(router, 'url', 'get').mockReturnValue('/rejected');
     service.syncQueryParams({ search: 'стіл', mvo: ['А'] });
+    service.expansion.expandRow('old-1');
+    expect(service.entries().length).toBe(1);
+    expect(service.subaccounts().length).toBe(1);
+    expect(service.selectedId()).toBe('old-1');
+
     apiMock.getEntries.mockClear();
     apiMock.getMvos.mockClear();
     navSpy.mockClear();
@@ -319,6 +424,13 @@ describe('LedgerEntryService', () => {
     service.resetAfterImport();
     expect(service.search()).toBe('');
     expect(service.selectedMvos()).toEqual([]);
+    expect(service.entries()).toEqual([]);
+    expect(service.totalCount()).toBe(0);
+    expect(service.statusCounts()).toEqual(EMPTY_STATUS_COUNTS);
+    expect(service.hasRejectedRows()).toBe(false);
+    expect(service.subaccounts()).toEqual([]);
+    expect(service.selectedId()).toBeNull();
+    expect(service.expansion.isRowExpanded('old-1')).toBe(false);
     expect(service.hasLoadedOnce()).toBe(false);
     expect(apiMock.getMvos).toHaveBeenCalledTimes(1);
     expect(navSpy).not.toHaveBeenCalled();
