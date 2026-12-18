@@ -155,14 +155,15 @@ public sealed class GetRejectedRowsHandlerTests
             SortBy: RejectedRowSortBy.Quantity, SortDir: RejectedRowSortDirection.Desc));
         Assert.Equal([30, 20, 40, 50, 10, 60], qtyDesc.Items.Select(i => i.RowNumber).ToArray());
 
-        // Name (RawText) asc and desc
+        // Name (RawText) trims leading whitespace and places empty/whitespace RawText last in both asc and desc.
+        // Non-empty trimmed order: 10 ("Блок..."), 40 ("Монітор..."), 20 ("Ноутбук..."), 50 ("Проєктор..."), 30 ("Стіл..."), 60 ("   " -> last).
         var nameAsc = await handler.HandleAsync(new RejectedRowListQuery(
             SortBy: RejectedRowSortBy.Name, SortDir: RejectedRowSortDirection.Asc));
+        Assert.Equal([10, 40, 20, 50, 30, 60], nameAsc.Items.Select(i => i.RowNumber).ToArray());
+
         var nameDesc = await handler.HandleAsync(new RejectedRowListQuery(
             SortBy: RejectedRowSortBy.Name, SortDir: RejectedRowSortDirection.Desc));
-        Assert.Equal(
-            nameAsc.Items.Select(i => i.RowNumber).Reverse().ToArray(),
-            nameDesc.Items.Select(i => i.RowNumber).ToArray());
+        Assert.Equal([30, 50, 20, 40, 10, 60], nameDesc.Items.Select(i => i.RowNumber).ToArray());
 
         // Out-of-range page returns empty items with accurate counts
         var outOfRange = await handler.HandleAsync(new RejectedRowListQuery(Page: 5, PageSize: 25));
@@ -218,13 +219,28 @@ public sealed class GetRejectedRowsHandlerTests
             null, "0", null, null, null, null, 1, 25, handler, CancellationToken.None));
 
         Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetPagedAsync(
+            null, "1,2", null, null, null, null, 1, 25, handler, CancellationToken.None));
+
+        Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetPagedAsync(
+            null, "MissingContext,RepeatedCodeWithinRow", null, null, null, null, 1, 25, handler, CancellationToken.None));
+
+        Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetPagedAsync(
             null, "UnknownReason", null, null, null, null, 1, 25, handler, CancellationToken.None));
 
         Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetPagedAsync(
             null, null, null, null, null, null, 0, 25, handler, CancellationToken.None));
 
         Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetPagedAsync(
+            null, null, null, null, null, null, 1, 0, handler, CancellationToken.None));
+
+        Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetPagedAsync(
             null, null, null, null, null, null, 1, 101, handler, CancellationToken.None));
+
+        var exactMax = Enumerable.Range(1, RejectedRowsEndpoints.MaxFilterValues)
+            .Select(i => $"VAL-{i}")
+            .ToArray();
+        Assert.IsType<Ok<RejectedRowListResponse>>(await RejectedRowsEndpoints.GetPagedAsync(
+            null, null, exactMax, exactMax, null, null, 1, 25, handler, CancellationToken.None));
 
         var tooMany = Enumerable.Range(1, RejectedRowsEndpoints.MaxFilterValues + 1)
             .Select(i => $"MVO-{i}")
@@ -232,6 +248,9 @@ public sealed class GetRejectedRowsHandlerTests
 
         Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetPagedAsync(
             null, null, tooMany, null, null, null, 1, 25, handler, CancellationToken.None));
+
+        Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetPagedAsync(
+            null, null, null, tooMany, null, null, 1, 25, handler, CancellationToken.None));
 
         Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetSubaccountsAsync(
             tooMany, subHandler, CancellationToken.None));
@@ -345,7 +364,7 @@ public sealed class GetRejectedRowsHandlerTests
         var row10 = new RejectedRow
         {
             RowNumber = 10,
-            RawText = "Блок живлення 500W",
+            RawText = "  Блок живлення 500W",
             Subaccount = "1014",
             Mvo = "Косінов С.В.",
             Quantity = 0m,
@@ -390,7 +409,7 @@ public sealed class GetRejectedRowsHandlerTests
         var row60 = new RejectedRow
         {
             RowNumber = 60,
-            RawText = "Аудиторна дошка",
+            RawText = "   ",
             Subaccount = null,
             Mvo = null,
             Quantity = null,

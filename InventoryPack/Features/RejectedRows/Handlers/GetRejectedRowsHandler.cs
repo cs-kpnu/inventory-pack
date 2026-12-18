@@ -20,7 +20,9 @@ public class GetRejectedRowsHandler(AppDbContext db)
 
         var baseQuery = BuildBaseQuery(request.Search, normalizedMvos, normalizedSubaccounts);
         var matchingWithoutReasonCount = await baseQuery.CountAsync(ct);
-        var reasonCounts = await LoadReasonCountsAsync(baseQuery, ct);
+        var reasonCounts = matchingWithoutReasonCount == 0
+            ? new Dictionary<string, int>()
+            : await LoadReasonCountsAsync(baseQuery, ct);
 
         var totalCount = request.Reason is null
             ? matchingWithoutReasonCount
@@ -103,8 +105,10 @@ public class GetRejectedRowsHandler(AppDbContext db)
                 : query.OrderBy(r => r.Subaccount == null || r.Subaccount.Trim() == "")
                     .ThenBy(r => r.Subaccount == null || r.Subaccount.Trim() == "" ? null : r.Subaccount.Trim()),
             RejectedRowSortBy.Name => desc
-                ? query.OrderByDescending(r => r.RawText)
-                : query.OrderBy(r => r.RawText),
+                ? query.OrderBy(r => r.RawText.Trim() == "")
+                    .ThenByDescending(r => r.RawText.Trim() == "" ? null : r.RawText.Trim())
+                : query.OrderBy(r => r.RawText.Trim() == "")
+                    .ThenBy(r => r.RawText.Trim() == "" ? null : r.RawText.Trim()),
             RejectedRowSortBy.Mvo => desc
                 ? query.OrderBy(r => r.Mvo == null || r.Mvo.Trim() == "")
                     .ThenByDescending(r => r.Mvo == null || r.Mvo.Trim() == "" ? null : r.Mvo.Trim())

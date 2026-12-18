@@ -1,4 +1,3 @@
-using System.Globalization;
 using InventoryPack.Data.Entities;
 using InventoryPack.Features.RejectedRows.Handlers;
 using Microsoft.AspNetCore.Mvc;
@@ -126,27 +125,33 @@ public static class RejectedRowsEndpoints
             return true;
         }
 
-        var trimmed = raw.Trim();
-        if (string.Equals(trimmed, "all", StringComparison.OrdinalIgnoreCase))
+        switch (raw.Trim().ToLowerInvariant())
         {
-            reason = null;
-            return true;
+            case "all":
+                reason = null;
+                return true;
+            case "novalidcodes":
+                reason = RejectionReason.NoValidCodes;
+                return true;
+            case "missingcontext":
+                reason = RejectionReason.MissingContext;
+                return true;
+            case "repeatedcodewithinrow":
+                reason = RejectionReason.RepeatedCodeWithinRow;
+                return true;
+            case "codequantitymismatch":
+                reason = RejectionReason.CodeQuantityMismatch;
+                return true;
+            case "invalidquantity":
+                reason = RejectionReason.InvalidQuantity;
+                return true;
+            case "conflictingnamesforcode":
+                reason = RejectionReason.ConflictingNamesForCode;
+                return true;
+            default:
+                reason = null;
+                return false;
         }
-
-        if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
-        {
-            reason = null;
-            return false;
-        }
-
-        if (Enum.TryParse<RejectionReason>(trimmed, true, out var parsed) && Enum.IsDefined(parsed))
-        {
-            reason = parsed;
-            return true;
-        }
-
-        reason = null;
-        return false;
     }
 
     private static bool TryParseSortBy(string? raw, out RejectedRowSortBy sortBy)

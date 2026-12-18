@@ -11,23 +11,25 @@ public class GetRejectedRowMvosHandler(AppDbContext db)
 
     public async Task<IReadOnlyList<RejectedRowMvoSummaryDto>> HandleAsync(CancellationToken ct = default)
     {
-        var rawMvos = await db.RejectedRows
+        var groupedRaw = await db.RejectedRows
             .AsNoTracking()
             .Where(r => r.Mvo != null && r.Mvo.Trim() != "")
-            .Select(r => r.Mvo!)
+            .GroupBy(r => r.Mvo!)
+            .Select(g => new { Value = g.Key, Count = g.Count() })
             .ToListAsync(ct);
 
-        return rawMvos
-            .Select(MvoNormalizer.Normalize)
-            .OfType<string>()
-            .GroupBy(mvo => mvo, StringComparer.OrdinalIgnoreCase)
+        return groupedRaw
+            .Select(x => (Normalized: MvoNormalizer.Normalize(x.Value), x.Count))
+            .Where(x => x.Normalized is not null)
+            .GroupBy(x => x.Normalized!, StringComparer.OrdinalIgnoreCase)
             .Select(group => new RejectedRowMvoSummaryDto(
                 Mvo: group
-                    .GroupBy(v => v, StringComparer.Ordinal)
-                    .OrderByDescending(v => v.Count())
-                    .ThenBy(v => v.Key, StringComparer.Ordinal)
-                    .First().Key,
-                RejectedRowCount: group.Count()))
+                    .GroupBy(v => v.Normalized!, StringComparer.Ordinal)
+                    .Select(variant => new { Value = variant.Key, Count = variant.Sum(x => x.Count) })
+                    .OrderByDescending(v => v.Count)
+                    .ThenBy(v => v.Value, StringComparer.Ordinal)
+                    .First().Value,
+                RejectedRowCount: group.Sum(x => x.Count)))
             .OrderBy(item => item.Mvo, UkrainianComparer)
             .ThenBy(item => item.Mvo, StringComparer.Ordinal)
             .ToList();

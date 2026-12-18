@@ -24,12 +24,12 @@ internal static class RejectedRowFilterExtensions
 
         foreach (var raw in values)
         {
-            var item = MvoNormalizer.Normalize(raw);
-            if (item is null)
+            if (string.IsNullOrWhiteSpace(raw))
             {
                 continue;
             }
 
+            var item = raw.Trim();
             seen ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (seen.Add(item))
             {

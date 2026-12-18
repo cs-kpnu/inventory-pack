@@ -16,21 +16,23 @@ public class GetRejectedRowSubaccountsHandler(AppDbContext db)
             .Where(r => r.Subaccount != null && r.Subaccount.Trim() != "")
             .WhereEqualsAnyIgnoreCase(r => r.Mvo, normalizedMvos, checkNotNull: true);
 
-        var rawSubaccounts = await query
-            .Select(r => r.Subaccount!)
+        var groupedRaw = await query
+            .GroupBy(r => r.Subaccount!)
+            .Select(g => new { Value = g.Key, Count = g.Count() })
             .ToListAsync(ct);
 
-        return rawSubaccounts
-            .Select(sub => sub.Trim())
-            .Where(sub => sub.Length > 0)
-            .GroupBy(sub => sub, StringComparer.OrdinalIgnoreCase)
+        return groupedRaw
+            .Select(x => (Normalized: x.Value.Trim(), x.Count))
+            .Where(x => x.Normalized.Length > 0)
+            .GroupBy(x => x.Normalized, StringComparer.OrdinalIgnoreCase)
             .Select(group => new RejectedRowSubaccountSummaryDto(
                 Subaccount: group
-                    .GroupBy(v => v, StringComparer.Ordinal)
-                    .OrderByDescending(v => v.Count())
-                    .ThenBy(v => v.Key, StringComparer.Ordinal)
-                    .First().Key,
-                RejectedRowCount: group.Count()))
+                    .GroupBy(v => v.Normalized, StringComparer.Ordinal)
+                    .Select(variant => new { Value = variant.Key, Count = variant.Sum(x => x.Count) })
+                    .OrderByDescending(v => v.Count)
+                    .ThenBy(v => v.Value, StringComparer.Ordinal)
+                    .First().Value,
+                RejectedRowCount: group.Sum(x => x.Count)))
             .OrderBy(item => item.Subaccount, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.Subaccount, StringComparer.Ordinal)
             .ToList();
