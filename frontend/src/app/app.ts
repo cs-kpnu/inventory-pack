@@ -1,4 +1,4 @@
-import { Component, computed, HostListener, inject, signal } from '@angular/core';
+import { Component, computed, effect, HostListener, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -43,6 +43,7 @@ export class App {
   readonly ledgerService = inject(LedgerEntryService);
   readonly mobileChrome = inject(MobileChromeService);
   readonly userMenuOpen = signal(false);
+  readonly avatarLoadFailed = signal(false);
   readonly importingExcel = signal(false);
   readonly importNotice = signal<{
     kind: 'success' | 'warning' | 'error';
@@ -68,6 +69,37 @@ export class App {
   readonly isCatalogTabActive = computed(
     () => this.currentPath() === '/catalog' || this.currentPath().startsWith('/catalog/'),
   );
+
+  readonly userAvatarUrl = computed(() => {
+    if (this.avatarLoadFailed()) {
+      return null;
+    }
+    const raw = this.authService.currentUser()?.avatarUrl?.trim();
+    return raw ? raw : null;
+  });
+
+  readonly userInitials = computed(() => {
+    const source = this.authService.displayName().trim();
+    if (!source) {
+      return '?';
+    }
+    const parts = source.split(/[\s@._-]+/).filter((part) => part.length > 0);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return source.slice(0, 2).toUpperCase();
+  });
+
+  constructor() {
+    effect(() => {
+      this.authService.currentUser()?.avatarUrl;
+      this.avatarLoadFailed.set(false);
+    });
+  }
+
+  onAvatarError(): void {
+    this.avatarLoadFailed.set(true);
+  }
 
   uploadExcel(event: Event): void {
     const input = event.target as HTMLInputElement;

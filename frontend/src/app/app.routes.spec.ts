@@ -322,4 +322,35 @@ describe('App Routes', () => {
     appFixture.detectChanges();
     expect(bottomNav.className).toContain('bg-[#14161A]');
   });
+
+  it('renders Google avatar image with no-referrer, falls back to initials on error, and resets when avatarUrl changes', async () => {
+    const appFixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/catalog');
+
+    authUserSignal.set({
+      ...adminUser,
+      avatarUrl: 'https://lh3.googleusercontent.com/a/first-avatar',
+    });
+    appFixture.detectChanges();
+
+    const header = appFixture.nativeElement.querySelector('header') as HTMLElement;
+    const img = header.querySelector('[data-user-menu] img') as HTMLImageElement | null;
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(header.querySelector('[data-avatar-initials]')).toBeNull();
+
+    img!.dispatchEvent(new Event('error'));
+    appFixture.detectChanges();
+    expect(header.querySelector('[data-user-menu] img')).toBeNull();
+    const initials = header.querySelector('[data-avatar-initials]') as HTMLElement | null;
+    expect(initials?.textContent?.trim()).toBe('АТ');
+
+    authUserSignal.set({
+      ...adminUser,
+      avatarUrl: 'https://lh3.googleusercontent.com/a/second-avatar',
+    });
+    appFixture.detectChanges();
+    expect(header.querySelector('[data-user-menu] img')).not.toBeNull();
+  });
 });
