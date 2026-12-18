@@ -273,14 +273,49 @@ describe('App Routes', () => {
     const userMenuButton = header.querySelector('[data-user-menu] button') as HTMLButtonElement;
     userMenuButton.click();
     appFixture.detectChanges();
+    expect(header.textContent).toContain(adminUser.email);
     expect(header.textContent).toContain('Адміністратор');
-    expect(header.textContent).toContain('Вийти');
+    expect(header.textContent).toContain('Вийти з акаунта');
+
+    // Clicking "Вийти з акаунта" opens confirmation modal without calling logout immediately
+    const logoutMenuItem = header.querySelector('[role="menuitem"]') as HTMLButtonElement;
+    logoutMenuItem.click();
+    appFixture.detectChanges();
+    expect(logoutSpy).not.toHaveBeenCalled();
+    expect(appFixture.nativeElement.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Вийти з облікового запису?',
+    );
+
+    const cancelBtn = appFixture.nativeElement.querySelector(
+      '[data-logout-cancel]',
+    ) as HTMLButtonElement;
+    cancelBtn.click();
+    appFixture.detectChanges();
+    expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(logoutSpy).not.toHaveBeenCalled();
+
+    // Pressing Escape dismisses the modal; clicking confirm invokes logout
+    userMenuButton.click();
+    appFixture.detectChanges();
+    (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+    appFixture.detectChanges();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    appFixture.detectChanges();
+    expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+
+    userMenuButton.click();
+    appFixture.detectChanges();
+    (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+    appFixture.detectChanges();
+    (appFixture.nativeElement.querySelector('[data-logout-confirm]') as HTMLButtonElement).click();
+    appFixture.detectChanges();
+    expect(logoutSpy).toHaveBeenCalledTimes(1);
+    expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
 
     authUserSignal.set(operatorUser);
     appFixture.detectChanges();
     expect(header.textContent).not.toContain('Завантажити Excel');
     expect(header.textContent).toContain('Оператор Тест');
-    expect(header.textContent).toContain('Оператор');
 
     authUserSignal.set(null);
     appFixture.detectChanges();
