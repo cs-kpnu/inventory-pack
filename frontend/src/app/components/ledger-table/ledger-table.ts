@@ -310,16 +310,22 @@ export class LedgerTable {
   }
 
   handleKeyDown(event: KeyboardEvent): void {
-    const target = event.target as HTMLElement | null;
+    const target = event.target;
     if (
-      !target ||
-      target.tagName === 'INPUT' ||
-      target.tagName === 'SELECT' ||
-      target.tagName === 'TEXTAREA' ||
-      target.tagName === 'BUTTON' ||
-      target.tagName === 'A' ||
-      target.isContentEditable ||
-      target.closest('[role="dialog"], [role="menu"], [role="listbox"]') ||
+      target instanceof HTMLElement &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'SELECT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'BUTTON' ||
+        target.tagName === 'A' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+
+    if (
+      (target instanceof Element &&
+        target.closest('[role="dialog"], [role="menu"], [role="listbox"]')) ||
       document.querySelector('[role="dialog"]')
     ) {
       return;

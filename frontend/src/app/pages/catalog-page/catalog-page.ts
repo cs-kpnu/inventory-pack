@@ -23,7 +23,11 @@ import {
   RegisteredAssetDto,
   StatusFilter,
 } from '../../models/ledger-entry.model';
-import { AssetImportService, ExcelImportProgress } from '../../services/asset-import.service';
+import {
+  AssetImportResponse,
+  AssetImportService,
+  ExcelImportProgress,
+} from '../../services/asset-import.service';
 import { AssetPrintService } from '../../services/asset-print.service';
 import { AuthService } from '../../services/auth.service';
 import { LedgerEntryService } from '../../services/ledger-entry.service';
@@ -49,7 +53,7 @@ const STATUS_OPTIONS: readonly { value: StatusFilter; label: string }[] = [
 ];
 
 const CONTEXT_MENU_WIDTH = 275;
-const CONTEXT_MENU_HEIGHT = 250;
+const CONTEXT_MENU_HEIGHT = 288;
 
 @Component({
   selector: 'app-catalog-page',
@@ -116,6 +120,7 @@ export class CatalogPage {
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private dragDepth = 0;
   private doneTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingImportResult: AssetImportResponse | null = null;
 
   readonly mvoOptions = computed<D3MultiSelectOption[]>(() =>
     this.ledgerService.mvos().map((item) => ({
@@ -173,7 +178,9 @@ export class CatalogPage {
 
     this.route.queryParams.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.cancelPendingSearch();
+      this.closeMenus();
       this.ledgerService.syncQueryParams(params);
+      this.searchDraft.set(this.ledgerService.search());
     });
 
     this.destroyRef.onDestroy(() => {
@@ -182,6 +189,7 @@ export class CatalogPage {
         clearTimeout(this.doneTimer);
         this.doneTimer = null;
       }
+      this.finalizePendingImport();
     });
   }
 
@@ -218,6 +226,14 @@ export class CatalogPage {
     this.cancelPendingSearch();
     this.searchDraft.set('');
     this.ledgerService.resetFilters();
+  }
+
+  goToFirstPage(): void {
+    if (this.ledgerService.page() > 1) {
+      this.ledgerService.setPage(1);
+    } else {
+      this.ledgerService.loadEntries();
+    }
   }
 
   refreshCatalog(): void {
@@ -390,20 +406,12 @@ export class CatalogPage {
         next: (event) => {
           this.inlineUploadProgress.set(event);
           if (event.stage === 'done' && event.response) {
-            const result = event.response;
+            this.pendingImportResult = event.response;
             this.doneTimer = setTimeout(() => {
               this.doneTimer = null;
               this.inlineUploadBusy.set(false);
               this.inlineUploadProgress.set(null);
-              this.ledgerService.resetAfterImport();
-
-              const detail = `Імпортовано рядків: ${result.importedLedgerEntries}. Відхилено: ${result.rejectedRows}.`;
-              this.toastService.showSuccess({
-                title: 'Імпорт Excel завершено',
-                detail,
-                actionLabel: result.rejectedRows > 0 ? 'Переглянути відхилені →' : undefined,
-                actionRoute: result.rejectedRows > 0 ? '/rejected' : undefined,
-              });
+              this.finalizePendingImport();
             }, 350);
           }
         },
@@ -435,6 +443,23 @@ export class CatalogPage {
       event.stopPropagation();
       this.contextMenuPos.set(null);
     }
+  }
+
+  private finalizePendingImport(): void {
+    const result = this.pendingImportResult;
+    if (!result) {
+      return;
+    }
+    this.pendingImportResult = null;
+    this.ledgerService.resetAfterImport();
+
+    const detail = `Імпортовано рядків: ${result.importedLedgerEntries}. Відхилено: ${result.rejectedRows}.`;
+    this.toastService.showSuccess({
+      title: 'Імпорт Excel завершено',
+      detail,
+      actionLabel: result.rejectedRows > 0 ? 'Переглянути відхилені →' : undefined,
+      actionRoute: result.rejectedRows > 0 ? '/rejected' : undefined,
+    });
   }
 
   private cancelPendingSearch(): void {

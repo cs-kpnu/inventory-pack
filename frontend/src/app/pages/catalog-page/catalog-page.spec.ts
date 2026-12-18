@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 import { AuthUserDto } from '../../models/auth.model';
 import { LedgerEntryListResponse, LedgerEntrySummaryDto } from '../../models/ledger-entry.model';
 import { AssetImportService, ExcelImportProgress } from '../../services/asset-import.service';
+import { AssetPrintService } from '../../services/asset-print.service';
 import { AuthService } from '../../services/auth.service';
 import { LedgerApiService } from '../../services/ledger-api.service';
 import { LedgerSelectionService } from '../../services/ledger-selection.service';
@@ -312,6 +313,156 @@ describe('CatalogPage (PR 7C)', () => {
       ['/catalog'],
       expect.objectContaining({
         queryParams: expect.objectContaining({ search: 'стіл' }),
+      }),
+    );
+  });
+
+  it('finalizes resetAfterImport and success toast if component is destroyed during 350ms doneTimer', () => {
+    vi.useFakeTimers();
+    const { fixture, entries$, importMock, toast } = setupPage(adminUser);
+    entries$.next(
+      makeResponse([], { statusCounts: { all: 0, unregistered: 0, partial: 0, registered: 0 } }),
+    );
+    fixture.detectChanges();
+
+    const progress$ = new Subject<ExcelImportProgress>();
+    importMock.importExcelWithProgress.mockReturnValueOnce(progress$.asObservable());
+    const resetSpy = vi
+      .spyOn(fixture.componentInstance.ledgerService, 'resetAfterImport')
+      .mockImplementation(() => {});
+    const showSuccessSpy = vi.spyOn(toast, 'showSuccess');
+
+    fixture.componentInstance.handleInlineFile(
+      new File(['xlsx'], 'inventory.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    );
+    progress$.next({
+      stage: 'done',
+      percent: 100,
+      loadedKb: 8,
+      totalKb: 8,
+      fileName: 'inventory.xlsx',
+      response: { importedLedgerEntries: 5, rejectedRows: 0 },
+    });
+
+    // Navigate away before 350ms timer completes
+    fixture.destroy();
+    expect(resetSpy).toHaveBeenCalledTimes(1);
+    expect(showSuccessSpy).toHaveBeenCalledTimes(1);
+
+    // Timer must not double-fire
+    vi.advanceTimersByTime(500);
+    expect(resetSpy).toHaveBeenCalledTimes(1);
+    expect(showSuccessSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles out-of-range page without filters via "На першу сторінку" button', () => {
+    const { fixture, entries$, queryParams$, navSpy } = setupPage(adminUser);
+    queryParams$.next({ page: '99' });
+    entries$.next(
+      makeResponse([], {
+        page: 99,
+        totalCount: 8,
+        statusCounts: { all: 8, unregistered: 8, partial: 0, registered: 0 },
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('На цій сторінці записів немає');
+    const goFirstBtn = fixture.nativeElement.querySelector(
+      '[data-go-first-page]',
+    ) as HTMLButtonElement;
+    expect(goFirstBtn).not.toBeNull();
+
+    navSpy.mockClear();
+    goFirstBtn.click();
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: expect.objectContaining({ page: null }),
+    });
+  });
+
+  it('resets searchDraft and closes floating context menu when queryParams change mid-debounce, and clamps menu position', () => {
+    vi.useFakeTimers();
+    const { fixture, entries$, queryParams$ } = setupPage(adminUser);
+    entries$.next(makeResponse([makeEntry()]));
+    fixture.detectChanges();
+
+    const searchInput = fixture.nativeElement.querySelector(
+      '[data-catalog-search]',
+    ) as HTMLInputElement;
+    searchInput.value = 'стіл';
+    searchInput.dispatchEvent(new Event('input'));
+    fixture.componentInstance.openContextMenu({ x: 9999, y: 9999 });
+    fixture.detectChanges();
+
+    const clamped = fixture.componentInstance.clampedContextMenu();
+    expect(clamped).toEqual({
+      left: Math.max(8, window.innerWidth - 275),
+      top: Math.max(8, window.innerHeight - 288),
+    });
+
+    // Route changes (e.g. clicking a status filter or Back/Forward) before debounce fires
+    queryParams$.next({ status: 'registered' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.searchDraft()).toBe('');
+    expect(fixture.componentInstance.contextMenuPos()).toBeNull();
+  });
+
+  it('shows success and error toasts for updatePrintMarks and supports aria-sort + keyboard row navigation with dialog guard', async () => {
+    const { fixture, entries$, toast } = setupPage(adminUser);
+    const first = makeEntry({ id: 'e-1', sourceRowNumber: 1, name: 'Альфа' });
+    const second = makeEntry({ id: 'e-2', sourceRowNumber: 2, name: 'Бета' });
+    entries$.next(makeResponse([first, second], { totalCount: 2 }));
+    fixture.detectChanges();
+
+    // aria-sort reflects active sort column
+    const rowNumTh = fixture.nativeElement.querySelector('th[aria-sort]') as HTMLElement;
+    expect(rowNumTh.getAttribute('aria-sort')).toBe('ascending');
+
+    // ArrowDown moves selection from e-1 to e-2
+    expect(fixture.componentInstance.ledgerService.selectedId()).toBe('e-1');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(fixture.componentInstance.ledgerService.selectedId()).toBe('e-2');
+
+    // Dialog open blocks ArrowUp/ArrowDown from moving table selection behind the modal
+    const fakeDialog = document.createElement('div');
+    fakeDialog.setAttribute('role', 'dialog');
+    document.body.appendChild(fakeDialog);
+    try {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      expect(fixture.componentInstance.ledgerService.selectedId()).toBe('e-2');
+    } finally {
+      fakeDialog.remove();
+    }
+
+    // updatePrintMarks -> success toast and error toast
+    const printService = TestBed.inject(AssetPrintService);
+    const showSuccessSpy = vi.spyOn(toast, 'showSuccess');
+    const showErrorSpy = vi.spyOn(toast, 'showError');
+    const confirmSpy = vi.spyOn(printService, 'setPrintConfirmation');
+
+    confirmSpy.mockImplementationOnce(async () => {
+      printService.message.set('Оновлено 2 об’єкти');
+      return true;
+    });
+    await fixture.componentInstance.updatePrintMarks(true);
+    expect(showSuccessSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Позначено надрукованими',
+        detail: 'Оновлено 2 об’єкти',
+      }),
+    );
+
+    confirmSpy.mockImplementationOnce(async () => {
+      printService.error.set('Сервер повернув 500');
+      return false;
+    });
+    await fixture.componentInstance.updatePrintMarks(false);
+    expect(showErrorSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Помилка оновлення позначок',
+        detail: 'Сервер повернув 500',
       }),
     );
   });
