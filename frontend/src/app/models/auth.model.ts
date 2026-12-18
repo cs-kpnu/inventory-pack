@@ -5,6 +5,7 @@ export interface AuthUserDto {
   email: string;
   displayName: string | null;
   role: UserRole;
+  avatarUrl?: string | null;
 }
 
 export interface AuthMeResponse {
