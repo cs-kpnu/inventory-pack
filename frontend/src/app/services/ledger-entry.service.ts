@@ -33,8 +33,7 @@ const SORT_DIR_BY_LOWER = new Map<string, SortDirection>([
   ['asc', 'asc'],
   ['desc', 'desc'],
 ]);
-// 10 is kept while legacy LedgerPagination is still mounted; narrow to [25, 50, 100] in PR 7C.
-const VALID_PAGE_SIZES: readonly number[] = [10, 25, 50, 100];
+const VALID_PAGE_SIZES: readonly number[] = [25, 50, 100];
 const DEFAULT_SORT_BY: LedgerSortBy = 'rowNumber';
 const DEFAULT_SORT_DIR: SortDirection = 'asc';
 const DEFAULT_PAGE_SIZE = 25;
@@ -67,8 +66,6 @@ export class LedgerEntryService {
   readonly status = signal<StatusFilter>('all');
   readonly selectedMvos = signal<string[]>([]);
   readonly selectedSubaccounts = signal<string[]>([]);
-  // Temporary single-MVO compatibility shim for legacy LedgerToolbar (removed in PR 7C).
-  readonly mvo = computed(() => this.selectedMvos()[0] ?? '');
   readonly sortBy = signal<LedgerSortBy>(DEFAULT_SORT_BY);
   readonly sortDir = signal<SortDirection>(DEFAULT_SORT_DIR);
 
@@ -277,12 +274,6 @@ export class LedgerEntryService {
     if (this.status() !== status) {
       this.updateUrl({ status, page: 1 });
     }
-  }
-
-  // Temporary single-MVO compatibility shim for legacy LedgerToolbar (removed in PR 7C).
-  setMvo(mvo: string): void {
-    const trimmed = mvo.trim();
-    this.setMvos(trimmed ? [trimmed] : []);
   }
 
   setMvos(mvos: readonly string[]): void {

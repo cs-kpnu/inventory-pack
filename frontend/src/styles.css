@@ -107,9 +107,7 @@ body {
   nav[aria-label="Мобільна навігація"],
   app-root > div > div,
   main > div,
-  app-ledger-toolbar > div,
   app-ledger-table,
-  app-ledger-pagination,
   .print-dialog-backdrop,
   .print-dialog-header,
   .print-dialog-settings,
@@ -126,7 +124,6 @@ body {
   app-catalog-page,
   app-desktop-only-gate,
   .desktop-only-gate-content,
-  app-ledger-toolbar,
   app-asset-print-dialog,
   .print-dialog-modal {
     display: block !important;
@@ -159,7 +156,6 @@ body {
   html[data-print-kind="checklist"] app-catalog-page,
   html[data-print-kind="checklist"] app-desktop-only-gate,
   html[data-print-kind="checklist"] .desktop-only-gate-content,
-  html[data-print-kind="checklist"] app-ledger-toolbar,
   html[data-print-kind="checklist"] app-asset-print-dialog {
     width: 100% !important;
   }

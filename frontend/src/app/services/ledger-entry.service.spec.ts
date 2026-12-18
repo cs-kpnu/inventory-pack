@@ -170,7 +170,6 @@ describe('LedgerEntryService', () => {
 
     expect(service.search()).toBe('стіл');
     expect(service.selectedMvos()).toEqual(['Косінов С.В.']);
-    expect(service.mvo()).toBe('Косінов С.В.');
     expect(service.selectedSubaccounts()).toEqual(['1014', '1113']);
     expect(service.sortBy()).toBe('quantity');
     expect(service.sortDir()).toBe('desc');
@@ -232,7 +231,7 @@ describe('LedgerEntryService', () => {
     });
   });
 
-  it('tracks isCatalogEmpty, handles errors cleanly, and supports resetFilters and temporary setMvo shim', () => {
+  it('tracks isCatalogEmpty, handles errors cleanly, and supports resetFilters', () => {
     const { service, navSpy, apiMock } = setupService();
 
     service.syncQueryParams({});
@@ -243,13 +242,6 @@ describe('LedgerEntryService', () => {
     // Filter active -> catalog is not considered empty even if 0 rows returned
     service.syncQueryParams({ status: 'partial' });
     expect(service.isCatalogEmpty()).toBe(false);
-
-    // Temporary mvo/setMvo shim forwards to multi-MVO navigation
-    navSpy.mockClear();
-    service.setMvo('  Петренко П.П.  ');
-    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
-      queryParams: expect.objectContaining({ mvo: ['Петренко П.П.'], page: null }),
-    });
 
     // resetFilters clears search, status, mvos, subaccounts while preserving sort/pageSize
     service.sortBy.set('name');
