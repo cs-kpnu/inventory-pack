@@ -1,6 +1,7 @@
 import {
   afterNextRender,
   Component,
+  computed,
   DestroyRef,
   effect,
   ElementRef,
@@ -22,7 +23,7 @@ import { UploadProgressCard } from '../upload-progress-card/upload-progress-card
   selector: 'app-excel-import-modal',
   imports: [LucideUpload, LucideX, UploadProgressCard],
   template: `
-    @if (importService.uploadModalOpen() && authService.isAdmin()) {
+    @if (isOpen()) {
       <div
         (click)="requestClose()"
         class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden animate-fade-in"
@@ -107,33 +108,51 @@ export class ExcelImportModal {
   private readonly injector = inject(Injector);
   private readonly dialogEl = viewChild<ElementRef<HTMLElement>>('dialogEl');
 
+  readonly isOpen = computed(
+    () => this.importService.uploadModalOpen() && this.authService.isAdmin(),
+  );
   readonly dragActive = signal(false);
   readonly busy = signal(false);
   readonly progress = signal<ExcelImportProgress | null>(null);
 
   private dragDepth = 0;
+  private wasOpen = false;
+  private previousFocus: HTMLElement | null = null;
   private doneTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     effect(() => {
-      if (this.importService.uploadModalOpen() && this.authService.isAdmin()) {
+      const open = this.isOpen();
+      if (open && !this.wasOpen) {
+        this.wasOpen = true;
+        this.dragDepth = 0;
+        this.dragActive.set(false);
+        this.previousFocus =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
         afterNextRender(
           () => {
             this.dialogEl()?.nativeElement.focus();
           },
           { injector: this.injector },
         );
+      } else if (!open && this.wasOpen) {
+        this.wasOpen = false;
+        this.clearDoneTimer();
+        this.dragDepth = 0;
+        this.dragActive.set(false);
+        this.restoreFocus();
       }
     });
 
     this.destroyRef.onDestroy(() => {
       this.clearDoneTimer();
+      this.restoreFocus();
     });
   }
 
   @HostListener('document:keydown.escape', ['$event'])
   onEscape(event: Event): void {
-    if (!this.importService.uploadModalOpen()) {
+    if (!this.isOpen()) {
       return;
     }
     event.stopPropagation();
@@ -144,10 +163,13 @@ export class ExcelImportModal {
     if (this.busy()) {
       return;
     }
+    this.clearDoneTimer();
     this.dragDepth = 0;
     this.dragActive.set(false);
     this.progress.set(null);
     this.importService.closeUploadModal();
+    this.wasOpen = false;
+    this.restoreFocus();
   }
 
   onDragEnter(event: DragEvent): void {
@@ -239,6 +261,14 @@ export class ExcelImportModal {
           });
         },
       });
+  }
+
+  private restoreFocus(): void {
+    const target = this.previousFocus;
+    this.previousFocus = null;
+    if (target && target.isConnected) {
+      target.focus();
+    }
   }
 
   private clearDoneTimer(): void {

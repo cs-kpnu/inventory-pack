@@ -9,7 +9,7 @@ import { ToastItem, ToastService } from '../../services/toast.service';
   template: `
     @if (toastService.toasts().length > 0) {
       <div
-        class="fixed bottom-5 right-5 z-[75] w-96 max-w-[calc(100vw-2rem)] space-y-2 pointer-events-none print:hidden"
+        class="fixed bottom-20 md:bottom-5 right-5 z-[75] w-96 max-w-[calc(100vw-2rem)] space-y-2 pointer-events-none print:hidden"
       >
         @for (toast of toastService.toasts(); track toast.id) {
           <div

@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 
 export type ToastKind = 'success' | 'error';
 
@@ -32,11 +32,20 @@ export class ToastService {
 
   readonly toasts = this._toasts.asReadonly();
 
+  constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      for (const timer of this.timers.values()) {
+        clearTimeout(timer);
+      }
+      this.timers.clear();
+    });
+  }
+
   showSuccess(input: ToastInput): number {
     return this.push('success', input);
   }
 
-  showError(input: ToastInput): number {
+  showError(input: Omit<ToastInput, 'durationMs'>): number {
     return this.push('error', input);
   }
 
@@ -56,14 +65,12 @@ export class ToastService {
       actionRoute: input.actionRoute,
     };
 
-    this._toasts.update((list) => {
-      const kept = list.slice(0, MAX_TOASTS - 1);
-      const evicted = list.slice(MAX_TOASTS - 1);
-      for (const old of evicted) {
-        this.clearTimer(old.id);
-      }
-      return [item, ...kept];
-    });
+    const current = this._toasts();
+    const evicted = current.slice(MAX_TOASTS - 1);
+    for (const old of evicted) {
+      this.clearTimer(old.id);
+    }
+    this._toasts.set([item, ...current.slice(0, MAX_TOASTS - 1)]);
 
     if (kind === 'success') {
       const duration = input.durationMs ?? DEFAULT_SUCCESS_DURATION_MS;

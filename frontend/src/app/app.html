@@ -359,8 +359,40 @@
     </div>
   }
 
-  @defer (when showShellHeader() && authService.isAdmin() && assetImportService.uploadModalOpen()) {
-    <app-excel-import-modal />
+  @if (showShellHeader() && authService.isAdmin()) {
+    @defer (when assetImportService.uploadModalOpen()) {
+      <app-excel-import-modal />
+    } @error {
+      @if (assetImportService.uploadModalOpen()) {
+        <div
+          (click)="assetImportService.closeUploadModal()"
+          class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden animate-fade-in"
+        >
+          <div
+            (click)="$event.stopPropagation()"
+            aria-modal="true"
+            class="w-full max-w-sm rounded-md border border-[#E5E5E5] bg-white p-5 shadow-2xl space-y-3"
+            role="alertdialog"
+          >
+            <h2 class="text-base font-semibold text-[#171717]">
+              Не вдалося відкрити вікно імпорту
+            </h2>
+            <p class="text-sm text-[#525252]">
+              Перевірте підключення до інтернету або оновіть сторінку після оновлення сайту.
+            </p>
+            <div class="flex justify-end">
+              <button
+                (click)="assetImportService.closeUploadModal()"
+                class="px-3.5 py-2 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-sm font-medium text-[#171717] cursor-pointer"
+                type="button"
+              >
+                Закрити
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+    }
   }
 
   <app-toast-container />
