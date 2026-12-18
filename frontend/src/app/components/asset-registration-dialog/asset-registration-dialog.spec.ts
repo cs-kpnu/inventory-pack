@@ -69,6 +69,7 @@ class TestHost {
   registeredEvents: Array<{ requests: RegisterAssetsRequest[]; results: RegisteredAssetDto[][] }> =
     [];
   clearSelectionOnRegister = false;
+  closeOnRegister = false;
 
   onDismiss(): void {
     this.dismissCount++;
@@ -83,6 +84,9 @@ class TestHost {
     if (this.clearSelectionOnRegister) {
       this.selection.set(new Map());
     }
+    if (this.closeOnRegister) {
+      this.open.set(false);
+    }
   }
 }
 
@@ -96,15 +100,19 @@ describe('AssetRegistrationDialog', () => {
     openInitially?: boolean;
   }) {
     const drafts = new Map<string, string>(Object.entries(options?.drafts ?? {}));
-    let reqCounter = 0;
+    const requestIds = new Map<string, string>();
     const serviceMock = {
       quantityFor: vi.fn((eId: string, cId: string) => drafts.get(`${eId}:${cId}`)),
       setQuantity: vi.fn((eId: string, cId: string, qty: string) => {
         drafts.set(`${eId}:${cId}`, qty);
       }),
       requestIdFor: vi.fn((eId: string, cId: string, count: number) => {
-        reqCounter++;
-        return `req-${eId}-${cId}-${count}-${reqCounter}`;
+        const key = `${eId}:${cId}:${count}`;
+        const existing = requestIds.get(key);
+        if (existing) return existing;
+        const created = `req-${eId}-${cId}-${count}`;
+        requestIds.set(key, created);
+        return created;
       }),
       markAttempted: vi.fn(),
       complete: vi.fn(),
@@ -289,11 +297,13 @@ describe('AssetRegistrationDialog', () => {
     expect(host.dismissCount).toBe(1);
   });
 
-  it('shows API error message on failure and allows retry', () => {
+  it('shows API error message on failure and allows retry with same idempotency key', () => {
     let shouldFail = true;
     const { fixture, el, serviceMock, findButton } = setup({
       registerImpl: () =>
-        shouldFail ? throwError(() => ({ error: { error: 'Сервер тимчасово недоступний' } })) : of([makeAsset('a')]),
+        shouldFail
+          ? throwError(() => ({ error: { error: 'Сервер тимчасово недоступний' } }))
+          : of([makeAsset('a')]),
     });
 
     findButton('Зареєструвати (3)')!.click();
@@ -303,12 +313,24 @@ describe('AssetRegistrationDialog', () => {
 
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('Сервер тимчасово недоступний');
     expect(el.textContent).toContain('Повторна спроба з тими самими кількостями безпечна');
+    expect(serviceMock.complete).not.toHaveBeenCalled();
 
     shouldFail = false;
     findButton('Підтвердити')!.click();
     fixture.detectChanges();
 
     expect(serviceMock.register).toHaveBeenCalledTimes(2);
+    const firstReq = serviceMock.register.mock.calls[0][0];
+    const secondReq = serviceMock.register.mock.calls[1][0];
+    expect(firstReq).toEqual(secondReq);
+    expect(firstReq).toEqual({
+      ledgerEntryId: 'entry-1',
+      codeGroupId: 'code-1',
+      requestId: 'req-entry-1-code-1-3',
+      count: 3,
+    });
+    expect(serviceMock.markAttempted).toHaveBeenCalledWith([firstReq]);
+    expect(serviceMock.complete).toHaveBeenCalledWith([firstReq]);
     expect(el.textContent).toContain('Активи успішно зареєстровано');
   });
 
@@ -326,26 +348,32 @@ describe('AssetRegistrationDialog', () => {
     expect(findButton('Зареєструвати (0)')!.disabled).toBe(true);
   });
 
-  it('handles Escape by stopping propagation, cancelling confirmation first, then dismissing', () => {
+  it('handles Escape by stopping propagation, cancelling confirmation first, then dismissing', async () => {
     const { fixture, host, el, findButton } = setup();
     const windowSpy = vi.fn();
     window.addEventListener('keydown', windowSpy);
 
-    findButton('Зареєструвати (3)')!.click();
-    fixture.detectChanges();
+    try {
+      findButton('Зареєструвати (3)')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(findButton('Підтвердити'));
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    fixture.detectChanges();
-    expect(windowSpy).not.toHaveBeenCalled();
-    expect(host.dismissCount).toBe(0);
-    expect(el.textContent).toContain('Зареєструвати (3)');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(windowSpy).not.toHaveBeenCalled();
+      expect(host.dismissCount).toBe(0);
+      expect(el.textContent).toContain('Зареєструвати (3)');
+      expect(document.activeElement).toBe(findButton('Зареєструвати (3)'));
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    fixture.detectChanges();
-    expect(windowSpy).not.toHaveBeenCalled();
-    expect(host.dismissCount).toBe(1);
-
-    window.removeEventListener('keydown', windowSpy);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      fixture.detectChanges();
+      expect(windowSpy).not.toHaveBeenCalled();
+      expect(host.dismissCount).toBe(1);
+    } finally {
+      window.removeEventListener('keydown', windowSpy);
+    }
   });
 
   it('focuses dialog on open and restores focus to trigger on close', async () => {
@@ -364,5 +392,113 @@ describe('AssetRegistrationDialog', () => {
     findButton('Скасувати')!.click();
     fixture.detectChanges();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('respects draft quantities including explicit empty string overriding auto-fill', () => {
+    const { el, findButton } = setup({ drafts: { 'entry-1:code-1': '' } });
+    const input = el.querySelector<HTMLInputElement>('input[type="number"]')!;
+    expect(input.value).toBe('');
+    expect(input.getAttribute('aria-describedby')).toBe('registration-quantity-error');
+    expect(findButton('Зареєструвати')!.disabled).toBe(true);
+  });
+
+  it('handles decrement, negative/decimal input, clearing confirm/error on edit, and reactive canRegister while confirming', () => {
+    const { fixture, host, el, findButton } = setup({
+      registerImpl: () => throwError(() => new Error('Network error')),
+    });
+
+    const input = el.querySelector<HTMLInputElement>('input[type="number"]')!;
+    const minusBtn = el.querySelector<HTMLButtonElement>(
+      'button[aria-label="Зменшити кількість для коду 10140001"]',
+    )!;
+    const plusBtn = el.querySelector<HTMLButtonElement>(
+      'button[aria-label="Збільшити кількість для коду 10140001"]',
+    )!;
+
+    // Trigger error while confirming
+    findButton('Зареєструвати (3)')!.click();
+    fixture.detectChanges();
+    findButton('Підтвердити')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Network error');
+
+    // Editing quantity clears both confirming and errorMessage
+    minusBtn.click();
+    fixture.detectChanges();
+    expect(input.value).toBe('2');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(el.textContent).toContain('Зареєструвати (2)');
+
+    // Decrement to 1 disables minus
+    minusBtn.click();
+    fixture.detectChanges();
+    expect(input.value).toBe('1');
+    expect(minusBtn.disabled).toBe(true);
+
+    // Decimal is invalid; negative -5 + plus clamps to 1
+    input.value = '1.5';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+
+    input.value = '-5';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    plusBtn.click();
+    fixture.detectChanges();
+    expect(input.value).toBe('1');
+
+    // Confirm button disables reactively if unlistedCodeCount becomes > 0
+    findButton('Зареєструвати (1)')!.click();
+    fixture.detectChanges();
+    expect(findButton('Підтвердити')!.disabled).toBe(false);
+
+    host.unlisted.set(1);
+    fixture.detectChanges();
+    expect(findButton('Підтвердити')!.disabled).toBe(true);
+  });
+
+  it('unsubscribes from in-flight registration and restores focus on unexpected destroy', async () => {
+    const subject = new Subject<RegisteredAssetDto[]>();
+    const { fixture, host, el, findButton } = setup({
+      openInitially: false,
+      registerImpl: () => subject.asObservable(),
+    });
+
+    const trigger = el.querySelector<HTMLButtonElement>('button')!;
+    trigger.focus();
+
+    host.open.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    findButton('Зареєструвати (3)')!.click();
+    fixture.detectChanges();
+    findButton('Підтвердити')!.click();
+    fixture.detectChanges();
+
+    expect(subject.observed).toBe(true);
+
+    host.open.set(false);
+    fixture.detectChanges();
+
+    expect(subject.observed).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('does not throw when parent synchronously closes dialog inside (registered)', async () => {
+    const { fixture, host, findButton } = setup();
+    host.closeOnRegister = true;
+
+    findButton('Зареєструвати (3)')!.click();
+    fixture.detectChanges();
+
+    expect(() => {
+      findButton('Підтвердити')!.click();
+      fixture.detectChanges();
+    }).not.toThrow();
+
+    await fixture.whenStable();
+    expect(host.open()).toBe(false);
   });
 });
