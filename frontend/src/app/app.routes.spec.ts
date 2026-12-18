@@ -24,6 +24,7 @@ describe('App Routes', () => {
   let harness: RouterTestingHarness;
   let getEntriesSpy: ReturnType<typeof vi.fn>;
   let authUserSignal: ReturnType<typeof signal<AuthUserDto | null>>;
+  let loggingOutSignal: ReturnType<typeof signal<boolean>>;
   let logoutSpy: ReturnType<typeof vi.fn>;
 
   const adminUser: AuthUserDto = {
@@ -70,6 +71,7 @@ describe('App Routes', () => {
 
   beforeEach(async () => {
     authUserSignal = signal<AuthUserDto | null>(adminUser);
+    loggingOutSignal = signal(false);
     logoutSpy = vi.fn();
 
     getEntriesSpy = vi.fn().mockImplementation((params: { page?: number; pageSize?: number }) =>
@@ -85,7 +87,7 @@ describe('App Routes', () => {
     const authServiceMock = {
       currentUser: authUserSignal.asReadonly(),
       loaded: signal(true).asReadonly(),
-      loggingOut: signal(false).asReadonly(),
+      loggingOut: loggingOutSignal.asReadonly(),
       isAuthenticated: computed(() => authUserSignal() !== null),
       isAdmin: computed(() => authUserSignal()?.role === 'Admin'),
       displayName: computed(() => authUserSignal()?.displayName ?? authUserSignal()?.email ?? ''),
@@ -277,45 +279,95 @@ describe('App Routes', () => {
     expect(header.textContent).toContain('Адміністратор');
     expect(header.textContent).toContain('Вийти з акаунта');
 
+    const openLogoutModal = (): void => {
+      userMenuButton.click();
+      appFixture.detectChanges();
+      (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+      appFixture.detectChanges();
+    };
+
     // Clicking "Вийти з акаунта" opens confirmation modal without calling logout immediately
-    const logoutMenuItem = header.querySelector('[role="menuitem"]') as HTMLButtonElement;
-    logoutMenuItem.click();
+    (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
     appFixture.detectChanges();
     expect(logoutSpy).not.toHaveBeenCalled();
-    expect(appFixture.nativeElement.querySelector('[role="dialog"]')?.textContent).toContain(
-      'Вийти з облікового запису?',
-    );
+    const dialog = appFixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain('Вийти з облікового запису?');
 
-    const cancelBtn = appFixture.nativeElement.querySelector(
-      '[data-logout-cancel]',
-    ) as HTMLButtonElement;
-    cancelBtn.click();
+    // Clicking inside dialog does not close it; clicking cancel does
+    dialog.click();
+    appFixture.detectChanges();
+    expect(appFixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+
+    (appFixture.nativeElement.querySelector('[data-logout-cancel]') as HTMLButtonElement).click();
     appFixture.detectChanges();
     expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
     expect(logoutSpy).not.toHaveBeenCalled();
 
-    // Pressing Escape dismisses the modal; clicking confirm invokes logout
-    userMenuButton.click();
-    appFixture.detectChanges();
-    (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
-    appFixture.detectChanges();
+    // Pressing Escape, clicking close (×), and clicking backdrop each dismiss the modal
+    openLogoutModal();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     appFixture.detectChanges();
     expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
 
-    userMenuButton.click();
+    openLogoutModal();
+    (appFixture.nativeElement.querySelector('[data-logout-close]') as HTMLButtonElement).click();
     appFixture.detectChanges();
-    (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
-    appFixture.detectChanges();
-    (appFixture.nativeElement.querySelector('[data-logout-confirm]') as HTMLButtonElement).click();
-    appFixture.detectChanges();
-    expect(logoutSpy).toHaveBeenCalledTimes(1);
     expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
 
+    openLogoutModal();
+    (appFixture.nativeElement.querySelector('[data-logout-backdrop]') as HTMLElement).click();
+    appFixture.detectChanges();
+    expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+
+    // Confirming logout keeps modal open while loggingOut() is true and blocks dismissal
+    openLogoutModal();
+    (appFixture.nativeElement.querySelector('[data-logout-confirm]') as HTMLButtonElement).click();
+    loggingOutSignal.set(true);
+    appFixture.detectChanges();
+    expect(logoutSpy).toHaveBeenCalledTimes(1);
+    expect(appFixture.nativeElement.querySelector('[data-logout-confirm]')?.textContent).toContain(
+      'Виходимо…',
+    );
+    (appFixture.nativeElement.querySelector('[data-logout-backdrop]') as HTMLElement).click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    appFixture.detectChanges();
+    expect(appFixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+
+    // Clearing currentUser auto-closes the modal via linkedSignal
+    loggingOutSignal.set(false);
+    authUserSignal.set(null);
+    appFixture.detectChanges();
+    expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(appFixture.nativeElement.querySelector('header')).toBeNull();
+
+    // Operator sees role in menu and does not see Excel upload
     authUserSignal.set(operatorUser);
     appFixture.detectChanges();
-    expect(header.textContent).not.toContain('Завантажити Excel');
-    expect(header.textContent).toContain('Оператор Тест');
+    const operatorHeader = appFixture.nativeElement.querySelector('header') as HTMLElement;
+    expect(operatorHeader.textContent).not.toContain('Завантажити Excel');
+    expect(operatorHeader.textContent).toContain('Оператор Тест');
+    (operatorHeader.querySelector('[data-user-menu] button') as HTMLButtonElement).click();
+    appFixture.detectChanges();
+    expect(operatorHeader.textContent).toContain('Оператор');
+
+    // Active desktop nav tab sets aria-current="page"
+    const getActiveTab = () =>
+      operatorHeader
+        .querySelector('nav[aria-label="Основна навігація"] a[aria-current="page"]')
+        ?.textContent?.trim();
+    expect(getActiveTab()).toBe('Каталог');
+
+    await router.navigateByUrl('/rejected');
+    appFixture.detectChanges();
+    expect(getActiveTab()).toBe('Відхилені');
+
+    await router.navigateByUrl('/inventory');
+    appFixture.detectChanges();
+    expect(getActiveTab()).toBe('Інвентаризація');
+
+    await router.navigateByUrl('/inventory/session-42');
+    appFixture.detectChanges();
+    expect(getActiveTab()).toBe('Інвентаризація');
 
     authUserSignal.set(null);
     appFixture.detectChanges();
