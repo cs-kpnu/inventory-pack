@@ -216,16 +216,30 @@
           class="flex-1 bg-white flex flex-col items-center justify-center p-8 text-center"
           data-filtered-empty
         >
-          <div class="text-base font-semibold text-[#171717]">
-            За обраними фільтрами записів не знайдено
-          </div>
-          <button
-            (click)="resetFilters()"
-            class="mt-4 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer transition-colors"
-            type="button"
-          >
-            Скинути фільтри
-          </button>
+          @if (ledgerService.hasAnyFilterOrSearch()) {
+            <div class="text-base font-semibold text-[#171717]">
+              За обраними фільтрами записів не знайдено
+            </div>
+            <button
+              (click)="resetFilters()"
+              class="mt-4 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer transition-colors"
+              type="button"
+            >
+              Скинути фільтри
+            </button>
+          } @else {
+            <div class="text-base font-semibold text-[#171717]">
+              На цій сторінці записів немає
+            </div>
+            <button
+              (click)="goToFirstPage()"
+              class="mt-4 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer transition-colors"
+              data-go-first-page
+              type="button"
+            >
+              На першу сторінку
+            </button>
+          }
         </div>
       } @else {
         <app-ledger-table
