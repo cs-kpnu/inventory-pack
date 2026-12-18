@@ -20,6 +20,7 @@
             <svg [size]="16" lucideSearch></svg>
           </span>
           <input
+            #searchInput
             (input)="onSearchInput($event)"
             (keydown.escape)="clearSearch()"
             [value]="searchDraft()"
@@ -31,9 +32,10 @@
           />
           @if (searchDraft().length > 0) {
             <button
-              (click)="clearSearch()"
+              (click)="clearSearch(true)"
               aria-label="Очистити пошук"
               class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#737373] hover:text-[#171717] cursor-pointer inline-flex"
+              data-clear-search
               type="button"
             >
               <svg [size]="14" lucideX></svg>
@@ -93,7 +95,7 @@
       @if ((loading() || !hasLoadedOnce()) && items().length === 0 && !error()) {
         <app-d3-table-skeleton />
       } @else if (error(); as err) {
-        <app-d3-error-state (retry)="loadRows()" [message]="err" />
+        <app-d3-error-state (retry)="refreshAll()" [message]="err" />
       } @else if (isCompletelyEmpty()) {
         <div
           class="flex-1 bg-white flex flex-col items-center justify-center p-8 text-center"
@@ -114,7 +116,7 @@
           class="flex-1 bg-white flex flex-col items-center justify-center p-8 text-center"
           data-filtered-empty
         >
-          @if (hasActiveFilters()) {
+          @if (totalCount() === 0 && hasActiveFilters()) {
             <div class="text-base font-semibold text-[#171717]">Рядків не знайдено</div>
             <p class="text-sm text-[#737373] mt-1">
               Спробуйте змінити причину відхилення, фільтри або пошуковий запит.
@@ -122,6 +124,7 @@
             <button
               (click)="resetFilters()"
               class="mt-4 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer transition-colors"
+              data-reset-filters-empty
               type="button"
             >
               Скинути фільтри
@@ -320,8 +323,8 @@
                   </td>
 
                   <td class="py-3 px-3 font-mono text-[13px] text-[#525252] truncate">
-                    @if (row.subaccount) {
-                      <span>{{ row.subaccount }}</span>
+                    @if (row.subaccount?.trim(); as sub) {
+                      <span>{{ sub }}</span>
                     } @else {
                       <span class="font-sans italic text-[#A3A3A3]">—</span>
                     }
@@ -336,8 +339,8 @@
                   </td>
 
                   <td class="py-3 px-3 text-sm text-[#525252] truncate">
-                    @if (row.mvo) {
-                      <span [title]="row.mvo">{{ row.mvo }}</span>
+                    @if (row.mvo?.trim(); as mvo) {
+                      <span [title]="mvo">{{ mvo }}</span>
                     } @else {
                       <span class="italic text-[#A3A3A3]">—</span>
                     }
@@ -473,7 +476,11 @@
                     class="font-mono text-[13px] shrink-0"
                     data-reason-count
                   >
-                    {{ opt.count }}
+                    @if (!hasLoadedOnce() || error()) {
+                      —
+                    } @else {
+                      {{ opt.count }}
+                    }
                   </span>
                 </button>
               }
