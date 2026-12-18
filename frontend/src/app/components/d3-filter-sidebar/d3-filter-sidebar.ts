@@ -8,7 +8,7 @@ import { LucideX } from '@lucide/angular';
     class: 'block h-full',
   },
   template: `
-    <div class="flex flex-col h-full bg-[#FAFAFA] border-l border-[#E5E5E5]">
+    <div class="flex flex-col h-full bg-[#FAFAFA]">
       <div class="px-4 py-3.5 border-b border-[#E5E5E5] flex items-center justify-between gap-2 bg-white shrink-0">
         <div class="flex items-center gap-2 min-w-0">
           <span class="text-sm font-semibold text-[#171717]">Фільтри</span>

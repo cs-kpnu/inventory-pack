@@ -12,7 +12,7 @@ describe('D3 Shared Primitives (PR #7A)', () => {
   });
 
   describe('D3MultiSelect', () => {
-    it('filters options, toggles case-insensitively, removes chips, and handles backspace/clear', () => {
+    it('filters options, toggles check/uncheck case-insensitively, removes chips, and handles backspace/clear', () => {
       TestBed.configureTestingModule({ imports: [D3MultiSelect] });
       const fixture = TestBed.createComponent(D3MultiSelect);
       fixture.componentRef.setInput('label', 'МВО');
@@ -29,46 +29,32 @@ describe('D3 Shared Primitives (PR #7A)', () => {
       const input = fixture.nativeElement.querySelector('input[type="text"]') as HTMLInputElement;
       input.dispatchEvent(new FocusEvent('focus'));
       fixture.detectChanges();
-      expect(fixture.nativeElement.querySelector('[role="listbox"]')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-ms-panel]')).not.toBeNull();
       expect(fixture.componentInstance.isSelected('Косінов С.В.')).toBe(true);
 
-      // Filter by query
+      // Uncheck already selected option
+      const firstCheckbox = fixture.nativeElement.querySelector(
+        '[data-ms-option] input[type="checkbox"]',
+      ) as HTMLInputElement;
+      firstCheckbox.dispatchEvent(new Event('change'));
+      expect(emitted.at(-1)).toEqual([]);
+
+      // Filter by query and check second option
       input.value = 'іван';
       input.dispatchEvent(new Event('input'));
       fixture.detectChanges();
-      expect(fixture.nativeElement.querySelectorAll('[role="option"]').length).toBe(1);
+      expect(fixture.nativeElement.querySelectorAll('[data-ms-option]').length).toBe(1);
 
-      // Select filtered option
-      const checkbox = fixture.nativeElement.querySelector(
-        '[role="option"] input[type="checkbox"]',
+      const filteredCheckbox = fixture.nativeElement.querySelector(
+        '[data-ms-option] input[type="checkbox"]',
       ) as HTMLInputElement;
-      checkbox.dispatchEvent(new Event('change'));
+      filteredCheckbox.dispatchEvent(new Event('change'));
       expect(emitted.at(-1)).toEqual(['косінов с.в.', 'Іванчук М.І.']);
 
-      // Escape closes dropdown, stops propagation, and does NOT reopen on focus return
-      checkbox.focus();
-      const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
-      const stopSpy = vi.spyOn(esc, 'stopPropagation');
-      document.dispatchEvent(esc);
-      fixture.detectChanges();
-      expect(fixture.componentInstance.open()).toBe(false);
-      expect(stopSpy).toHaveBeenCalled();
-
-      // Outside click closes open dropdown
-      fixture.componentInstance.open.set(true);
-      fixture.detectChanges();
-      document.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      fixture.detectChanges();
-      expect(fixture.componentInstance.open()).toBe(false);
-
-      // Removing chip does not open closed dropdown
-      const removeBtn = fixture.nativeElement.querySelector(
-        'button[aria-label="Видалити косінов с.в."]',
-      ) as HTMLButtonElement;
-      removeBtn.click();
-      fixture.detectChanges();
-      expect(fixture.componentInstance.open()).toBe(false);
-      expect(emitted.at(-1)).toEqual([]);
+      // Backspace when query is NOT empty must NOT remove chips
+      const emitCountBefore = emitted.length;
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace' }));
+      expect(emitted.length).toBe(emitCountBefore);
 
       // Backspace on empty input removes last selected chip
       fixture.componentRef.setInput('selected', ['А', 'Б']);
@@ -86,16 +72,89 @@ describe('D3 Shared Primitives (PR #7A)', () => {
       expect(emitted.at(-1)).toEqual([]);
     });
 
-    it('shows loading and empty states cleanly', () => {
+    it('closes on Escape from checkbox without bubbling to document, focuses input without reopening, and closes on focusout/outside click', () => {
+      TestBed.configureTestingModule({ imports: [D3MultiSelect] });
+      const fixture = TestBed.createComponent(D3MultiSelect);
+      document.body.appendChild(fixture.nativeElement);
+      const outsideBtn = document.createElement('button');
+      document.body.appendChild(outsideBtn);
+
+      const docEscSpy = vi.fn();
+      document.addEventListener('keydown', docEscSpy);
+
+      try {
+        fixture.componentRef.setInput('label', 'МВО');
+        fixture.componentRef.setInput('options', [
+          { value: 'Косінов С.В.', label: 'Косінов С.В.' },
+        ]);
+        fixture.componentRef.setInput('selected', ['Косінов С.В.']);
+        fixture.detectChanges();
+
+        const input = fixture.nativeElement.querySelector('input[type="text"]') as HTMLInputElement;
+        fixture.componentInstance.openAndFocus();
+        fixture.detectChanges();
+        expect(document.activeElement).toBe(input);
+        expect(fixture.componentInstance.open()).toBe(true);
+
+        // Move focus to checkbox inside panel -> focusout to child keeps panel open
+        const checkbox = fixture.nativeElement.querySelector(
+          '[data-ms-option] input[type="checkbox"]',
+        ) as HTMLInputElement;
+        input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: checkbox }));
+        checkbox.focus();
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(true);
+
+        // Escape dispatched on checkbox closes panel, restores focus to input without reopening, and stops before document
+        const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+        checkbox.dispatchEvent(esc);
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(false);
+        expect(document.activeElement).toBe(input);
+        expect(docEscSpy).not.toHaveBeenCalled();
+
+        // Focusout to an outside element (Tab out) closes open dropdown
+        fixture.componentInstance.open.set(true);
+        fixture.detectChanges();
+        input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outsideBtn }));
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(false);
+
+        // Outside click closes open dropdown
+        fixture.componentInstance.open.set(true);
+        fixture.detectChanges();
+        outsideBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(false);
+
+        // Removing a chip while dropdown is closed does not open it
+        const removeBtn = fixture.nativeElement.querySelector(
+          'button[aria-label="Видалити Косінов С.В."]',
+        ) as HTMLButtonElement;
+        removeBtn.click();
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(false);
+      } finally {
+        document.removeEventListener('keydown', docEscSpy);
+        outsideBtn.remove();
+        fixture.nativeElement.remove();
+      }
+    });
+
+    it('deduplicates selected chips by trimmed lowercase key and shows loading/empty states', () => {
       TestBed.configureTestingModule({ imports: [D3MultiSelect] });
       const fixture = TestBed.createComponent(D3MultiSelect);
       fixture.componentRef.setInput('label', 'Рахунок');
       fixture.componentRef.setInput('options', []);
-      fixture.componentRef.setInput('selected', []);
+      fixture.componentRef.setInput('selected', [' 1014 ', '1014', 'Косінов', 'КОСІНОВ', '   ']);
       fixture.componentRef.setInput('loading', true);
       fixture.componentInstance.open.set(true);
       fixture.detectChanges();
 
+      const chips = Array.from(
+        fixture.nativeElement.querySelectorAll('[data-ms-chip] span') as NodeListOf<HTMLElement>,
+      ).map((el) => el.textContent?.trim());
+      expect(chips).toEqual(['1014', 'Косінов']);
       expect(fixture.nativeElement.textContent).toContain('Завантаження…');
 
       fixture.componentRef.setInput('loading', false);
@@ -105,7 +164,7 @@ describe('D3 Shared Primitives (PR #7A)', () => {
   });
 
   describe('D3Pagination', () => {
-    it('computes page tokens with ellipsis for start, middle, and end pages and emits changes', () => {
+    it('computes page tokens with ellipsis for start, middle, end, and small page counts and emits valid changes only', () => {
       TestBed.configureTestingModule({ imports: [D3Pagination] });
       const fixture = TestBed.createComponent(D3Pagination);
       fixture.componentRef.setInput('pageSize', 25);
@@ -116,9 +175,7 @@ describe('D3 Shared Primitives (PR #7A)', () => {
       fixture.detectChanges();
 
       expect(fixture.componentInstance.pageTokens()).toEqual([1, 2, 'ellipsis-right', 12]);
-      const prevBtn = fixture.nativeElement.querySelector(
-        'button[aria-label="Попередня сторінка"]',
-      ) as HTMLButtonElement;
+      const prevBtn = fixture.nativeElement.querySelector('[data-page-prev]') as HTMLButtonElement;
       expect(prevBtn.disabled).toBe(true);
 
       fixture.componentRef.setInput('page', 5);
@@ -136,31 +193,88 @@ describe('D3 Shared Primitives (PR #7A)', () => {
       fixture.componentRef.setInput('page', 12);
       fixture.detectChanges();
       expect(fixture.componentInstance.pageTokens()).toEqual([1, 'ellipsis-left', 11, 12]);
-      const nextBtn = fixture.nativeElement.querySelector(
-        'button[aria-label="Наступна сторінка"]',
-      ) as HTMLButtonElement;
+      const nextBtn = fixture.nativeElement.querySelector('[data-page-next]') as HTMLButtonElement;
       expect(nextBtn.disabled).toBe(true);
+
+      // Small totalPages <= 7 renders all pages without ellipsis
+      fixture.componentRef.setInput('totalCount', 100);
+      fixture.componentRef.setInput('page', 2);
+      fixture.detectChanges();
+      expect(fixture.componentInstance.pageTokens()).toEqual([1, 2, 3, 4]);
 
       const pages: number[] = [];
       const sizes: number[] = [];
       fixture.componentInstance.pageChange.subscribe((p) => pages.push(p));
       fixture.componentInstance.pageSizeChange.subscribe((s) => sizes.push(s));
 
-      fixture.componentInstance.goToPage(6);
+      // Clicking current page/size is a no-op
+      fixture.componentInstance.goToPage(2);
+      fixture.componentInstance.selectPageSize(25);
+      expect(pages).toEqual([]);
+      expect(sizes).toEqual([]);
+
+      fixture.componentInstance.goToPage(3);
       fixture.componentInstance.selectPageSize(50);
-      expect(pages).toEqual([6]);
+      expect(pages).toEqual([3]);
       expect(sizes).toEqual([50]);
+    });
+
+    it('clamps out-of-range page, handles totalCount=0 / pageSize<=0, and disables all buttons when dimmed', () => {
+      TestBed.configureTestingModule({ imports: [D3Pagination] });
+      const fixture = TestBed.createComponent(D3Pagination);
+      fixture.componentRef.setInput('pageSize', 0);
+      fixture.componentRef.setInput('totalCount', 0);
+      fixture.componentRef.setInput('rangeStart', 0);
+      fixture.componentRef.setInput('rangeEnd', 0);
+      fixture.componentRef.setInput('page', 5);
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.safePageSize()).toBe(1);
+      expect(fixture.componentInstance.totalPages()).toBe(1);
+      expect(fixture.componentInstance.currentPage()).toBe(1);
+      const activeBtn = fixture.nativeElement.querySelector(
+        '[data-page-number][aria-current="page"]',
+      ) as HTMLButtonElement | null;
+      expect(activeBtn?.textContent?.trim()).toBe('1');
+
+      // When dimmed, all page & size buttons are disabled and methods do not emit
+      fixture.componentRef.setInput('pageSize', 25);
+      fixture.componentRef.setInput('totalCount', 100);
+      fixture.componentRef.setInput('page', 2);
+      fixture.componentRef.setInput('dimmed', true);
+      fixture.detectChanges();
+
+      const pageBtns = Array.from(
+        fixture.nativeElement.querySelectorAll('[data-page-number]') as NodeListOf<HTMLButtonElement>,
+      );
+      const sizeBtns = Array.from(
+        fixture.nativeElement.querySelectorAll('[data-page-size]') as NodeListOf<HTMLButtonElement>,
+      );
+      expect(pageBtns.every((b) => b.disabled)).toBe(true);
+      expect(sizeBtns.every((b) => b.disabled)).toBe(true);
+
+      const pageSpy = vi.fn();
+      const sizeSpy = vi.fn();
+      fixture.componentInstance.pageChange.subscribe(pageSpy);
+      fixture.componentInstance.pageSizeChange.subscribe(sizeSpy);
+      fixture.componentInstance.goToPage(3);
+      fixture.componentInstance.selectPageSize(50);
+      expect(pageSpy).not.toHaveBeenCalled();
+      expect(sizeSpy).not.toHaveBeenCalled();
     });
   });
 
   describe('D3FilterSidebar', () => {
-    it('shows active filter count badge and reset button only when activeCount > 0', () => {
+    it('shows active filter count badge and reset button only when activeCount > 0 and omits hardcoded border-l', () => {
       TestBed.configureTestingModule({ imports: [D3FilterSidebar] });
       const fixture = TestBed.createComponent(D3FilterSidebar);
       fixture.componentRef.setInput('activeCount', 0);
       fixture.detectChanges();
 
       expect(fixture.nativeElement.textContent).not.toContain('Скинути все');
+      expect((fixture.nativeElement.firstElementChild as HTMLElement).className).not.toContain(
+        'border-l',
+      );
 
       const resetSpy = vi.fn();
       const closeSpy = vi.fn();
@@ -182,34 +296,76 @@ describe('D3 Shared Primitives (PR #7A)', () => {
   });
 
   describe('D3TableSkeleton & D3ErrorState', () => {
-    it('renders skeleton rows and error state with retry callback', () => {
+    it('applies flex-1 host layout, renders skeleton rows, and supports error message fallback + retry', () => {
       TestBed.configureTestingModule({ imports: [D3TableSkeleton, D3ErrorState] });
 
       const skelFixture = TestBed.createComponent(D3TableSkeleton);
       skelFixture.detectChanges();
+      expect((skelFixture.nativeElement as HTMLElement).className).toContain('flex-1');
       expect(skelFixture.nativeElement.querySelectorAll('.d3-skel').length).toBeGreaterThan(0);
 
       const errFixture = TestBed.createComponent(D3ErrorState);
-      errFixture.componentRef.setInput('message', 'Тимчасова помилка');
+      errFixture.componentRef.setInput('message', null);
       const retrySpy = vi.fn();
       errFixture.componentInstance.retry.subscribe(retrySpy);
       errFixture.detectChanges();
 
+      expect((errFixture.nativeElement as HTMLElement).className).toContain('flex-1');
+      expect(errFixture.nativeElement.textContent).toContain('Сервер не відповідає');
+
+      errFixture.componentRef.setInput('message', 'Тимчасова помилка');
+      errFixture.detectChanges();
       expect(errFixture.nativeElement.textContent).toContain('Тимчасова помилка');
+
       (errFixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
       expect(retrySpy).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('CatalogContextMenu', () => {
-    it('renders empty hint, codes/assets sections, and emits action events', () => {
+    it('renders empty, codes-only, assets-only, and combined states and enforces printSaving/printSelectionReady disables', () => {
       TestBed.configureTestingModule({ imports: [CatalogContextMenu] });
       const fixture = TestBed.createComponent(CatalogContextMenu);
       fixture.componentRef.setInput('selectedCodeCount', 0);
       fixture.componentRef.setInput('selectedAssetCount', 0);
       fixture.detectChanges();
 
+      expect((fixture.nativeElement as HTMLElement).className).toContain('block');
       expect(fixture.nativeElement.textContent).toContain('Оберіть рядки');
+
+      // Codes-only state
+      fixture.componentRef.setInput('selectedCodeCount', 2);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Коди (2)');
+      expect(fixture.nativeElement.textContent).not.toContain('QR-об’єкти');
+
+      // Assets-only state with printSelectionReady=false disables mark buttons but keeps print enabled
+      fixture.componentRef.setInput('selectedCodeCount', 0);
+      fixture.componentRef.setInput('selectedAssetCount', 3);
+      fixture.componentRef.setInput('printSelectionReady', false);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).not.toContain('Коди (');
+      const assetItems = Array.from(
+        fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>,
+      );
+      expect(assetItems.length).toBe(4);
+      expect(assetItems[0].disabled).toBe(false); // Друк етикеток
+      expect(assetItems[1].disabled).toBe(true); // Позначити надрукованими
+      expect(assetItems[2].disabled).toBe(true); // Зняти позначку друку
+
+      // printSaving=true disables all 3 asset actions
+      fixture.componentRef.setInput('printSelectionReady', true);
+      fixture.componentRef.setInput('printSaving', true);
+      fixture.detectChanges();
+      expect(assetItems[0].disabled).toBe(true);
+      expect(assetItems[1].disabled).toBe(true);
+      expect(assetItems[2].disabled).toBe(true);
+
+      // Combined state emits all actions
+      fixture.componentRef.setInput('printSaving', false);
+      fixture.componentRef.setInput('selectedCodeCount', 2);
+      fixture.componentRef.setInput('selectedAssetCount', 3);
+      fixture.detectChanges();
 
       const registerSpy = vi.fn();
       const printSpy = vi.fn();
@@ -220,19 +376,11 @@ describe('D3 Shared Primitives (PR #7A)', () => {
       fixture.componentInstance.markPrinted.subscribe(markSpy);
       fixture.componentInstance.clearSelection.subscribe(clearSpy);
 
-      fixture.componentRef.setInput('selectedCodeCount', 2);
-      fixture.componentRef.setInput('selectedAssetCount', 3);
-      fixture.detectChanges();
-
       const items = Array.from(
         fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>,
       );
       expect(items.length).toBe(5);
-      items[0].click();
-      items[1].click();
-      items[2].click();
-      items[3].click();
-      items[4].click();
+      items.forEach((btn) => btn.click());
 
       expect(registerSpy).toHaveBeenCalledTimes(1);
       expect(printSpy).toHaveBeenCalledTimes(1);

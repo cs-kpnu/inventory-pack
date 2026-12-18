@@ -4,6 +4,9 @@ import { LucideCheck, LucidePlus, LucidePrinter, LucideX } from '@lucide/angular
 @Component({
   selector: 'app-catalog-context-menu',
   imports: [LucideCheck, LucidePlus, LucidePrinter, LucideX],
+  host: {
+    class: 'block',
+  },
   template: `
     <div
       (click)="$event.stopPropagation()"
