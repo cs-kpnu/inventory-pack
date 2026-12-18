@@ -81,6 +81,7 @@ describe('App Routes', () => {
         pageSize: params.pageSize ?? 25,
         totalCount: 0,
         hasRejectedRows: false,
+        statusCounts: { all: 0, unregistered: 0, partial: 0, registered: 0 },
       }),
     );
 
@@ -207,17 +208,21 @@ describe('App Routes', () => {
       pageSize: 25,
       search: 'стіл',
       status: 'registered',
-      mvo: '',
+      mvo: [],
+      subaccount: [],
+      sortBy: 'rowNumber',
+      sortDir: 'asc',
     });
 
-    ledgerService.setMvo('Іванчук М.І.');
+    ledgerService.setMvos(['Іванчук М.І.']);
     await harness.fixture.whenStable();
 
+    expect(ledgerService.selectedMvos()).toEqual(['Іванчук М.І.']);
     expect(ledgerService.mvo()).toBe('Іванчук М.І.');
     expect(ledgerService.page()).toBe(1);
     expect(router.url).toContain('mvo=');
 
-    ledgerService.setMvo('');
+    ledgerService.setMvos([]);
     await harness.fixture.whenStable();
 
     ledgerService.setSearch('шафа');
