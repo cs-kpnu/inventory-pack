@@ -34,6 +34,7 @@ export interface LabelSizePreset {
 
 const DEFAULT_LABEL_WIDTH_MM = 72;
 const DEFAULT_LABEL_HEIGHT_MM = 40;
+const MAX_TWO_COLUMN_WIDTH_MM = 80;
 
 const LABEL_PRESETS: readonly LabelSizePreset[] = [
   { label: '72×40', width: 72, height: 40 },
@@ -101,6 +102,12 @@ export class AssetPrintDialog {
   readonly labelWidthMm = signal(DEFAULT_LABEL_WIDTH_MM);
   readonly labelHeightMm = signal(DEFAULT_LABEL_HEIGHT_MM);
   readonly scaleContent = signal(false);
+  readonly useTwoColumnGrid = computed(
+    () =>
+      !this.sidebarOpen() &&
+      this.preparedLabels().length > 1 &&
+      this.labelWidthMm() <= MAX_TWO_COLUMN_WIDTH_MM,
+  );
   readonly contentScale = computed(() =>
     this.scaleContent()
       ? Math.min(
@@ -116,9 +123,7 @@ export class AssetPrintDialog {
 
   constructor() {
     this.previousFocus =
-      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     this.printService.ensureSelectedDetailsLoaded();
 
@@ -166,6 +171,12 @@ export class AssetPrintDialog {
         this.closeConfirmation();
       }
     }
+  }
+
+  openPartialConfirmation(): void {
+    if (this.printService.saving()) return;
+    this.confirmation.set('partial');
+    this.focusDialog();
   }
 
   closeConfirmation(): void {
@@ -249,20 +260,20 @@ export class AssetPrintDialog {
           Array.from(images, (image) => (typeof image.decode === 'function' ? image.decode() : Promise.resolve())),
         );
       }
-      if (this.destroyRef.destroyed) return;
+      if (this.destroyRef.destroyed || this.activePrint() !== kind) return;
 
       window.print();
     } catch {
+      if (this.destroyRef.destroyed) return;
       this.clearPrintLayout();
-      if (!this.destroyRef.destroyed) {
-        this.printService.error.set('Не вдалося відкрити друк. Спробуйте ще раз.');
-      }
+      this.printService.error.set('Не вдалося відкрити друк. Спробуйте ще раз.');
     }
   }
 
   @HostListener('window:afterprint')
   afterPrint(): void {
     const kind = this.activePrint();
+    if (!kind) return;
     this.clearPrintLayout();
     if (kind === 'labels' && !this.destroyRef.destroyed) {
       this.confirmationIds.set(new Set(this.outputLabels().map((label) => label.assetId)));
@@ -278,7 +289,11 @@ export class AssetPrintDialog {
         'button:not([disabled]), input:not([disabled]), [tabindex="0"]',
       ),
     ).filter((element) => element.getClientRects().length > 0);
-    if (focusable.length === 0) return;
+    if (focusable.length === 0) {
+      event.preventDefault();
+      this.dialogEl()?.nativeElement.focus();
+      return;
+    }
 
     const index = focusable.indexOf(document.activeElement as HTMLElement);
     if (index === -1 || index === (event.shiftKey ? 0 : focusable.length - 1)) {
