@@ -48,7 +48,7 @@
     <!-- Body -->
     <div class="min-h-0 flex-1 overflow-auto bg-white" style="scrollbar-gutter: stable">
       @if (registeredAssetCount() !== null) {
-        <div class="flex flex-col items-center px-6 py-14 text-center">
+        <div class="flex flex-col items-center px-6 py-14 text-center" role="status">
           <div
             class="mb-4 flex h-12 w-12 items-center justify-center rounded-md border border-[#BBF7D0] bg-[#F0FDF4] text-[#059669]"
           >
@@ -94,7 +94,10 @@
                     <span class="text-[#737373]">—</span>
                   }
                 </td>
-                <td class="whitespace-nowrap px-3 py-2.5 text-center">
+                <td
+                  [title]="((group.entry.quantity | number: '1.0-4') ?? '') + (group.entry.unit ? ' ' + group.entry.unit : '')"
+                  class="truncate px-3 py-2.5 text-center"
+                >
                   <span class="font-mono text-[13px] text-[#171717]">{{ group.entry.quantity | number: '1.0-4' }}</span>
                   @if (group.entry.unit) {
                     <span class="ml-1 text-sm text-[#737373]">{{ group.entry.unit }}</span>
@@ -145,6 +148,7 @@
                       </button>
                       <input
                         (input)="updateQuantity(group.entry.id, code.id, $event)"
+                        [attr.aria-describedby]="!isQuantityValid(group.entry.id, code.id) ? 'registration-quantity-error' : null"
                         [attr.aria-invalid]="!isQuantityValid(group.entry.id, code.id)"
                         [attr.aria-label]="'Кількість для коду ' + code.code"
                         [class]="isQuantityValid(group.entry.id, code.id) ? 'text-[#171717]' : 'text-[#DC2626]'"
@@ -196,8 +200,12 @@
             <span>Створиться: <strong class="font-mono text-[#171717]">{{ formatAssetCount(totalQuantity()) }}</strong></span>
           </div>
 
-          @if (invalidQuantityCount() > 0 && visibleCodeCount() > 0) {
-            <div class="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#DC2626]">
+          @if (invalidQuantityCount() > 0) {
+            <div
+              class="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#DC2626]"
+              id="registration-quantity-error"
+              role="status"
+            >
               <svg [size]="14" aria-hidden="true" class="shrink-0" lucideAlertCircle></svg>
               <span>Вкажіть ціле число від 1 до 50 для кожного коду</span>
             </div>
@@ -227,8 +235,9 @@
               Назад
             </button>
             <button
+              #confirmBtn
               (click)="register()"
-              [disabled]="submitting()"
+              [disabled]="submitting() || !canRegister()"
               class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md bg-[#059669] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-60"
               type="button"
             >
@@ -252,6 +261,7 @@
               Скасувати
             </button>
             <button
+              #registerBtn
               (click)="promptRegister()"
               [class]="
                 canRegister()

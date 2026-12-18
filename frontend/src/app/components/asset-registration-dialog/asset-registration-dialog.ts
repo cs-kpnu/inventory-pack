@@ -71,6 +71,8 @@ export class AssetRegistrationDialog {
   private readonly injector = inject(Injector);
   private readonly dialogEl = viewChild<ElementRef<HTMLElement>>('dialogEl');
   private readonly doneBtn = viewChild<ElementRef<HTMLButtonElement>>('doneBtn');
+  private readonly confirmBtn = viewChild<ElementRef<HTMLButtonElement>>('confirmBtn');
+  private readonly registerBtn = viewChild<ElementRef<HTMLButtonElement>>('registerBtn');
   private previousFocus: HTMLElement | null = null;
 
   constructor() {
@@ -214,12 +216,24 @@ export class AssetRegistrationDialog {
   promptRegister(): void {
     if (this.canRegister()) {
       this.confirming.set(true);
+      afterNextRender(
+        () => {
+          this.confirmBtn()?.nativeElement.focus();
+        },
+        { injector: this.injector },
+      );
     }
   }
 
   cancelConfirmation(): void {
     if (!this.submitting()) {
       this.confirming.set(false);
+      afterNextRender(
+        () => {
+          this.registerBtn()?.nativeElement.focus();
+        },
+        { injector: this.injector },
+      );
     }
   }
 
@@ -259,7 +273,6 @@ export class AssetRegistrationDialog {
           this.registeredCodeCount.set(requests.length);
           this.registeredAssetCount.set(registeredCount);
           this.submitting.set(false);
-          this.registered.emit({ requests, results });
 
           afterNextRender(
             () => {
@@ -268,6 +281,8 @@ export class AssetRegistrationDialog {
             },
             { injector: this.injector },
           );
+
+          this.registered.emit({ requests, results });
         },
         error: (error: unknown) => {
           this.errorMessage.set(this.registrationError(error));
@@ -283,7 +298,7 @@ export class AssetRegistrationDialog {
       return;
     }
     if (this.confirming()) {
-      this.confirming.set(false);
+      this.cancelConfirmation();
       return;
     }
     this.requestDismiss();
