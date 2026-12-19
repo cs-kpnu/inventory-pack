@@ -10,8 +10,10 @@ public enum ScanOutcome
 
 public record CreateInventorySessionRequest(
     string Title,
-    string? ScopeMvo,
-    string? ScopeSubaccount
+    string? ScopeMvo = null,
+    string? ScopeSubaccount = null,
+    IReadOnlyList<string>? ScopeMvos = null,
+    IReadOnlyList<string>? ScopeSubaccounts = null
 );
 
 public record InventorySessionSummaryDto(
@@ -19,6 +21,8 @@ public record InventorySessionSummaryDto(
     string Title,
     string? ScopeMvo,
     string? ScopeSubaccount,
+    IReadOnlyList<string> ScopeMvos,
+    IReadOnlyList<string> ScopeSubaccounts,
     string Status,
     string CreatedByName,
     DateTime StartedAt,
@@ -46,6 +50,8 @@ public record InventorySessionDetailDto(
     string Title,
     string? ScopeMvo,
     string? ScopeSubaccount,
+    IReadOnlyList<string> ScopeMvos,
+    IReadOnlyList<string> ScopeSubaccounts,
     string Status,
     string CreatedByName,
     DateTime StartedAt,

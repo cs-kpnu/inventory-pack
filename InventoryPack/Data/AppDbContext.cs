@@ -160,6 +160,8 @@ public sealed class AppDbContext : DbContext, IDataProtectionKeyContext
             entity.Property(s => s.Title).HasMaxLength(200);
             entity.Property(s => s.ScopeMvo).HasMaxLength(150);
             entity.Property(s => s.ScopeSubaccount).HasMaxLength(32);
+            entity.Property(s => s.ScopeMvosJson);
+            entity.Property(s => s.ScopeSubaccountsJson);
             entity.Property(s => s.Status).HasConversion<string>().HasMaxLength(20);
 
             entity.HasOne(s => s.CreatedByUser)

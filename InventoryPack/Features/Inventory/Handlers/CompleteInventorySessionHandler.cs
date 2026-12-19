@@ -44,6 +44,12 @@ public sealed class CompleteInventorySessionHandler(AppDbContext db)
             codeGroupIds,
             ct);
 
+        var scope = InventoryScope.FromStorage(
+            session.ScopeMvo,
+            session.ScopeMvosJson,
+            session.ScopeSubaccount,
+            session.ScopeSubaccountsJson);
+
         var matched = 0;
         var outOfScope = 0;
 
@@ -56,8 +62,7 @@ public sealed class CompleteInventorySessionHandler(AppDbContext db)
             var outcome = InventoryScopeEvaluator.EvaluateScanOutcome(
                 scan.RegisteredForMvo,
                 linkedEntries,
-                session.ScopeMvo,
-                session.ScopeSubaccount);
+                scope);
 
             if (outcome == ScanOutcome.Matched)
             {
@@ -71,15 +76,16 @@ public sealed class CompleteInventorySessionHandler(AppDbContext db)
 
         var registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
             db,
-            session.ScopeMvo,
-            session.ScopeSubaccount,
+            scope,
             ct);
 
         return new InventorySessionSummaryDto(
             session.Id,
             session.Title,
-            session.ScopeMvo,
-            session.ScopeSubaccount,
+            scope.SingleMvo,
+            scope.SingleSubaccount,
+            scope.Mvos,
+            scope.Subaccounts,
             session.Status.ToString(),
             InventoryScopeEvaluator.FormatUserName(session.CreatedByUser.DisplayName, session.CreatedByUser.Email),
             InventoryScopeEvaluator.SpecifyUtc(session.StartedAt),
