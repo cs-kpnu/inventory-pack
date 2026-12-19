@@ -184,7 +184,7 @@ export class RejectedRowsPage {
       this.hasLoadedOnce() &&
       !this.isCompletelyEmpty() &&
       !this.error() &&
-      !(this.loading() && this.items().length === 0),
+      (this.totalRejectedCount() > 0 || this.hasActiveFilters()),
   );
 
   readonly mvoOptions = computed<D3MultiSelectOption[]>(() =>

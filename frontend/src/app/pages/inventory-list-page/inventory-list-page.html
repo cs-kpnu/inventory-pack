@@ -147,14 +147,14 @@
         class="flex-1 min-h-0 overflow-auto bg-white transition-opacity"
         style="scrollbar-gutter: stable"
       >
-        <table class="w-full min-w-[1160px] table-fixed text-left border-collapse">
+        <table class="w-full min-w-[960px] table-fixed text-left border-collapse">
           <thead
             class="sticky top-0 z-10 bg-[#FAFAFA] border-b border-[#E5E5E5] text-xs font-semibold uppercase tracking-wider text-[#525252]"
           >
             <tr>
-              <th class="w-11 py-2.5 pl-5 pr-2">#</th>
-              <th class="w-24 py-2.5 px-3">Рахунок</th>
-              <th [attr.aria-sort]="ariaSortFor('title')" class="min-w-[200px] px-3 py-2.5 select-none">
+              <th class="w-10 py-2.5 pl-4 pr-2">#</th>
+              <th class="w-20 py-2.5 px-2.5">Рахунок</th>
+              <th [attr.aria-sort]="ariaSortFor('title')" class="px-2.5 py-2.5 select-none">
                 <button
                   (click)="toggleSort('title')"
                   [class]="
@@ -183,9 +183,9 @@
                   </span>
                 </button>
               </th>
-              <th class="w-40 py-2.5 px-3">МВО</th>
-              <th class="w-28 py-2.5 px-3">Статус</th>
-              <th [attr.aria-sort]="ariaSortFor('matched')" class="w-36 px-3 py-2.5 select-none">
+              <th class="w-32 py-2.5 px-2.5">МВО</th>
+              <th class="w-28 py-2.5 px-2.5">Статус</th>
+              <th [attr.aria-sort]="ariaSortFor('matched')" class="w-28 px-2.5 py-2.5 select-none">
                 <button
                   (click)="toggleSort('matched')"
                   [class]="
@@ -216,7 +216,7 @@
                   </span>
                 </button>
               </th>
-              <th [attr.aria-sort]="ariaSortFor('startedAt')" class="w-36 px-3 py-2.5 select-none">
+              <th [attr.aria-sort]="ariaSortFor('startedAt')" class="w-36 px-2.5 py-2.5 select-none">
                 <button
                   (click)="toggleSort('startedAt')"
                   [class]="
@@ -247,8 +247,8 @@
                   </span>
                 </button>
               </th>
-              <th class="w-36 py-2.5 px-3">Автор</th>
-              <th class="w-28 py-2.5 pl-3 pr-5 text-right">Звіт</th>
+              <th class="w-26 py-2.5 px-2.5">Автор</th>
+              <th class="w-26 py-2.5 pl-2.5 pr-4 text-right">Звіт</th>
             </tr>
           </thead>
 
@@ -263,13 +263,13 @@
                 class="hover:bg-[#FAFAFA] cursor-pointer transition-colors group"
                 data-inventory-row
               >
-                <td class="py-3 pl-5 pr-2 font-mono text-[13px] text-[#737373]">
+                <td class="py-3 pl-4 pr-2 font-mono text-[13px] text-[#737373]">
                   {{ idx + 1 }}
                 </td>
 
                 <td
                   [title]="formatScopeTooltip(subs, 'Усі субрахунки')"
-                  class="py-3 px-3 whitespace-nowrap overflow-hidden text-ellipsis"
+                  class="py-3 px-2.5 whitespace-nowrap overflow-hidden text-ellipsis"
                 >
                   @if (subs.length === 0) {
                     <span class="text-sm italic text-[#737373]">Усі</span>
@@ -283,7 +283,7 @@
                   }
                 </td>
 
-                <td class="py-3 px-3">
+                <td class="py-3 px-2.5">
                   <a
                     (click)="$event.stopPropagation()"
                     [routerLink]="['/inventory', session.id]"
@@ -296,7 +296,7 @@
 
                 <td
                   [title]="formatScopeTooltip(mvos, 'Усі МВО')"
-                  class="py-3 px-3 text-sm text-[#525252]"
+                  class="py-3 px-2.5 text-sm text-[#525252]"
                 >
                   @if (mvos.length === 0) {
                     <span class="italic text-[#737373]">Усі МВО</span>
@@ -312,10 +312,10 @@
                   }
                 </td>
 
-                <td class="py-3 px-3 whitespace-nowrap">
+                <td class="py-3 px-2.5 whitespace-nowrap">
                   @if (session.status === 'Open') {
                     <span class="inline-flex items-center gap-2 text-sm font-medium text-[#059669]">
-                      <span class="w-2 h-2 rounded-full bg-[#10B981] animate-pulse shrink-0"></span>
+                      <span class="w-2 h-2 rounded-full bg-[#10B981] d3-live-dot shrink-0"></span>
                       <span>Триває</span>
                     </span>
                   } @else {
@@ -334,7 +334,7 @@
                     session.registeredInScopeAssets +
                     ' зареєстрованих QR-міток'
                   "
-                  class="py-3 px-3 text-right whitespace-nowrap"
+                  class="py-3 px-2.5 text-right whitespace-nowrap"
                 >
                   <div class="w-full space-y-1">
                     <div class="flex items-baseline justify-between gap-2 font-mono text-[13px]">
@@ -360,15 +360,15 @@
                   </div>
                 </td>
 
-                <td class="py-3 px-3 font-mono text-[13px] text-[#525252] whitespace-nowrap">
+                <td class="py-3 px-2.5 font-mono text-[13px] text-[#525252] whitespace-nowrap">
                   {{ session.startedAt | date: 'dd.MM.yyyy HH:mm' }}
                 </td>
 
-                <td class="py-3 px-3 text-sm text-[#737373] truncate">
+                <td class="py-3 px-2.5 text-sm text-[#737373] truncate">
                   <span [title]="session.createdByName">{{ session.createdByName }}</span>
                 </td>
 
-                <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                <td class="py-3 pl-2.5 pr-4 text-right whitespace-nowrap">
                   <button
                     (click)="openExportDialog(session, $event)"
                     [attr.aria-label]="'Експорт звіту: ' + session.title"
@@ -389,10 +389,10 @@
     }
 
     <!-- Desktop Footer Summary Bar -->
-    @if (!isCompletelyEmpty() && !loadError()) {
+    @if (hasLoadedOnce() && !isCompletelyEmpty() && !loadError()) {
       <div
-        [class.opacity-40]="loading() && !hasLoadedOnce()"
-        class="px-5 py-2.5 bg-[#FAFAFA] border-t border-[#E5E5E5] flex items-center justify-between text-[13px] text-[#525252] shrink-0"
+        [class.opacity-40]="loading()"
+        class="px-5 py-2.5 bg-[#FAFAFA] border-t border-[#E5E5E5] flex items-center justify-between text-[13px] text-[#525252] shrink-0 transition-opacity"
       >
         <span>
           Показано

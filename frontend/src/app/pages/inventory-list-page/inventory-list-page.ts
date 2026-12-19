@@ -127,6 +127,29 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
     LucideUser,
   ],
   templateUrl: './inventory-list-page.html',
+  styles: [
+    `
+      @keyframes d3-live-dot {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.45;
+          transform: scale(1.25);
+        }
+      }
+      .d3-live-dot {
+        animation: d3-live-dot 1.8s ease-in-out infinite;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .d3-live-dot {
+          animation: none;
+        }
+      }
+    `,
+  ],
   host: {
     class: 'relative flex-1 flex flex-col min-h-0 overflow-hidden bg-white',
     '(document:keydown.escape)': 'onEscapeKey()',
