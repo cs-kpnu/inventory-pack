@@ -1,7 +1,18 @@
-import { Component, computed, HostListener, inject, linkedSignal, signal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  ElementRef,
+  HostListener,
+  inject,
+  Injector,
+  linkedSignal,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
 import {
   LucideBookOpen,
@@ -24,7 +35,6 @@ import { BrandLogo } from './components/brand-logo/brand-logo';
   imports: [
     RouterOutlet,
     RouterLink,
-    RouterLinkActive,
     BrandLogo,
     LucideBookOpen,
     LucideChevronDown,
@@ -42,7 +52,17 @@ export class App {
   readonly authService = inject(AuthService);
   readonly ledgerService = inject(LedgerEntryService);
   readonly mobileChrome = inject(MobileChromeService);
+  private readonly currentUserId = computed(() => this.authService.currentUser()?.id ?? null);
+  private readonly injector = inject(Injector);
+  private readonly desktopUserMenuBtn =
+    viewChild<ElementRef<HTMLButtonElement>>('desktopUserMenuBtn');
+  private readonly logoutDialog = viewChild<ElementRef<HTMLElement>>('logoutDialog');
+
   readonly userMenuOpen = signal(false);
+  readonly logoutModalOpen = linkedSignal({
+    source: this.currentUserId,
+    computation: () => false,
+  });
   readonly importingExcel = signal(false);
   readonly importNotice = signal<{
     kind: 'success' | 'warning' | 'error';
@@ -67,6 +87,9 @@ export class App {
   );
   readonly isCatalogTabActive = computed(
     () => this.currentPath() === '/catalog' || this.currentPath().startsWith('/catalog/'),
+  );
+  readonly isRejectedTabActive = computed(
+    () => this.currentPath() === '/rejected' || this.currentPath().startsWith('/rejected/'),
   );
 
   private readonly normalizedAvatarUrl = computed(() => {
@@ -164,6 +187,69 @@ export class App {
     this.userMenuOpen.set(false);
   }
 
+  requestLogout(): void {
+    this.userMenuOpen.set(false);
+    this.logoutModalOpen.set(true);
+    afterNextRender(
+      () => {
+        const dialog = this.logoutDialog()?.nativeElement;
+        const cancelButton = dialog?.querySelector<HTMLButtonElement>(
+          '[data-logout-cancel]:not(:disabled)',
+        );
+        (cancelButton ?? dialog)?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  onLogoutDialogTab(event: Event): void {
+    if (!(event instanceof KeyboardEvent)) {
+      return;
+    }
+    const dialog = this.logoutDialog()?.nativeElement;
+    if (!dialog) {
+      return;
+    }
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLButtonElement>(
+        '[data-logout-close]:not(:disabled), [data-logout-cancel]:not(:disabled), [data-logout-confirm]:not(:disabled)',
+      ),
+    );
+    if (focusable.length === 0) {
+      event.preventDefault();
+      dialog.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+
+    if (event.shiftKey) {
+      if (!active || active === first || active === dialog || !dialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !dialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  cancelLogout(): void {
+    if (this.authService.loggingOut()) {
+      return;
+    }
+    this.logoutModalOpen.set(false);
+    this.desktopUserMenuBtn()?.nativeElement.focus();
+  }
+
+  confirmLogout(): void {
+    if (this.authService.loggingOut()) {
+      return;
+    }
+    this.authService.logout();
+  }
+
   logout(): void {
     this.userMenuOpen.set(false);
     this.authService.logout();
@@ -180,9 +266,15 @@ export class App {
     }
   }
 
-  @HostListener('document:keydown.escape')
-  onEscapeKey(): void {
+  @HostListener('document:keydown.escape', ['$event'])
+  onEscapeKey(event: Event): void {
+    if (this.logoutModalOpen()) {
+      event.stopImmediatePropagation();
+      this.cancelLogout();
+      return;
+    }
     if (this.userMenuOpen()) {
+      event.stopImmediatePropagation();
       this.userMenuOpen.set(false);
     }
   }

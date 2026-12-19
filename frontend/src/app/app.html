@@ -3,42 +3,57 @@
     <!-- Global App Header (hidden on mobile /inventory/:id so dedicated session chrome fills edge-to-edge) -->
     <header
       [class]="isInventorySessionRoute() ? 'hidden md:block' : 'block'"
-      class="bg-[#202124] text-white shrink-0 relative z-30"
+      class="bg-[#202124] md:bg-[#0F1115] md:border-b md:border-white/10 text-white shrink-0 relative z-30"
     >
-      <!-- Desktop Global Header (>= 768px — unchanged) -->
-      <div class="hidden md:flex px-4 min-h-10 items-center justify-between gap-4 py-1">
-        <div class="flex items-center gap-4 min-w-0">
-          <a routerLink="/catalog" class="flex items-center gap-2.5 shrink-0">
-            <app-brand-logo [size]="22" variant="header" />
-            <span class="text-sm font-semibold text-white tracking-tight">InventoryPack</span>
+      <!-- Desktop Global Header (>= 768px — D3 Crisp Utility N4+U2) -->
+      <div class="hidden md:flex h-13 md:px-4 lg:px-5 items-center justify-between gap-3 lg:gap-4">
+        <div class="flex items-center md:gap-4 lg:gap-8 min-w-0">
+          <a routerLink="/catalog" class="flex items-center gap-2 lg:gap-2.5 shrink-0">
+            <app-brand-logo [size]="24" variant="header" />
+            <span class="text-base font-semibold text-white tracking-tight whitespace-nowrap">InventoryPack</span>
           </a>
 
-          <nav aria-label="Основна навігація" class="flex items-center gap-1">
+          <nav aria-label="Основна навігація" class="flex items-center md:gap-3.5 lg:gap-6">
             <a
               routerLink="/catalog"
-              routerLinkActive="bg-white/15 text-white"
-              class="rounded-md px-2.5 py-1 text-xs font-medium text-[#bdc1c6] transition-colors hover:bg-white/10 hover:text-white"
+              [attr.aria-current]="isCatalogTabActive() ? 'page' : null"
+              [class]="
+                isCatalogTabActive()
+                  ? 'border-white text-white font-semibold'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-100'
+              "
+              class="h-13 inline-flex items-center border-b-2 text-sm whitespace-nowrap transition-colors"
             >
               Каталог
             </a>
             <a
               routerLink="/rejected"
-              routerLinkActive="bg-white/15 text-white"
-              class="rounded-md px-2.5 py-1 text-xs font-medium text-[#bdc1c6] transition-colors hover:bg-white/10 hover:text-white"
+              [attr.aria-current]="isRejectedTabActive() ? 'page' : null"
+              [class]="
+                isRejectedTabActive()
+                  ? 'border-white text-white font-semibold'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-100'
+              "
+              class="h-13 inline-flex items-center border-b-2 text-sm whitespace-nowrap transition-colors"
             >
               Відхилені
             </a>
             <a
               routerLink="/inventory"
-              routerLinkActive="bg-white/15 text-white"
-              class="rounded-md px-2.5 py-1 text-xs font-medium text-[#bdc1c6] transition-colors hover:bg-white/10 hover:text-white"
+              [attr.aria-current]="isInventoryTabActive() ? 'page' : null"
+              [class]="
+                isInventoryTabActive()
+                  ? 'border-white text-white font-semibold'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-100'
+              "
+              class="h-13 inline-flex items-center border-b-2 text-sm whitespace-nowrap transition-colors"
             >
               Інвентаризація
             </a>
           </nav>
         </div>
 
-        <div class="flex items-center gap-3 shrink-0">
+        <div class="flex items-center md:gap-2.5 lg:gap-3.5 shrink-0">
           @if (authService.isAdmin()) {
             <input
               #excelFileInput
@@ -50,21 +65,30 @@
             <button
               (click)="excelFileInput.click()"
               [disabled]="importingExcel()"
-              class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-[#bdc1c6] transition-colors hover:bg-white/10 hover:text-white cursor-pointer disabled:cursor-wait disabled:opacity-50"
+              class="inline-flex items-center gap-1.5 lg:gap-2 rounded-md bg-white md:px-2.5 lg:px-3.5 py-1.5 text-sm font-semibold text-[#0F1115] whitespace-nowrap transition-colors hover:bg-zinc-200 cursor-pointer disabled:cursor-wait disabled:opacity-60"
               type="button"
             >
-              <svg [size]="14" lucideUpload></svg>
-              <span>{{ importingExcel() ? 'Імпортуємо…' : 'Завантажити Excel' }}</span>
+              <svg [size]="16" lucideUpload></svg>
+              @if (importingExcel()) {
+                <span>Імпорт<span class="hidden lg:inline">уємо</span>…</span>
+              } @else {
+                <span><span class="hidden lg:inline">Завантажити </span>Excel</span>
+              }
             </button>
           }
 
           @if (authService.currentUser(); as user) {
+            @if (authService.isAdmin()) {
+              <div aria-hidden="true" class="h-5 w-px bg-white/15"></div>
+            }
+
             <div class="relative flex items-center" data-user-menu>
               <button
+                #desktopUserMenuBtn
                 (click)="toggleUserMenu()"
                 [attr.aria-expanded]="userMenuOpen()"
                 aria-haspopup="menu"
-                class="inline-flex items-center gap-2 rounded-md px-2 py-1 text-xs font-medium text-[#bdc1c6] transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+                class="inline-flex items-center gap-2 lg:gap-2.5 rounded-md md:px-2 lg:px-2.5 py-1.5 text-sm font-medium text-zinc-100 transition-colors hover:bg-white/10 cursor-pointer"
                 type="button"
               >
                 @if (userAvatarUrl(); as avatarUrl) {
@@ -73,43 +97,41 @@
                     (error)="onAvatarError()"
                     alt=""
                     referrerpolicy="no-referrer"
-                    class="w-6 h-6 rounded-full object-cover ring-1 ring-white/25 shrink-0"
+                    class="w-7 h-7 rounded-full object-cover ring-1 ring-white/25 shrink-0"
                   />
                 } @else {
                   <span
                     aria-hidden="true"
                     data-avatar-initials
-                    class="inline-flex w-6 h-6 rounded-full bg-white/15 ring-1 ring-white/25 items-center justify-center text-xs font-semibold text-white shrink-0"
+                    class="inline-flex w-7 h-7 rounded-full bg-white/15 ring-1 ring-white/25 items-center justify-center text-xs font-semibold text-white shrink-0"
                   >
                     {{ userInitials() }}
                   </span>
                 }
-                <span class="max-w-[180px] truncate leading-none">{{ authService.displayName() }}</span>
+                <span class="max-w-[96px] lg:max-w-[200px] truncate">{{ authService.displayName() }}</span>
               </button>
 
               @if (userMenuOpen()) {
                 <div
                   role="menu"
-                  class="absolute right-0 top-full z-40 mt-1.5 w-56 rounded-lg border border-[#D7DCE2] bg-white p-1.5 text-[#202124] shadow-lg"
+                  class="absolute right-0 top-full z-40 mt-2 w-64 rounded-md border border-[#E5E5E5] bg-white p-1.5 text-[#171717] shadow-xl animate-fade-in"
                 >
-                  <div class="border-b border-[#EAECF0] px-2.5 py-1.5">
-                    @if (user.displayName && user.displayName.trim() !== user.email) {
-                      <div class="mb-0.5 truncate text-xs text-[#344054]">{{ user.email }}</div>
-                    }
-                    <div class="text-[11px] text-[#667085]">
-                      Роль: <span class="font-medium text-[#344054]">{{ authService.roleLabel() }}</span>
+                  <div class="border-b border-[#EFEFEF] px-3 py-2.5 space-y-1">
+                    <div class="truncate text-[13px] text-[#525252]">{{ user.email }}</div>
+                    <div class="text-xs text-[#737373]">
+                      Роль: <span class="font-semibold text-[#171717]">{{ authService.roleLabel() }}</span>
                     </div>
                   </div>
 
                   <button
-                    (click)="logout()"
+                    (click)="requestLogout()"
                     [disabled]="authService.loggingOut()"
                     role="menuitem"
-                    class="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-[#344054] transition-colors hover:bg-[#F2F4F7] hover:text-[#202124] cursor-pointer disabled:cursor-wait disabled:opacity-50"
+                    class="mt-1 flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm font-medium text-[#B91C1C] transition-colors hover:bg-[#FEF2F2] cursor-pointer disabled:cursor-wait disabled:opacity-50"
                     type="button"
                   >
-                    <svg [size]="13" lucideLogOut></svg>
-                    <span>Вийти</span>
+                    <svg [size]="16" lucideLogOut></svg>
+                    <span>Вийти з акаунта</span>
                   </button>
                 </div>
               }
@@ -311,5 +333,67 @@
         </a>
       </div>
     </nav>
+  }
+
+  @if (showShellHeader() && logoutModalOpen() && authService.currentUser(); as user) {
+    <div
+      (click)="cancelLogout()"
+      class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden animate-fade-in"
+      data-logout-backdrop
+    >
+      <div
+        #logoutDialog
+        (click)="$event.stopPropagation()"
+        (keydown.tab)="onLogoutDialogTab($event)"
+        (keydown.shift.tab)="onLogoutDialogTab($event)"
+        aria-describedby="logout-dialog-description"
+        aria-labelledby="logout-dialog-title"
+        aria-modal="true"
+        class="w-full max-w-sm rounded-md border border-[#E5E5E5] bg-white shadow-2xl overflow-hidden outline-none"
+        role="dialog"
+        tabindex="-1"
+      >
+        <div class="px-5 py-3.5 border-b border-[#EFEFEF] flex items-center justify-between gap-2">
+          <h2 id="logout-dialog-title" class="text-base font-semibold text-[#171717]">
+            Вийти з облікового запису?
+          </h2>
+          <button
+            (click)="cancelLogout()"
+            [disabled]="authService.loggingOut()"
+            aria-label="Закрити"
+            class="p-1 rounded text-[#737373] hover:text-[#171717] hover:bg-[#F5F5F5] cursor-pointer disabled:opacity-50"
+            data-logout-close
+            type="button"
+          >
+            <svg [size]="16" lucideX></svg>
+          </button>
+        </div>
+        <p id="logout-dialog-description" class="px-5 py-4 text-sm text-[#525252] leading-relaxed">
+          Ви увійшли як <span class="font-medium text-[#171717] break-all">{{ user.email }}</span>. Для
+          продовження знадобиться повторний вхід через Google.
+        </p>
+        <div class="px-5 py-3 bg-[#FAFAFA] border-t border-[#EFEFEF] flex justify-end gap-2">
+          <button
+            (click)="cancelLogout()"
+            [disabled]="authService.loggingOut()"
+            class="px-3.5 py-2 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-sm font-medium text-[#171717] cursor-pointer disabled:opacity-50"
+            data-logout-cancel
+            type="button"
+          >
+            Скасувати
+          </button>
+          <button
+            (click)="confirmLogout()"
+            [disabled]="authService.loggingOut()"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold cursor-pointer disabled:cursor-wait disabled:opacity-60"
+            data-logout-confirm
+            type="button"
+          >
+            <svg [size]="16" lucideLogOut></svg>
+            <span>{{ authService.loggingOut() ? 'Виходимо…' : 'Вийти' }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
   }
 </div>
