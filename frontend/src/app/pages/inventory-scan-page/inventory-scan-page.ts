@@ -180,12 +180,12 @@ export class InventoryScanPage {
 
   readonly scopeMvoList = computed(() => {
     const current = this.session();
-    return current ? normalizeScopeList(current.scopeMvo) : [];
+    return current ? normalizeScopeList(current.scopeMvo, current.scopeMvos) : [];
   });
 
   readonly scopeSubaccountList = computed(() => {
     const current = this.session();
-    return current ? normalizeScopeList(current.scopeSubaccount) : [];
+    return current ? normalizeScopeList(current.scopeSubaccount, current.scopeSubaccounts) : [];
   });
 
   constructor() {
