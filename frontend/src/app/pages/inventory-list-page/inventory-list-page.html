@@ -147,7 +147,7 @@
         class="flex-1 min-h-0 overflow-auto bg-white transition-opacity"
         style="scrollbar-gutter: stable"
       >
-        <table class="w-full min-w-[1140px] table-fixed text-left border-collapse">
+        <table class="w-full min-w-[1160px] table-fixed text-left border-collapse">
           <thead
             class="sticky top-0 z-10 bg-[#FAFAFA] border-b border-[#E5E5E5] text-xs font-semibold uppercase tracking-wider text-[#525252]"
           >
@@ -185,7 +185,7 @@
               </th>
               <th class="w-40 py-2.5 px-3">МВО</th>
               <th class="w-28 py-2.5 px-3">Статус</th>
-              <th [attr.aria-sort]="ariaSortFor('matched')" class="w-32 px-3 py-2.5 select-none">
+              <th [attr.aria-sort]="ariaSortFor('matched')" class="w-36 px-3 py-2.5 select-none">
                 <button
                   (click)="toggleSort('matched')"
                   [class]="
@@ -336,8 +336,8 @@
                   "
                   class="py-3 px-3 text-right whitespace-nowrap"
                 >
-                  <div class="w-24 ml-auto space-y-1">
-                    <div class="flex items-baseline justify-between font-mono text-[13px]">
+                  <div class="w-full space-y-1">
+                    <div class="flex items-baseline justify-between gap-2 font-mono text-[13px]">
                       <span
                         [class]="isDone ? 'text-[#059669] font-semibold' : 'font-medium text-[#171717]'"
                       >
@@ -792,12 +792,15 @@
         >
           <!-- Scope MVOs (MS2 multi-select) -->
           <app-d3-multi-select
+            (keydown.enter)="$event.preventDefault()"
             (selectedChange)="onModalMvosChange($event)"
+            [attr.inert]="submitting() ? '' : null"
             [class.opacity-60]="submitting()"
             [class.pointer-events-none]="submitting()"
             [loading]="mvosLoading()"
             [options]="modalMvoOptions()"
             [selected]="modalSelectedMvos()"
+            class="max-md:[&_[data-ms-panel]]:static max-md:[&_[data-ms-panel]]:shadow-none max-md:[&_[data-ms-panel]]:mt-1.5"
             data-modal-mvo-select
             emptyText="МВО не знайдено"
             label="МВО"
@@ -814,7 +817,7 @@
               (input)="onTitleChange($any($event.target).value)"
               [disabled]="submitting()"
               [value]="titleInput()"
-              class="w-full px-3 py-2 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors disabled:opacity-60"
+              class="w-full px-3 py-2 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-base md:text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors disabled:opacity-60"
               id="session-title"
               maxlength="200"
               placeholder="Наприклад: Інвентаризація — ауд. 304"
@@ -825,7 +828,9 @@
 
           <!-- Scope Subaccounts (MS2 multi-select) -->
           <app-d3-multi-select
+            (keydown.enter)="$event.preventDefault()"
             (selectedChange)="onModalSubaccountsChange($event)"
+            [attr.inert]="submitting() ? '' : null"
             [class.opacity-60]="submitting()"
             [class.pointer-events-none]="submitting()"
             [emptyText]="
@@ -837,6 +842,7 @@
             [mono]="true"
             [options]="modalSubaccountOptions()"
             [selected]="modalSelectedSubaccounts()"
+            class="max-md:[&_[data-ms-panel]]:static max-md:[&_[data-ms-panel]]:shadow-none max-md:[&_[data-ms-panel]]:mt-1.5"
             data-modal-subaccount-select
             label="Рахунок"
             optionalHint="(необов’язково)"

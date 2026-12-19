@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter, Router } from '@angular/router';
+import { BehaviorSubject, Observable, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryListPage } from './inventory-list-page';
 import { InventoryApiService } from '../../services/inventory-api.service';
@@ -67,7 +67,11 @@ describe('InventoryListPage', () => {
     sessions$?: Observable<InventorySessionSummaryDto[]>;
     mvos?: MvoSummaryDto[];
     subaccountsByKey?: Record<string, SubaccountSummaryDto[]>;
+    initialQueryParams?: Record<string, string | string[]>;
   }) {
+    const queryParamMap$ = new BehaviorSubject<ParamMap>(
+      convertToParamMap(options?.initialQueryParams ?? {}),
+    );
     const getSessions = vi
       .fn()
       .mockReturnValue(options?.sessions$ ?? of(options?.sessions ?? [sampleSession, completedSession]));
@@ -92,6 +96,12 @@ describe('InventoryListPage', () => {
       imports: [InventoryListPage],
       providers: [
         provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            queryParamMap: queryParamMap$.asObservable(),
+          },
+        },
         {
           provide: InventoryApiService,
           useValue: {
@@ -128,6 +138,7 @@ describe('InventoryListPage', () => {
       fixture,
       component: fixture.componentInstance,
       router: TestBed.inject(Router),
+      queryParamMap$,
       spies: {
         getSessions,
         getMvos,
@@ -160,19 +171,28 @@ describe('InventoryListPage', () => {
     expect(text).toContain('100%');
   });
 
-  it('renders S1 skeleton while loading and S1 error state with retry on failure', () => {
+  it('renders S1 skeleton while loading and S1 error state with working retry on failure', () => {
     const pending$ = new Subject<InventorySessionSummaryDto[]>();
     const { fixture, spies } = setup({ sessions$: pending$.asObservable() });
     const el = fixture.nativeElement as HTMLElement;
 
     expect(el.querySelector('app-d3-table-skeleton')).not.toBeNull();
 
-    spies.getSessions.mockReturnValueOnce(throwError(() => new Error('Network down')));
     pending$.error(new Error('Network down'));
     fixture.detectChanges();
 
     expect(el.querySelector('app-d3-error-state')).not.toBeNull();
     expect(el.textContent).toContain('Не вдалося завантажити список сесій інвентаризації.');
+
+    spies.getSessions.mockReturnValueOnce(of([sampleSession]));
+    const retryBtn = el.querySelector<HTMLButtonElement>('app-d3-error-state button');
+    expect(retryBtn).not.toBeNull();
+    retryBtn!.click();
+    fixture.detectChanges();
+
+    expect(spies.getSessions).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('app-d3-error-state')).toBeNull();
+    expect(el.textContent).toContain('Інвентаризація — Іванчук М.І.');
   });
 
   it('filters sessions by status, search query, multi-MVO, and multi-subaccount in IF1 sidebar', () => {
@@ -247,6 +267,88 @@ describe('InventoryListPage', () => {
     component.toggleSort('matched');
     expect(component.sortBy()).toBe('startedAt');
     expect(component.sortDir()).toBe('desc');
+
+    // Sort by title asc -> desc -> default
+    component.toggleSort('title');
+    expect(component.ariaSortFor('title')).toBe('ascending');
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'session-2', // Загальна перевірка
+      'session-1', // Інвентаризація — Іванчук М.І.
+      'session-3', // Комплексна перевірка
+    ]);
+
+    component.toggleSort('title');
+    expect(component.ariaSortFor('title')).toBe('descending');
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'session-3',
+      'session-1',
+      'session-2',
+    ]);
+  });
+
+  it('hydrates filters and sort from URL query params and syncs changes without eating trailing spaces', () => {
+    vi.useFakeTimers();
+    try {
+      const { component, router, queryParamMap$ } = setup({
+        sessions: [sampleSession, multiScopeSession, completedSession],
+        initialQueryParams: {
+          search: 'Комплексна',
+          status: 'open',
+          mvo: ['Косінов С.В.', 'Шафранський А.М.'],
+          subaccount: ['1014'],
+          sortBy: 'title',
+          sortDir: 'asc',
+        },
+      });
+
+      expect(component.searchQuery()).toBe('Комплексна');
+      expect(component.statusFilter()).toBe('Open');
+      expect(component.selectedMvos()).toEqual(['Косінов С.В.', 'Шафранський А.М.']);
+      expect(component.selectedSubaccounts()).toEqual(['1014']);
+      expect(component.sortBy()).toBe('title');
+      expect(component.sortDir()).toBe('asc');
+      expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-3']);
+
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+      // Typing with trailing space preserves raw input after debounce & URL echo
+      component.resetFilters();
+      component.toggleSort('startedAt'); // back to default startedAt desc
+      navSpy.mockClear();
+
+      component.setSearchQuery('Іванчук ');
+      expect(navSpy).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(200);
+      expect(navSpy).toHaveBeenCalledWith(
+        [],
+        expect.objectContaining({
+          queryParams: { search: 'Іванчук' },
+          replaceUrl: true,
+        }),
+      );
+
+      // Simulate router echoing trimmed URL back via queryParamMap
+      queryParamMap$.next(convertToParamMap({ search: 'Іванчук' }));
+      expect(component.searchQuery()).toBe('Іванчук ');
+
+      // Changing filter cancels pending search debounce and omits default sort params
+      navSpy.mockClear();
+      component.setSearchQuery('Комплексна');
+      component.setStatusFilter('Completed');
+      expect(navSpy).toHaveBeenCalledTimes(1);
+      expect(navSpy).toHaveBeenCalledWith(
+        [],
+        expect.objectContaining({
+          queryParams: { search: 'Комплексна', status: 'Completed' },
+          replaceUrl: true,
+        }),
+      );
+      vi.advanceTimersByTime(250);
+      expect(navSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders MS2 multi-select pickers in create modal, auto-suggests title with +N, and cascades subaccounts', () => {
@@ -351,6 +453,60 @@ describe('InventoryListPage', () => {
     expect(component.canSubmit()).toBe(true);
   });
 
+  it('prevents Enter inside modal multi-selects from submitting, clears stale subaccounts on cascade error, and aborts modal loads on close', () => {
+    const pendingMvos$ = new Subject<MvoSummaryDto[]>();
+    const pendingSubs$ = new Subject<SubaccountSummaryDto[]>();
+    const pendingSubmit$ = new Subject<InventorySessionSummaryDto>();
+    const { fixture, component, spies } = setup({
+      subaccountsByKey: {
+        '': [{ subaccount: '1014', ledgerEntryCount: 5 }],
+      },
+    });
+
+    component.openCreateModal();
+    fixture.detectChanges();
+    component.onTitleChange('Нова перевірка');
+    component.onModalSubaccountsChange(['1014']);
+
+    // Pressing Enter inside modal multi-select search input must not submit the form
+    const modalMvoInput = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+      '[data-modal-mvo-select] input[type="text"]',
+    );
+    expect(modalMvoInput).not.toBeNull();
+    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    modalMvoInput!.dispatchEvent(enterEvent);
+    expect(enterEvent.defaultPrevented).toBe(true);
+    expect(spies.createSession).not.toHaveBeenCalled();
+
+    // Cascade failure clears previously selected subaccounts so stale scope cannot be submitted
+    spies.getSubaccounts.mockReturnValueOnce(throwError(() => new Error('Failed')));
+    component.onModalMvosChange(['Іванчук М.І.']);
+    expect(component.modalSelectedSubaccounts()).toEqual([]);
+
+    // Closing modal cancels in-flight MVO and subaccount requests
+    spies.getMvos.mockReturnValueOnce(pendingMvos$.asObservable());
+    spies.getSubaccounts.mockReturnValueOnce(pendingSubs$.asObservable());
+    component.openCreateModal();
+    expect(component.mvosLoading()).toBe(true);
+    expect(component.subaccountsLoading()).toBe(true);
+    component.closeCreateModal();
+    expect(component.mvosLoading()).toBe(false);
+    expect(component.subaccountsLoading()).toBe(false);
+    expect(pendingMvos$.observed).toBe(false);
+    expect(pendingSubs$.observed).toBe(false);
+
+    // Guards ignore modal scope edits while submitting
+    component.openCreateModal();
+    component.onTitleChange('Сесія в роботі');
+    spies.createSession.mockReturnValueOnce(pendingSubmit$.asObservable());
+    component.submitCreateSession(new Event('submit'));
+    expect(component.submitting()).toBe(true);
+    component.onModalMvosChange(['Косінов С.В.']);
+    component.onModalSubaccountsChange(['1014']);
+    expect(component.modalSelectedMvos()).toEqual([]);
+    expect(component.modalSelectedSubaccounts()).toEqual([]);
+  });
+
   it('opens and dismisses export dialog (#40) from table row without navigating', () => {
     const { fixture, component, router } = setup();
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
@@ -392,6 +548,22 @@ describe('InventoryListPage', () => {
     expect(component.exportSession()).toEqual({
       id: 'session-2',
       title: 'Загальна перевірка',
+    });
+
+    // Also verify mobile card export button (#40) opens dialog without navigating
+    component.closeExportDialog();
+    fixture.detectChanges();
+    const mobileExportBtn = el.querySelector<HTMLButtonElement>(
+      '[data-mobile-session-list] button[aria-label="Експорт звіту: Інвентаризація — Іванчук М.І."]',
+    );
+    expect(mobileExportBtn).not.toBeNull();
+    mobileExportBtn!.click();
+    fixture.detectChanges();
+
+    expect(navSpy).not.toHaveBeenCalled();
+    expect(component.exportSession()).toEqual({
+      id: 'session-1',
+      title: 'Інвентаризація — Іванчук М.І.',
     });
   });
 
