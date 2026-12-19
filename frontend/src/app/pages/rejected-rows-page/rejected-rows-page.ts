@@ -1,16 +1,24 @@
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  linkedSignal,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Params, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, map, Subject, Subscription, switchMap, timer } from 'rxjs';
+import { Subscription } from 'rxjs';
 import {
   LucideCheckCircle2,
-  LucideChevronLeft,
-  LucideChevronRight,
-  LucideChevronsLeft,
-  LucideChevronsRight,
-  LucideInbox,
+  LucideChevronDown,
+  LucideChevronsUpDown,
+  LucideChevronUp,
+  LucideFilter,
   LucideRotateCw,
   LucideSearch,
   LucideX,
@@ -19,33 +27,74 @@ import {
   REJECTION_REASON_LABELS,
   REJECTION_REASON_ORDER,
   RejectedRowDto,
+  RejectedRowMvoSummaryDto,
+  RejectedRowSortBy,
+  RejectedRowSortDirection,
+  RejectedRowSubaccountSummaryDto,
   RejectionReason,
   RejectionReasonFilter,
 } from '../../models/rejected-row.model';
 import { RejectedRowsApiService } from '../../services/rejected-rows-api.service';
 import { AssetImportService } from '../../services/asset-import.service';
+import { D3FilterSidebar } from '../../components/d3-filter-sidebar/d3-filter-sidebar';
+import {
+  D3MultiSelect,
+  D3MultiSelectOption,
+} from '../../components/d3-multi-select/d3-multi-select';
+import { D3Pagination } from '../../components/d3-pagination/d3-pagination';
+import { D3ErrorState, D3TableSkeleton } from '../../components/d3-table-states/d3-table-states';
 import { DesktopOnlyGate } from '../../components/desktop-only-gate/desktop-only-gate';
 
-interface ReasonChipOption {
+interface ReasonRadioOption {
   value: RejectionReasonFilter;
   label: string;
-  count: number | null;
+  count: number;
 }
+
+const VALID_PAGE_SIZES: readonly number[] = [25, 50, 100];
+const DEFAULT_PAGE_SIZE = 25;
+const DEFAULT_SORT_BY: RejectedRowSortBy = 'rowNumber';
+const DEFAULT_SORT_DIR: RejectedRowSortDirection = 'asc';
+const MAX_INT32 = 2_147_483_647;
+const DEFAULT_NETWORK_ERROR = 'Сервер не відповідає або зникло підключення до інтернету.';
+const DEFAULT_LOAD_ERROR = 'Не вдалося завантажити відхилені рядки імпорту.';
+
+const REASON_BY_LOWER = new Map<string, RejectionReasonFilter>([
+  ['all', 'all'],
+  ...REJECTION_REASON_ORDER.map((r): [string, RejectionReasonFilter] => [r.toLowerCase(), r]),
+]);
+
+const SORT_BY_LOWER = new Map<string, RejectedRowSortBy>([
+  ['rownumber', 'rowNumber'],
+  ['subaccount', 'subaccount'],
+  ['name', 'name'],
+  ['mvo', 'mvo'],
+  ['quantity', 'quantity'],
+]);
+
+const SORT_DIR_BY_LOWER = new Map<string, RejectedRowSortDirection>([
+  ['asc', 'asc'],
+  ['desc', 'desc'],
+]);
 
 @Component({
   selector: 'app-rejected-rows-page',
   imports: [
-    CommonModule,
+    DecimalPipe,
     DesktopOnlyGate,
+    D3FilterSidebar,
+    D3MultiSelect,
+    D3Pagination,
+    D3TableSkeleton,
+    D3ErrorState,
     LucideSearch,
     LucideX,
     LucideRotateCw,
+    LucideFilter,
     LucideCheckCircle2,
-    LucideInbox,
-    LucideChevronLeft,
-    LucideChevronRight,
-    LucideChevronsLeft,
-    LucideChevronsRight,
+    LucideChevronUp,
+    LucideChevronDown,
+    LucideChevronsUpDown,
   ],
   templateUrl: './rejected-rows-page.html',
   host: {
@@ -59,22 +108,45 @@ export class RejectedRowsPage {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly pageSizes = [10, 25, 50, 100];
+  private readonly toggleSidebarBtn =
+    viewChild<ElementRef<HTMLButtonElement>>('toggleSidebarBtn');
+  private readonly searchInputEl =
+    viewChild<ElementRef<HTMLInputElement>>('searchInput');
 
+  // Data state
   readonly items = signal<RejectedRowDto[]>([]);
   readonly totalCount = signal(0);
-  readonly totalRejectedCount = signal<number | null>(null);
-  readonly totalReasonCounts = signal<Record<string, number>>({});
-  readonly page = signal(1);
-  readonly pageSize = signal(25);
-  readonly search = signal('');
-  readonly searchInput = signal('');
-  readonly reason = signal<RejectionReasonFilter>('all');
+  readonly totalRejectedCount = signal(0);
+  readonly matchingWithoutReasonCount = signal(0);
+  readonly reasonCounts = signal<Record<string, number>>({});
+  readonly hasLoadedOnce = signal(false);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
 
-  private readonly searchInput$ = new Subject<string | null>();
+  // Query state
+  readonly page = signal(1);
+  readonly pageSize = signal(DEFAULT_PAGE_SIZE);
+  readonly search = signal('');
+  readonly searchDraft = linkedSignal(() => this.search());
+  readonly reason = signal<RejectionReasonFilter>('all');
+  readonly selectedMvos = signal<string[]>([]);
+  readonly selectedSubaccounts = signal<string[]>([]);
+  readonly sortBy = signal<RejectedRowSortBy>(DEFAULT_SORT_BY);
+  readonly sortDir = signal<RejectedRowSortDirection>(DEFAULT_SORT_DIR);
+
+  // Facets & UI state
+  readonly mvos = signal<RejectedRowMvoSummaryDto[]>([]);
+  readonly mvosLoading = signal(false);
+  readonly subaccounts = signal<RejectedRowSubaccountSummaryDto[]>([]);
+  readonly subaccountsLoading = signal(false);
+  readonly sidebarOpen = signal<boolean>(
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
+
   private loadSub: Subscription | null = null;
+  private mvosSub: Subscription | null = null;
+  private subaccountsSub: Subscription | null = null;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private initialized = false;
 
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.totalCount() / this.pageSize())));
@@ -87,17 +159,57 @@ export class RejectedRowsPage {
       : Math.min((this.page() - 1) * this.pageSize() + this.items().length, this.totalCount()),
   );
 
-  readonly hasActiveFilters = computed(
-    () => this.reason() !== 'all' || this.search().trim().length > 0,
+  readonly activeFilterCount = computed(
+    () =>
+      (this.reason() !== 'all' ? 1 : 0) +
+      this.selectedMvos().length +
+      this.selectedSubaccounts().length,
   );
 
-  readonly reasonChips = computed<readonly ReasonChipOption[]>(() => {
-    const counts = this.totalReasonCounts();
+  readonly hasActiveFilters = computed(
+    () => this.activeFilterCount() > 0 || this.search().trim().length > 0,
+  );
+
+  readonly isCompletelyEmpty = computed(
+    () =>
+      this.hasLoadedOnce() &&
+      !this.loading() &&
+      !this.error() &&
+      !this.hasActiveFilters() &&
+      this.totalRejectedCount() === 0,
+  );
+
+  readonly showPagination = computed(
+    () =>
+      this.hasLoadedOnce() &&
+      !this.isCompletelyEmpty() &&
+      !this.error() &&
+      !(this.loading() && this.items().length === 0),
+  );
+
+  readonly mvoOptions = computed<D3MultiSelectOption[]>(() =>
+    this.mvos().map((item) => ({
+      value: item.mvo,
+      label: item.mvo,
+      count: item.rejectedRowCount,
+    })),
+  );
+
+  readonly subaccountOptions = computed<D3MultiSelectOption[]>(() =>
+    this.subaccounts().map((item) => ({
+      value: item.subaccount,
+      label: item.subaccount,
+      count: item.rejectedRowCount,
+    })),
+  );
+
+  readonly reasonOptions = computed<readonly ReasonRadioOption[]>(() => {
+    const counts = this.reasonCounts();
     return [
       {
         value: 'all',
-        label: 'Усі',
-        count: this.totalRejectedCount(),
+        label: 'Усі причини',
+        count: this.matchingWithoutReasonCount(),
       },
       ...REJECTION_REASON_ORDER.map((r) => ({
         value: r as RejectionReasonFilter,
@@ -108,17 +220,7 @@ export class RejectedRowsPage {
   });
 
   constructor() {
-    this.searchInput$
-      .pipe(
-        switchMap((term) => (term === null ? EMPTY : timer(300).pipe(map(() => term)))),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((term) => {
-        const trimmed = term.trim();
-        if (this.search() !== trimmed) {
-          this.updateUrl({ search: trimmed, page: 1 });
-        }
-      });
+    this.loadMvos();
 
     this.route.queryParams.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.syncQueryParams(params);
@@ -127,24 +229,38 @@ export class RejectedRowsPage {
     this.assetImportService.imported$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
-        if (this.hasActiveFilters() || this.page() !== 1) {
-          this.resetFilters();
-        } else {
-          this.loadRows();
-        }
+        this.resetAfterImport();
       });
+
+    this.destroyRef.onDestroy(() => {
+      this.cancelPendingSearch();
+      this.loadSub?.unsubscribe();
+      this.mvosSub?.unsubscribe();
+      this.subaccountsSub?.unsubscribe();
+    });
   }
 
-  onSearchInput(value: string): void {
-    this.searchInput.set(value);
-    this.searchInput$.next(value);
+  onSearchInput(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.searchDraft.set(value);
+    this.cancelPendingSearch();
+    this.searchTimer = setTimeout(() => {
+      this.searchTimer = null;
+      const trimmed = value.trim();
+      if (this.search() !== trimmed) {
+        this.updateUrl({ search: trimmed, page: 1 });
+      }
+    }, 300);
   }
 
-  clearSearch(): void {
-    this.searchInput.set('');
-    this.searchInput$.next(null);
+  clearSearch(focusInput = false): void {
+    this.cancelPendingSearch();
+    this.searchDraft.set('');
     if (this.search() !== '') {
       this.updateUrl({ search: '', page: 1 });
+    }
+    if (focusInput) {
+      this.searchInputEl()?.nativeElement.focus();
     }
   }
 
@@ -154,11 +270,57 @@ export class RejectedRowsPage {
     }
   }
 
+  onMvosChange(mvos: readonly string[]): void {
+    const normalized = normalizeStringList(mvos);
+    if (!stringArraysEqual(this.selectedMvos(), normalized)) {
+      this.updateUrl({ mvos: normalized, page: 1 });
+    }
+  }
+
+  onSubaccountsChange(subaccounts: readonly string[]): void {
+    const normalized = normalizeStringList(subaccounts);
+    if (!stringArraysEqual(this.selectedSubaccounts(), normalized)) {
+      this.updateUrl({ subaccounts: normalized, page: 1 });
+    }
+  }
+
+  toggleSort(column: RejectedRowSortBy): void {
+    if (this.sortBy() === column) {
+      if (this.sortDir() === 'asc') {
+        this.updateUrl({ sortBy: column, sortDir: 'desc', page: 1 });
+      } else {
+        this.updateUrl({ sortBy: DEFAULT_SORT_BY, sortDir: DEFAULT_SORT_DIR, page: 1 });
+      }
+      return;
+    }
+    this.updateUrl({ sortBy: column, sortDir: 'asc', page: 1 });
+  }
+
+  ariaSortFor(column: RejectedRowSortBy): 'ascending' | 'descending' | 'none' {
+    if (this.sortBy() !== column) {
+      return 'none';
+    }
+    return this.sortDir() === 'asc' ? 'ascending' : 'descending';
+  }
+
+  isSortActive(column: RejectedRowSortBy): boolean {
+    return this.sortBy() === column;
+  }
+
+  toggleSidebar(): void {
+    this.sidebarOpen.update((open) => !open);
+  }
+
+  closeSidebar(): void {
+    this.sidebarOpen.set(false);
+    this.toggleSidebarBtn()?.nativeElement.focus();
+  }
+
   searchRowNumber(rowNumber: number): void {
     const term = `#${rowNumber}`;
-    this.searchInput.set(term);
-    this.searchInput$.next(null);
-    this.updateUrl({ search: term, reason: 'all', page: 1 });
+    this.cancelPendingSearch();
+    this.searchDraft.set(term);
+    this.updateUrl({ search: term, reason: 'all', mvos: [], subaccounts: [], page: 1 });
   }
 
   searchCode(code: string): void {
@@ -166,15 +328,32 @@ export class RejectedRowsPage {
     if (!term) {
       return;
     }
-    this.searchInput.set(term);
-    this.searchInput$.next(null);
-    this.updateUrl({ search: term, reason: 'all', page: 1 });
+    this.cancelPendingSearch();
+    this.searchDraft.set(term);
+    this.updateUrl({ search: term, reason: 'all', mvos: [], subaccounts: [], page: 1 });
   }
 
   resetFilters(): void {
-    this.searchInput.set('');
-    this.searchInput$.next(null);
-    this.updateUrl({ search: '', reason: 'all', page: 1 });
+    this.cancelPendingSearch();
+    this.searchDraft.set('');
+    if (!this.hasActiveFilters()) {
+      return;
+    }
+    this.updateUrl({
+      search: '',
+      reason: 'all',
+      mvos: [],
+      subaccounts: [],
+      page: 1,
+    });
+  }
+
+  goToFirstPage(): void {
+    if (this.page() > 1) {
+      this.goToPage(1);
+    } else {
+      this.loadRows();
+    }
   }
 
   goToPage(nextPage: number): void {
@@ -184,11 +363,44 @@ export class RejectedRowsPage {
     }
   }
 
-  onPageSizeChange(event: Event): void {
-    const size = parseInt((event.target as HTMLSelectElement).value, 10);
-    if (this.pageSizes.includes(size) && this.pageSize() !== size) {
+  setPageSize(size: number): void {
+    if (VALID_PAGE_SIZES.includes(size) && this.pageSize() !== size) {
       this.updateUrl({ pageSize: size, page: 1 });
     }
+  }
+
+  refreshAll(): void {
+    this.loadMvos();
+    this.loadSubaccounts();
+    this.loadRows();
+  }
+
+  loadMvos(): void {
+    this.mvosSub?.unsubscribe();
+    this.mvosLoading.set(true);
+    this.mvosSub = this.api.getMvos().subscribe({
+      next: (items) => {
+        this.mvos.set(items);
+        this.mvosLoading.set(false);
+      },
+      error: () => {
+        this.mvosLoading.set(false);
+      },
+    });
+  }
+
+  loadSubaccounts(mvos: readonly string[] = this.selectedMvos()): void {
+    this.subaccountsSub?.unsubscribe();
+    this.subaccountsLoading.set(true);
+    this.subaccountsSub = this.api.getSubaccounts(mvos).subscribe({
+      next: (items) => {
+        this.subaccounts.set(items);
+        this.subaccountsLoading.set(false);
+      },
+      error: () => {
+        this.subaccountsLoading.set(false);
+      },
+    });
   }
 
   loadRows(): void {
@@ -196,32 +408,34 @@ export class RejectedRowsPage {
     this.loading.set(true);
     this.error.set(null);
 
-    const currentReason = this.reason();
-    const currentSearch = this.search();
-
     this.loadSub = this.api
       .getRejectedRows({
         page: this.page(),
         pageSize: this.pageSize(),
-        search: currentSearch,
-        reason: currentReason,
+        search: this.search(),
+        reason: this.reason(),
+        mvo: this.selectedMvos(),
+        subaccount: this.selectedSubaccounts(),
+        sortBy: this.sortBy(),
+        sortDir: this.sortDir(),
       })
-      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
           this.items.set(response.items);
           this.totalCount.set(response.totalCount);
           this.totalRejectedCount.set(response.totalRejectedCount);
-          this.totalReasonCounts.set(response.totalReasonCounts);
+          this.matchingWithoutReasonCount.set(
+            response.matchingWithoutReasonCount ?? response.totalRejectedCount,
+          );
+          this.reasonCounts.set(response.reasonCounts ?? response.totalReasonCounts ?? {});
           this.page.set(response.page);
           this.pageSize.set(response.pageSize);
+          this.hasLoadedOnce.set(true);
           this.loading.set(false);
         },
         error: (err: unknown) => {
           this.loading.set(false);
-          this.error.set(
-            this.extractErrorMessage(err, 'Не вдалося завантажити відхилені рядки імпорту.'),
-          );
+          this.error.set(extractLoadErrorMessage(err));
         },
       });
   }
@@ -230,19 +444,18 @@ export class RejectedRowsPage {
     return REJECTION_REASON_LABELS[reason] ?? reason;
   }
 
-  getReasonBadgeClasses(reason: RejectionReason): string {
+  getReasonTextClass(reason: RejectionReason): string {
     switch (reason) {
       case 'ConflictingNamesForCode':
       case 'RepeatedCodeWithinRow':
-        return 'bg-rose-50 text-rose-800 border-rose-200';
+        return 'text-[#DC2626]';
+      case 'NoValidCodes':
+        return 'text-[#525252]';
       case 'InvalidQuantity':
       case 'CodeQuantityMismatch':
-        return 'bg-amber-50 text-amber-900 border-amber-200';
       case 'MissingContext':
-        return 'bg-orange-50 text-orange-800 border-orange-200';
-      case 'NoValidCodes':
       default:
-        return 'bg-[#F2F4F7] text-[#344054] border-[#D7DCE2]';
+        return 'text-[#B45309]';
     }
   }
 
@@ -250,54 +463,125 @@ export class RejectedRowsPage {
     return relatedRowNumbers.filter((n) => n !== currentRowNumber);
   }
 
+  private resetAfterImport(): void {
+    this.cancelPendingSearch();
+    this.searchDraft.set('');
+    this.loadMvos();
+
+    const willResetUrl =
+      this.hasActiveFilters() ||
+      this.sortBy() !== DEFAULT_SORT_BY ||
+      this.sortDir() !== DEFAULT_SORT_DIR ||
+      this.page() !== 1;
+
+    if (!willResetUrl || this.selectedMvos().length === 0) {
+      this.loadSubaccounts([]);
+    }
+
+    if (willResetUrl) {
+      this.updateUrl({
+        search: '',
+        reason: 'all',
+        mvos: [],
+        subaccounts: [],
+        sortBy: DEFAULT_SORT_BY,
+        sortDir: DEFAULT_SORT_DIR,
+        page: 1,
+      });
+      return;
+    }
+
+    this.loadRows();
+  }
+
   private syncQueryParams(params: Params): void {
+    this.cancelPendingSearch();
+
     const rawSearch = (typeof params['search'] === 'string' ? params['search'] : '').trim();
 
-    const rawReason = params['reason'] as RejectionReasonFilter;
-    const validReasons: readonly RejectionReasonFilter[] = ['all', ...REJECTION_REASON_ORDER];
-    const nextReason: RejectionReasonFilter = validReasons.includes(rawReason) ? rawReason : 'all';
+    const rawReason =
+      typeof params['reason'] === 'string' ? params['reason'].trim().toLowerCase() : '';
+    const nextReason: RejectionReasonFilter = REASON_BY_LOWER.get(rawReason) ?? 'all';
 
-    const rawPage = parseInt(String(params['page'] ?? '1'), 10);
-    const nextPage = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+    const nextMvos = parseStringListParam(params['mvo']);
+    const nextSubaccounts = parseStringListParam(params['subaccount']);
 
-    const rawPageSize = parseInt(String(params['pageSize'] ?? '25'), 10);
-    const nextPageSize = this.pageSizes.includes(rawPageSize) ? rawPageSize : 25;
+    const rawSortBy =
+      typeof params['sortBy'] === 'string' ? params['sortBy'].trim().toLowerCase() : '';
+    const nextSortBy: RejectedRowSortBy = SORT_BY_LOWER.get(rawSortBy) ?? DEFAULT_SORT_BY;
 
+    const rawSortDir =
+      typeof params['sortDir'] === 'string' ? params['sortDir'].trim().toLowerCase() : '';
+    const nextSortDir: RejectedRowSortDirection =
+      SORT_DIR_BY_LOWER.get(rawSortDir) ?? DEFAULT_SORT_DIR;
+
+    const nextPage = parsePositiveIntParam(params['page'], 1);
+
+    const parsedPageSize = parsePositiveIntParam(params['pageSize'], DEFAULT_PAGE_SIZE);
+    const nextPageSize = VALID_PAGE_SIZES.includes(parsedPageSize)
+      ? parsedPageSize
+      : DEFAULT_PAGE_SIZE;
+
+    const isDefaultSort = nextSortBy === DEFAULT_SORT_BY && nextSortDir === DEFAULT_SORT_DIR;
+    const hasRedundantDefaults =
+      (params['search'] !== undefined && (!rawSearch || params['search'] !== rawSearch)) ||
+      (params['reason'] !== undefined &&
+        (nextReason === 'all' || params['reason'] !== nextReason)) ||
+      (params['mvo'] !== undefined && hasRedundantListParam(params['mvo'], nextMvos)) ||
+      (params['subaccount'] !== undefined &&
+        hasRedundantListParam(params['subaccount'], nextSubaccounts)) ||
+      (params['sortBy'] !== undefined && (isDefaultSort || params['sortBy'] !== nextSortBy)) ||
+      (params['sortDir'] !== undefined && (isDefaultSort || params['sortDir'] !== nextSortDir)) ||
+      (params['page'] !== undefined && (nextPage === 1 || params['page'] !== String(nextPage))) ||
+      (params['pageSize'] !== undefined &&
+        (nextPageSize === DEFAULT_PAGE_SIZE || params['pageSize'] !== String(nextPageSize)));
+
+    if (hasRedundantDefaults) {
+      void this.router.navigate(['/rejected'], {
+        queryParams: this.buildQueryParams({
+          search: rawSearch,
+          reason: nextReason,
+          mvos: nextMvos,
+          subaccounts: nextSubaccounts,
+          sortBy: nextSortBy,
+          sortDir: nextSortDir,
+          page: nextPage,
+          pageSize: nextPageSize,
+        }),
+        replaceUrl: true,
+      });
+    }
+
+    const mvosChanged = !this.initialized || !stringArraysEqual(this.selectedMvos(), nextMvos);
     const changed =
       !this.initialized ||
       this.search() !== rawSearch ||
       this.reason() !== nextReason ||
+      mvosChanged ||
+      !stringArraysEqual(this.selectedSubaccounts(), nextSubaccounts) ||
+      this.sortBy() !== nextSortBy ||
+      this.sortDir() !== nextSortDir ||
       this.page() !== nextPage ||
       this.pageSize() !== nextPageSize;
 
     if (!changed) {
+      this.searchDraft.set(this.search());
       return;
     }
 
     this.initialized = true;
-    this.searchInput$.next(null);
     this.search.set(rawSearch);
-    this.searchInput.set(rawSearch);
+    this.searchDraft.set(rawSearch);
     this.reason.set(nextReason);
+    this.selectedMvos.set(nextMvos);
+    this.selectedSubaccounts.set(nextSubaccounts);
+    this.sortBy.set(nextSortBy);
+    this.sortDir.set(nextSortDir);
     this.page.set(nextPage);
     this.pageSize.set(nextPageSize);
 
-    const hasRedundantDefaults =
-      (params['search'] !== undefined && !rawSearch) ||
-      params['reason'] === 'all' ||
-      params['page'] === '1' ||
-      params['pageSize'] === '25';
-
-    if (hasRedundantDefaults) {
-      void this.router.navigate(['/rejected'], {
-        queryParams: {
-          search: rawSearch || null,
-          reason: nextReason !== 'all' ? nextReason : null,
-          page: nextPage > 1 ? nextPage : null,
-          pageSize: nextPageSize !== 25 ? nextPageSize : null,
-        },
-        replaceUrl: true,
-      });
+    if (mvosChanged) {
+      this.loadSubaccounts(nextMvos);
     }
 
     this.loadRows();
@@ -306,37 +590,154 @@ export class RejectedRowsPage {
   private updateUrl(changes: {
     search?: string;
     reason?: RejectionReasonFilter;
+    mvos?: string[];
+    subaccounts?: string[];
+    sortBy?: RejectedRowSortBy;
+    sortDir?: RejectedRowSortDirection;
     page?: number;
     pageSize?: number;
   }): void {
-    const targetSearch = changes.search !== undefined ? changes.search : this.search();
-    const targetReason = changes.reason !== undefined ? changes.reason : this.reason();
-    const targetPage = changes.page !== undefined ? changes.page : this.page();
-    const targetPageSize = changes.pageSize !== undefined ? changes.pageSize : this.pageSize();
-
-    void this.router.navigate(['/rejected'], {
-      queryParams: {
-        search: targetSearch.trim() || null,
-        reason: targetReason !== 'all' ? targetReason : null,
-        page: targetPage > 1 ? targetPage : null,
-        pageSize: targetPageSize !== 25 ? targetPageSize : null,
-      },
+    const queryParams = this.buildQueryParams({
+      search: changes.search !== undefined ? changes.search : this.search(),
+      reason: changes.reason !== undefined ? changes.reason : this.reason(),
+      mvos: changes.mvos !== undefined ? changes.mvos : this.selectedMvos(),
+      subaccounts:
+        changes.subaccounts !== undefined ? changes.subaccounts : this.selectedSubaccounts(),
+      sortBy: changes.sortBy !== undefined ? changes.sortBy : this.sortBy(),
+      sortDir: changes.sortDir !== undefined ? changes.sortDir : this.sortDir(),
+      page: changes.page !== undefined ? changes.page : this.page(),
+      pageSize: changes.pageSize !== undefined ? changes.pageSize : this.pageSize(),
     });
+
+    void this.router.navigate(['/rejected'], { queryParams });
   }
 
-  private extractErrorMessage(err: unknown, fallback: string): string {
-    if (err instanceof HttpErrorResponse) {
-      const apiError = err.error as { error?: unknown; detail?: unknown; message?: unknown } | null;
-      if (typeof apiError?.error === 'string' && apiError.error.trim()) {
-        return apiError.error;
-      }
-      if (typeof apiError?.detail === 'string' && apiError.detail.trim()) {
-        return apiError.detail;
-      }
-      if (typeof apiError?.message === 'string' && apiError.message.trim()) {
-        return apiError.message;
+  private buildQueryParams(state: {
+    search: string;
+    reason: RejectionReasonFilter;
+    mvos: string[];
+    subaccounts: string[];
+    sortBy: RejectedRowSortBy;
+    sortDir: RejectedRowSortDirection;
+    page: number;
+    pageSize: number;
+  }): Record<string, string | string[] | number | null> {
+    const isDefaultSort = state.sortBy === DEFAULT_SORT_BY && state.sortDir === DEFAULT_SORT_DIR;
+    return {
+      search: state.search.trim() || null,
+      reason: state.reason !== 'all' ? state.reason : null,
+      mvo: state.mvos.length > 0 ? state.mvos : null,
+      subaccount: state.subaccounts.length > 0 ? state.subaccounts : null,
+      sortBy: !isDefaultSort ? state.sortBy : null,
+      sortDir: !isDefaultSort ? state.sortDir : null,
+      page: state.page > 1 ? state.page : null,
+      pageSize: state.pageSize !== DEFAULT_PAGE_SIZE ? state.pageSize : null,
+    };
+  }
+
+  private cancelPendingSearch(): void {
+    if (this.searchTimer !== null) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+  }
+}
+
+function extractLoadErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 0) {
+      return DEFAULT_NETWORK_ERROR;
+    }
+
+    if (typeof error.error === 'string') {
+      const trimmed = error.error.trim();
+      if (trimmed.length > 0 && !trimmed.startsWith('<')) {
+        return trimmed;
       }
     }
+
+    if (error.error && typeof error.error === 'object') {
+      const body = error.error as {
+        error?: unknown;
+        detail?: unknown;
+        message?: unknown;
+        title?: unknown;
+      };
+      for (const candidate of [body.error, body.detail, body.message, body.title]) {
+        if (typeof candidate === 'string' && candidate.trim().length > 0) {
+          return candidate.trim();
+        }
+      }
+    }
+
+    return DEFAULT_LOAD_ERROR;
+  }
+
+  if (error instanceof Error && error.message.trim().length > 0) {
+    return error.message.trim();
+  }
+
+  return DEFAULT_LOAD_ERROR;
+}
+
+function parsePositiveIntParam(raw: unknown, fallback: number): number {
+  if (typeof raw !== 'string') {
     return fallback;
   }
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return fallback;
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= MAX_INT32 ? parsed : fallback;
+}
+
+function parseStringListParam(raw: unknown): string[] {
+  if (typeof raw === 'string') {
+    return normalizeStringList([raw]);
+  }
+  if (Array.isArray(raw)) {
+    return normalizeStringList(raw.filter((v): v is string => typeof v === 'string'));
+  }
+  return [];
+}
+
+function normalizeStringList(values: readonly string[]): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of values) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  return result;
+}
+
+function stringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].toLowerCase() !== b[i].toLowerCase()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function hasRedundantListParam(raw: unknown, normalized: readonly string[]): boolean {
+  if (typeof raw !== 'string' && !Array.isArray(raw)) {
+    return true;
+  }
+  const rawList = typeof raw === 'string' ? [raw] : raw;
+  if (rawList.length !== normalized.length) {
+    return true;
+  }
+  return rawList.some((v, i) => v !== normalized[i]);
 }
