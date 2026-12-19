@@ -545,4 +545,23 @@ describe('InventoryScanPage', () => {
     expect(component.activeMobileSheet()).toBeNull();
     expect(component.confirmCompleteOpen()).toBe(false);
   });
+
+  it('displays multi-MVO and multi-subaccount scopes in live session header and preserves legacy fallback', () => {
+    const { fixture, component } = setup({
+      session: {
+        ...baseSession,
+        scopeMvo: null,
+        scopeSubaccount: null,
+        scopeMvos: ['Косінов С.В.', 'Мельник О.П.'],
+        scopeSubaccounts: ['1014', '1016'],
+      },
+    });
+
+    expect(component.scopeMvoList()).toEqual(['Косінов С.В.', 'Мельник О.П.']);
+    expect(component.scopeSubaccountList()).toEqual(['1014', '1016']);
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Косінов С.В., Мельник О.П.');
+    expect(text).toContain('1014, 1016');
+  });
 });

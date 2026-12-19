@@ -480,18 +480,24 @@
             }
 
             <span
-              class="inline-flex items-center gap-1 px-2 py-0.5 bg-[#E9EDF2]/80 border border-[#D7DCE2] rounded-md text-[#344054] whitespace-nowrap"
+              [title]="scopeMvoList().length > 0 ? scopeMvoList().join(', ') : 'Усі МВО'"
+              class="inline-flex items-center gap-1 px-2 py-0.5 bg-[#E9EDF2]/80 border border-[#D7DCE2] rounded-md text-[#344054] whitespace-nowrap max-w-[260px]"
             >
-              <span class="text-[#667085]">МВО:</span>
-              <span class="font-medium text-[#20262E]">{{ current.scopeMvo || 'Усі МВО' }}</span>
+              <span class="text-[#667085] shrink-0">МВО:</span>
+              <span class="font-medium text-[#20262E] truncate">
+                {{ scopeMvoList().length > 0 ? scopeMvoList().join(', ') : 'Усі МВО' }}
+              </span>
             </span>
 
-            @if (current.scopeSubaccount) {
+            @if (scopeSubaccountList().length > 0) {
               <span
-                class="inline-flex items-center gap-1 px-2 py-0.5 bg-[#E9EDF2]/80 border border-[#D7DCE2] rounded-md text-[#344054] whitespace-nowrap"
+                [title]="scopeSubaccountList().join(', ')"
+                class="inline-flex items-center gap-1 px-2 py-0.5 bg-[#E9EDF2]/80 border border-[#D7DCE2] rounded-md text-[#344054] whitespace-nowrap max-w-[200px]"
               >
-                <span class="text-[#667085]">Рах.:</span>
-                <span class="font-mono font-medium text-[#20262E]">{{ current.scopeSubaccount }}</span>
+                <span class="text-[#667085] shrink-0">Рах.:</span>
+                <span class="font-mono font-medium text-[#20262E] truncate">
+                  {{ scopeSubaccountList().join(', ') }}
+                </span>
               </span>
             }
           </div>

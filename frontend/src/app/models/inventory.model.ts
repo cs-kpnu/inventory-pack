@@ -1,5 +1,9 @@
 export type InventorySessionStatus = 'Open' | 'Completed';
 
+export type InventorySessionSortBy = 'title' | 'matched' | 'startedAt';
+
+export type InventorySortDirection = 'asc' | 'desc';
+
 export type ScanOutcome =
   | 'Matched'
   | 'Duplicate'
@@ -8,8 +12,10 @@ export type ScanOutcome =
 
 export interface CreateInventorySessionRequest {
   title: string;
-  scopeMvo: string | null;
-  scopeSubaccount: string | null;
+  scopeMvo?: string | null;
+  scopeSubaccount?: string | null;
+  scopeMvos?: readonly string[] | null;
+  scopeSubaccounts?: readonly string[] | null;
 }
 
 export interface InventorySessionSummaryDto {
@@ -17,6 +23,8 @@ export interface InventorySessionSummaryDto {
   title: string;
   scopeMvo: string | null;
   scopeSubaccount: string | null;
+  scopeMvos?: readonly string[] | null;
+  scopeSubaccounts?: readonly string[] | null;
   status: InventorySessionStatus;
   createdByName: string;
   startedAt: string;
@@ -44,6 +52,8 @@ export interface InventorySessionDetailDto {
   title: string;
   scopeMvo: string | null;
   scopeSubaccount: string | null;
+  scopeMvos?: readonly string[] | null;
+  scopeSubaccounts?: readonly string[] | null;
   status: InventorySessionStatus;
   createdByName: string;
   startedAt: string;
