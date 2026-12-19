@@ -833,4 +833,37 @@ describe('CatalogPage (PR 7C)', () => {
       setViewportWidth(originalWidth);
     }
   });
+
+  it('shows registration completion toast only when closing after a successful registration', () => {
+    const { fixture, entries$, toast } = setupPage(adminUser);
+    entries$.next(makeResponse([makeEntry()]));
+    fixture.detectChanges();
+
+    const showSuccessSpy = vi.spyOn(toast, 'showSuccess');
+
+    fixture.componentInstance.openRegistrationDialog();
+    fixture.componentInstance.closeRegistrationDialog();
+    expect(showSuccessSpy).not.toHaveBeenCalled();
+
+    fixture.componentInstance.openRegistrationDialog();
+    fixture.componentInstance.handleRegistrationSuccess({
+      requests: [],
+      results: [],
+    });
+    fixture.componentInstance.closeRegistrationDialog();
+    expect(showSuccessSpy).toHaveBeenCalledWith({ title: 'Реєстрацію завершено' });
+  });
+
+  it('does not flash pagination when refreshing a completely empty catalog', () => {
+    const { fixture, entries$ } = setupPage(adminUser);
+    entries$.next(
+      makeResponse([], { statusCounts: { all: 0, unregistered: 0, partial: 0, registered: 0 } }),
+    );
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-d3-pagination')).toBeNull();
+
+    fixture.componentInstance.refreshCatalog();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-d3-pagination')).toBeNull();
+  });
 });

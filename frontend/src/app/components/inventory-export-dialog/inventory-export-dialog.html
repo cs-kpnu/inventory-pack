@@ -36,7 +36,7 @@
             Експорт звіту інвентаризації
           </h2>
           @if (sessionTitle()) {
-            <p [title]="sessionTitle()" class="text-[11px] text-[#667085] truncate mt-0.5 md:mt-0">
+            <p [title]="sessionTitle()" class="text-xs text-[#667085] truncate mt-0.5 md:mt-0">
               {{ sessionTitle() }}
             </p>
           }
@@ -108,7 +108,7 @@
                       ? 'text-white/75 md:bg-[#E9EDF2] md:text-[#475467]'
                       : 'text-[#667085] md:bg-[#E9EDF2] md:text-[#475467]'
                   "
-                  class="md:px-1.5 md:py-0.5 rounded font-mono text-[10px] font-medium leading-none"
+                  class="md:px-1.5 md:py-0.5 rounded font-mono text-xs font-medium leading-none"
                 >
                   {{ option.extension }}
                 </span>
@@ -117,7 +117,7 @@
           }
         </div>
 
-        <p class="text-[11px] text-[#667085] leading-snug">
+        <p class="text-xs text-[#667085] leading-snug">
           {{ selectedFormatOption().description }}
         </p>
       </fieldset>
@@ -158,7 +158,7 @@
             <span class="block text-xs font-medium text-[#20262E]">
               Приховати позиції без міток
             </span>
-            <span class="block text-[11px] text-[#667085] mt-0.5">
+            <span class="block text-xs text-[#667085] mt-0.5">
               Виключає позиції без зареєстрованих QR-міток із порівняльної таблиці.
             </span>
           </span>
@@ -178,7 +178,7 @@
             <span class="block text-xs font-medium text-[#20262E]">
               Лише позиції з розбіжностями
             </span>
-            <span class="block text-[11px] text-[#667085] mt-0.5">
+            <span class="block text-xs text-[#667085] mt-0.5">
               Залишає лише позиції зі статусом «Розбіжність».
             </span>
           </span>
@@ -219,7 +219,7 @@
               Включити сканування поза межами сесії
             </span>
             @if (format() === 'csv') {
-              <span class="block text-[11px] text-[#667085] mt-0.5">
+              <span class="block text-xs text-[#667085] mt-0.5">
                 Доступно лише для Excel та PDF.
               </span>
             }
