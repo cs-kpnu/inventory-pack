@@ -1,3 +1,20 @@
+.d3-workbench-dots {
+  background-color: #f4f4f5;
+  background-image: radial-gradient(#d4d4d8 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+input.no-spin::-webkit-outer-spin-button,
+input.no-spin::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input.no-spin {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 @media screen {
   .label-preview-card {
     zoom: 1.25;
