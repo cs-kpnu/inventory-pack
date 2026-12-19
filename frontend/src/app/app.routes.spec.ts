@@ -322,4 +322,48 @@ describe('App Routes', () => {
     appFixture.detectChanges();
     expect(bottomNav.className).toContain('bg-[#14161A]');
   });
+
+  it('renders Google avatar image with no-referrer, falls back to initials on error, and resets only when user or avatarUrl changes', async () => {
+    const appFixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/catalog');
+
+    const firstUrl = 'https://lh3.googleusercontent.com/a/first-avatar';
+    const secondUrl = 'https://lh3.googleusercontent.com/a/second-avatar';
+
+    authUserSignal.set({ ...adminUser, avatarUrl: firstUrl });
+    appFixture.detectChanges();
+
+    const header = appFixture.nativeElement.querySelector('header') as HTMLElement;
+    const img = header.querySelector('[data-user-menu] img') as HTMLImageElement | null;
+    expect(img?.getAttribute('src')).toBe(firstUrl);
+    expect(img?.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(header.querySelector('[data-avatar-initials]')).toBeNull();
+    expect(header.querySelectorAll('[data-user-menu] img').length).toBe(1);
+
+    img!.dispatchEvent(new Event('error'));
+    appFixture.detectChanges();
+    expect(header.querySelector('[data-user-menu] img')).toBeNull();
+    expect(header.querySelector('[data-avatar-initials]')?.textContent?.trim()).toBe('АТ');
+
+    // New user object reference with identical id and avatarUrl must keep fallback active
+    authUserSignal.set({ ...adminUser, avatarUrl: firstUrl });
+    appFixture.detectChanges();
+    expect(header.querySelector('[data-user-menu] img')).toBeNull();
+
+    // Changing avatarUrl synchronously resets fallback and renders the new src
+    authUserSignal.set({ ...adminUser, avatarUrl: secondUrl });
+    appFixture.detectChanges();
+    expect(header.querySelector('[data-user-menu] img')?.getAttribute('src')).toBe(secondUrl);
+
+    // Rejects non-https and whitespace URLs, and handles separator-only display names safely
+    authUserSignal.set({ ...adminUser, displayName: '---', avatarUrl: 'http://insecure.example/a.png' });
+    appFixture.detectChanges();
+    expect(header.querySelector('[data-user-menu] img')).toBeNull();
+    expect(header.querySelector('[data-avatar-initials]')?.textContent?.trim()).toBe('?');
+
+    authUserSignal.set({ ...adminUser, displayName: 'admin', avatarUrl: '   ' });
+    appFixture.detectChanges();
+    expect(header.querySelector('[data-avatar-initials]')?.textContent?.trim()).toBe('AD');
+  });
 });

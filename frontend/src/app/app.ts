@@ -1,4 +1,4 @@
-import { Component, computed, HostListener, inject, signal } from '@angular/core';
+import { Component, computed, HostListener, inject, linkedSignal, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -68,6 +68,50 @@ export class App {
   readonly isCatalogTabActive = computed(
     () => this.currentPath() === '/catalog' || this.currentPath().startsWith('/catalog/'),
   );
+
+  private readonly normalizedAvatarUrl = computed(() => {
+    const raw = this.authService.currentUser()?.avatarUrl?.trim();
+    if (!raw || !/^https:\/\//i.test(raw)) {
+      return null;
+    }
+    return raw;
+  });
+
+  private readonly avatarSourceKey = computed(() => {
+    const userId = this.authService.currentUser()?.id ?? '';
+    const url = this.normalizedAvatarUrl() ?? '';
+    return `${userId}\0${url}`;
+  });
+
+  readonly avatarLoadFailed = linkedSignal({
+    source: this.avatarSourceKey,
+    computation: () => false,
+  });
+
+  readonly userAvatarUrl = computed(() =>
+    this.avatarLoadFailed() ? null : this.normalizedAvatarUrl(),
+  );
+
+  readonly userInitials = computed(() => {
+    const source = this.authService.displayName().trim();
+    if (!source) {
+      return '?';
+    }
+    const parts = source.split(/[\s@._-]+/).filter((part) => part.length > 0);
+    if (parts.length === 0) {
+      return '?';
+    }
+    if (parts.length >= 2) {
+      const first = Array.from(parts[0])[0] ?? '';
+      const second = Array.from(parts[1])[0] ?? '';
+      return (first + second).toUpperCase() || '?';
+    }
+    return Array.from(parts[0]).slice(0, 2).join('').toUpperCase() || '?';
+  });
+
+  onAvatarError(): void {
+    this.avatarLoadFailed.set(true);
+  }
 
   uploadExcel(event: Event): void {
     const input = event.target as HTMLInputElement;
