@@ -192,10 +192,47 @@ export class App {
     this.logoutModalOpen.set(true);
     afterNextRender(
       () => {
-        this.logoutDialog()?.nativeElement.focus();
+        const dialog = this.logoutDialog()?.nativeElement;
+        const cancelButton = dialog?.querySelector<HTMLButtonElement>(
+          '[data-logout-cancel]:not(:disabled)',
+        );
+        (cancelButton ?? dialog)?.focus();
       },
       { injector: this.injector },
     );
+  }
+
+  onLogoutDialogTab(event: Event): void {
+    if (!(event instanceof KeyboardEvent)) {
+      return;
+    }
+    const dialog = this.logoutDialog()?.nativeElement;
+    if (!dialog) {
+      return;
+    }
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLButtonElement>(
+        '[data-logout-close]:not(:disabled), [data-logout-cancel]:not(:disabled), [data-logout-confirm]:not(:disabled)',
+      ),
+    );
+    if (focusable.length === 0) {
+      event.preventDefault();
+      dialog.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+
+    if (event.shiftKey) {
+      if (!active || active === first || active === dialog || !dialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !dialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 
   cancelLogout(): void {
@@ -232,12 +269,12 @@ export class App {
   @HostListener('document:keydown.escape', ['$event'])
   onEscapeKey(event: Event): void {
     if (this.logoutModalOpen()) {
-      event.stopPropagation();
+      event.stopImmediatePropagation();
       this.cancelLogout();
       return;
     }
     if (this.userMenuOpen()) {
-      event.stopPropagation();
+      event.stopImmediatePropagation();
       this.userMenuOpen.set(false);
     }
   }

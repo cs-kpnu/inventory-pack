@@ -70,7 +70,7 @@
             >
               <svg [size]="16" lucideUpload></svg>
               @if (importingExcel()) {
-                <span>Імпортуємо…</span>
+                <span>Імпорт<span class="hidden lg:inline">уємо</span>…</span>
               } @else {
                 <span><span class="hidden lg:inline">Завантажити </span>Excel</span>
               }
@@ -82,7 +82,7 @@
               <div aria-hidden="true" class="h-5 w-px bg-white/15"></div>
             }
 
-            <div class="relative" data-user-menu>
+            <div class="relative flex items-center" data-user-menu>
               <button
                 #desktopUserMenuBtn
                 (click)="toggleUserMenu()"
@@ -109,12 +109,6 @@
                   </span>
                 }
                 <span class="max-w-[96px] lg:max-w-[200px] truncate">{{ authService.displayName() }}</span>
-                <svg
-                  [class.rotate-180]="userMenuOpen()"
-                  [size]="14"
-                  class="shrink-0 opacity-65 transition-transform"
-                  lucideChevronDown
-                ></svg>
               </button>
 
               @if (userMenuOpen()) {
@@ -133,7 +127,7 @@
                     (click)="requestLogout()"
                     [disabled]="authService.loggingOut()"
                     role="menuitem"
-                    class="mt-1 flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm font-medium text-[#DC2626] transition-colors hover:bg-[#FEF2F2] cursor-pointer disabled:cursor-wait disabled:opacity-50"
+                    class="mt-1 flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm font-medium text-[#B91C1C] transition-colors hover:bg-[#FEF2F2] cursor-pointer disabled:cursor-wait disabled:opacity-50"
                     type="button"
                   >
                     <svg [size]="16" lucideLogOut></svg>
@@ -350,6 +344,9 @@
       <div
         #logoutDialog
         (click)="$event.stopPropagation()"
+        (keydown.tab)="onLogoutDialogTab($event)"
+        (keydown.shift.tab)="onLogoutDialogTab($event)"
+        aria-describedby="logout-dialog-description"
         aria-labelledby="logout-dialog-title"
         aria-modal="true"
         class="w-full max-w-sm rounded-md border border-[#E5E5E5] bg-white shadow-2xl overflow-hidden outline-none"
@@ -371,10 +368,10 @@
             <svg [size]="16" lucideX></svg>
           </button>
         </div>
-        <div class="px-5 py-4 text-sm text-[#525252] leading-relaxed">
+        <p id="logout-dialog-description" class="px-5 py-4 text-sm text-[#525252] leading-relaxed">
           Ви увійшли як <span class="font-medium text-[#171717] break-all">{{ user.email }}</span>. Для
           продовження знадобиться повторний вхід через Google.
-        </div>
+        </p>
         <div class="px-5 py-3 bg-[#FAFAFA] border-t border-[#EFEFEF] flex justify-end gap-2">
           <button
             (click)="cancelLogout()"

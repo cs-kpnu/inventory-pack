@@ -273,6 +273,7 @@ describe('App Routes', () => {
     expect(header.textContent).toContain('Адмін Тест');
 
     const userMenuButton = header.querySelector('[data-user-menu] button') as HTMLButtonElement;
+    expect(userMenuButton.querySelector('svg')).toBeNull();
     userMenuButton.click();
     appFixture.detectChanges();
     expect(header.textContent).toContain(adminUser.email);
@@ -340,9 +341,11 @@ describe('App Routes', () => {
     expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
     expect(appFixture.nativeElement.querySelector('header')).toBeNull();
 
-    // Operator sees role in menu and does not see Excel upload
+    // Operator sees role in menu and does not see Excel upload, and logout modal stays closed
     authUserSignal.set(operatorUser);
     appFixture.detectChanges();
+    expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(appFixture.componentInstance.logoutModalOpen()).toBe(false);
     const operatorHeader = appFixture.nativeElement.querySelector('header') as HTMLElement;
     expect(operatorHeader.textContent).not.toContain('Завантажити Excel');
     expect(operatorHeader.textContent).toContain('Оператор Тест');
@@ -452,5 +455,94 @@ describe('App Routes', () => {
     authUserSignal.set({ ...adminUser, displayName: 'admin', avatarUrl: '   ' });
     appFixture.detectChanges();
     expect(header.querySelector('[data-avatar-initials]')?.textContent?.trim()).toBe('AD');
+  });
+
+  it('wires logout dialog aria-describedby, focus management, Tab trap, and loggingOut guards', async () => {
+    const appFixture = TestBed.createComponent(App);
+    document.body.appendChild(appFixture.nativeElement);
+    try {
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/catalog');
+      appFixture.detectChanges();
+
+      const header = appFixture.nativeElement.querySelector('header') as HTMLElement;
+      const desktopMenuBtn = header.querySelector('[data-user-menu] button') as HTMLButtonElement;
+      expect(desktopMenuBtn.querySelector('svg')).toBeNull();
+
+      desktopMenuBtn.click();
+      appFixture.detectChanges();
+      (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+      appFixture.detectChanges();
+      await appFixture.whenStable();
+
+      const dialog = appFixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+      expect(dialog.getAttribute('aria-describedby')).toBe('logout-dialog-description');
+      const description = dialog.querySelector('#logout-dialog-description') as HTMLElement;
+      expect(description).not.toBeNull();
+      expect(description.textContent).toContain(adminUser.email);
+
+      const closeBtn = dialog.querySelector('[data-logout-close]') as HTMLButtonElement;
+      const cancelBtn = dialog.querySelector('[data-logout-cancel]') as HTMLButtonElement;
+      const confirmBtn = dialog.querySelector('[data-logout-confirm]') as HTMLButtonElement;
+
+      // Initial focus moves to the cancel button inside the modal
+      expect(document.activeElement).toBe(cancelBtn);
+
+      // Tab from last button wraps to first; Shift+Tab from first wraps to last
+      confirmBtn.focus();
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(closeBtn);
+
+      closeBtn.focus();
+      dialog.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
+      );
+      expect(document.activeElement).toBe(confirmBtn);
+
+      // Canceling closes the modal and restores focus to the desktop user menu button
+      cancelBtn.click();
+      appFixture.detectChanges();
+      expect(appFixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(desktopMenuBtn);
+
+      // Re-open and verify double-submit and cancel guards while loggingOut() is true
+      desktopMenuBtn.click();
+      appFixture.detectChanges();
+      (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+      appFixture.detectChanges();
+
+      const activeConfirmBtn = appFixture.nativeElement.querySelector(
+        '[data-logout-confirm]',
+      ) as HTMLButtonElement;
+      const activeCancelBtn = appFixture.nativeElement.querySelector(
+        '[data-logout-cancel]',
+      ) as HTMLButtonElement;
+      const activeCloseBtn = appFixture.nativeElement.querySelector(
+        '[data-logout-close]',
+      ) as HTMLButtonElement;
+
+      activeConfirmBtn.click();
+      loggingOutSignal.set(true);
+      appFixture.detectChanges();
+
+      expect(logoutSpy).toHaveBeenCalledTimes(1);
+      expect(activeConfirmBtn.disabled).toBe(true);
+      expect(activeCancelBtn.disabled).toBe(true);
+      expect(activeCloseBtn.disabled).toBe(true);
+
+      // Double-submit and cancel attempts are ignored while loggingOut() is true
+      activeConfirmBtn.click();
+      appFixture.componentInstance.confirmLogout();
+      activeCancelBtn.click();
+      activeCloseBtn.click();
+      appFixture.componentInstance.cancelLogout();
+      appFixture.detectChanges();
+
+      expect(logoutSpy).toHaveBeenCalledTimes(1);
+      expect(appFixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    } finally {
+      appFixture.nativeElement.remove();
+      appFixture.destroy();
+    }
   });
 });
