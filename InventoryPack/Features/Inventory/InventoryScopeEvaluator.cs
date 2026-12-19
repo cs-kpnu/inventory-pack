@@ -22,17 +22,28 @@ internal static class InventoryScopeEvaluator
         string? scopeMvo,
         string? scopeSubaccount)
     {
-        if (scopeMvo is not null)
+        return ApplyLedgerEntryScope(query, InventoryScope.FromSingle(scopeMvo, scopeSubaccount));
+    }
+
+    public static IQueryable<LedgerEntry> ApplyLedgerEntryScope(
+        IQueryable<LedgerEntry> query,
+        InventoryScope scope)
+    {
+        if (scope.HasMvos)
         {
-            query = query.Where(e =>
-                e.Mvo != null &&
-                SqliteCustomFunctions.EqualsIgnoreCase(e.Mvo, scopeMvo));
+            query = InventoryScope.WhereEqualsAnyIgnoreCase(
+                query,
+                e => e.Mvo,
+                scope.Mvos,
+                checkNotNull: true);
         }
 
-        if (scopeSubaccount is not null)
+        if (scope.HasSubaccounts)
         {
-            query = query.Where(e =>
-                SqliteCustomFunctions.EqualsIgnoreCase(e.Subaccount, scopeSubaccount));
+            query = InventoryScope.WhereEqualsAnyIgnoreCase(
+                query,
+                e => e.Subaccount,
+                scope.Subaccounts);
         }
 
         return query;
@@ -44,7 +55,18 @@ internal static class InventoryScopeEvaluator
         string? scopeSubaccount,
         CancellationToken ct)
     {
-        return BuildRegisteredInScopeAssetsQuery(db, scopeMvo, scopeSubaccount).CountAsync(ct);
+        return CountRegisteredInScopeAssetsAsync(
+            db,
+            InventoryScope.FromSingle(scopeMvo, scopeSubaccount),
+            ct);
+    }
+
+    public static Task<int> CountRegisteredInScopeAssetsAsync(
+        AppDbContext db,
+        InventoryScope scope,
+        CancellationToken ct)
+    {
+        return BuildRegisteredInScopeAssetsQuery(db, scope).CountAsync(ct);
     }
 
     internal static IQueryable<Asset> BuildRegisteredInScopeAssetsQuery(
@@ -52,41 +74,58 @@ internal static class InventoryScopeEvaluator
         string? scopeMvo,
         string? scopeSubaccount)
     {
-        if (scopeMvo is null && scopeSubaccount is not null)
+        return BuildRegisteredInScopeAssetsQuery(db, InventoryScope.FromSingle(scopeMvo, scopeSubaccount));
+    }
+
+    internal static IQueryable<Asset> BuildRegisteredInScopeAssetsQuery(
+        AppDbContext db,
+        InventoryScope scope)
+    {
+        if (scope.IsGlobal)
         {
+            var inScopeCodeGroupIds = db.LedgerEntryCodes
+                .AsNoTracking()
+                .Select(lec => lec.CodeGroupId)
+                .Distinct();
+
             return db.Assets
                 .AsNoTracking()
-                .Where(a => db.LedgerEntryCodes.Any(lec =>
+                .Where(a => inScopeCodeGroupIds.Contains(a.CodeGroupId));
+        }
+
+        if (!scope.HasMvos && scope.HasSubaccounts)
+        {
+            var subaccountCodes = InventoryScope.WhereEqualsAnyIgnoreCase(
+                db.LedgerEntryCodes.AsNoTracking(),
+                lec => lec.LedgerEntry.Subaccount,
+                scope.Subaccounts);
+
+            return db.Assets
+                .AsNoTracking()
+                .Where(a => subaccountCodes.Any(lec =>
                     lec.CodeGroupId == a.CodeGroupId &&
-                    SqliteCustomFunctions.EqualsIgnoreCase(lec.LedgerEntry.Subaccount, scopeSubaccount) &&
                     ((string.IsNullOrWhiteSpace(a.RegisteredForMvo) && string.IsNullOrWhiteSpace(lec.LedgerEntry.Mvo)) ||
                      (a.RegisteredForMvo != null && lec.LedgerEntry.Mvo != null &&
                       SqliteCustomFunctions.EqualsIgnoreCase(lec.LedgerEntry.Mvo, a.RegisteredForMvo)))));
         }
 
-        var inScopeLedgerEntries = ApplyLedgerEntryScope(
-            db.LedgerEntries.AsNoTracking(),
-            scopeMvo,
-            scopeSubaccount);
+        var matchingAssets = InventoryScope.WhereEqualsAnyIgnoreCase(
+            db.Assets.AsNoTracking(),
+            a => a.RegisteredForMvo,
+            scope.Mvos,
+            checkNotNull: true);
 
-        var inScopeCodeGroupIds = db.LedgerEntryCodes
-            .AsNoTracking()
-            .Where(lec => inScopeLedgerEntries.Any(e => e.Id == lec.LedgerEntryId))
-            .Select(lec => lec.CodeGroupId)
-            .Distinct();
+        var scopedCodes = scope.HasSubaccounts
+            ? InventoryScope.WhereEqualsAnyIgnoreCase(
+                db.LedgerEntryCodes.AsNoTracking(),
+                lec => lec.LedgerEntry.Subaccount,
+                scope.Subaccounts)
+            : db.LedgerEntryCodes.AsNoTracking();
 
-        var registeredAssetsQuery = db.Assets
-            .AsNoTracking()
-            .Where(a => inScopeCodeGroupIds.Contains(a.CodeGroupId));
-
-        if (scopeMvo is not null)
-        {
-            registeredAssetsQuery = registeredAssetsQuery.Where(a =>
-                a.RegisteredForMvo != null &&
-                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, scopeMvo));
-        }
-
-        return registeredAssetsQuery;
+        return matchingAssets.Where(a => scopedCodes.Any(lec =>
+            lec.CodeGroupId == a.CodeGroupId &&
+            lec.LedgerEntry.Mvo != null &&
+            SqliteCustomFunctions.EqualsIgnoreCase(lec.LedgerEntry.Mvo, a.RegisteredForMvo)));
     }
 
     public static bool IsLedgerEntryInScope(
@@ -95,13 +134,23 @@ internal static class InventoryScopeEvaluator
         string? scopeMvo,
         string? scopeSubaccount)
     {
-        if (scopeMvo is not null && !MvoNormalizer.Equals(entryMvo, scopeMvo))
+        return IsLedgerEntryInScope(
+            entryMvo,
+            entrySubaccount,
+            InventoryScope.FromSingle(scopeMvo, scopeSubaccount));
+    }
+
+    public static bool IsLedgerEntryInScope(
+        string? entryMvo,
+        string entrySubaccount,
+        InventoryScope scope)
+    {
+        if (scope.HasMvos && !scope.ContainsMvo(entryMvo))
         {
             return false;
         }
 
-        if (scopeSubaccount is not null &&
-            !string.Equals(entrySubaccount.Trim(), scopeSubaccount.Trim(), StringComparison.OrdinalIgnoreCase))
+        if (scope.HasSubaccounts && !scope.ContainsSubaccount(entrySubaccount))
         {
             return false;
         }
@@ -115,18 +164,29 @@ internal static class InventoryScopeEvaluator
         string? scopeMvo,
         string? scopeSubaccount)
     {
-        if (scopeMvo is not null && !MvoNormalizer.Equals(assetRegisteredForMvo, scopeMvo))
+        return EvaluateScanOutcome(
+            assetRegisteredForMvo,
+            linkedEntries,
+            InventoryScope.FromSingle(scopeMvo, scopeSubaccount));
+    }
+
+    public static ScanOutcome EvaluateScanOutcome(
+        string? assetRegisteredForMvo,
+        IReadOnlyList<LedgerEntryScopeInfo> linkedEntries,
+        InventoryScope scope)
+    {
+        if (scope.HasMvos && !scope.ContainsMvo(assetRegisteredForMvo))
         {
             return ScanOutcome.OutOfScopeMvo;
         }
 
-        if (scopeMvo is null && scopeSubaccount is null)
+        if (scope.IsGlobal)
         {
             return ScanOutcome.Matched;
         }
 
         var hasInScopeEntry = linkedEntries.Any(e =>
-            IsLedgerEntryInScope(e.Mvo, e.Subaccount, scopeMvo, scopeSubaccount) &&
+            IsLedgerEntryInScope(e.Mvo, e.Subaccount, scope) &&
             MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo));
 
         if (hasInScopeEntry)
@@ -134,16 +194,17 @@ internal static class InventoryScopeEvaluator
             return ScanOutcome.Matched;
         }
 
-        if (scopeMvo is not null)
+        if (scope.HasMvos)
         {
-            var existsOnMvoLedger = linkedEntries.Any(e => MvoNormalizer.Equals(e.Mvo, scopeMvo));
-            if (!existsOnMvoLedger)
+            var existsOnAssetMvoLedger = linkedEntries.Any(e =>
+                MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo));
+            if (!existsOnAssetMvoLedger)
             {
                 return ScanOutcome.OutOfScopeMvo;
             }
         }
 
-        if (scopeSubaccount is not null)
+        if (scope.HasSubaccounts)
         {
             return ScanOutcome.OutOfScopeSubaccount;
         }
@@ -158,6 +219,19 @@ internal static class InventoryScopeEvaluator
         Guid? registeredFromLedgerEntryId,
         string? assetRegisteredForMvo)
     {
+        return ResolveDisplayName(
+            linkedEntries,
+            InventoryScope.FromSingle(scopeMvo, scopeSubaccount),
+            registeredFromLedgerEntryId,
+            assetRegisteredForMvo);
+    }
+
+    public static string ResolveDisplayName(
+        IReadOnlyList<LedgerEntryScopeInfo> linkedEntries,
+        InventoryScope scope,
+        Guid? registeredFromLedgerEntryId,
+        string? assetRegisteredForMvo)
+    {
         if (linkedEntries.Count == 0)
         {
             return FallbackItemName;
@@ -165,8 +239,8 @@ internal static class InventoryScopeEvaluator
 
         var inScope = linkedEntries
             .Where(e =>
-                IsLedgerEntryInScope(e.Mvo, e.Subaccount, scopeMvo, scopeSubaccount) &&
-                (scopeMvo is null && scopeSubaccount is null || MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo)))
+                IsLedgerEntryInScope(e.Mvo, e.Subaccount, scope) &&
+                (scope.IsGlobal || MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo)))
             .OrderBy(e => e.SourceRowNumber)
             .ToList();
 
@@ -184,16 +258,38 @@ internal static class InventoryScopeEvaluator
             return inScope[0].Name;
         }
 
-        if (scopeMvo is not null)
+        if (scope.HasMvos)
         {
-            var mvoMatch = linkedEntries
-                .Where(e => MvoNormalizer.Equals(e.Mvo, scopeMvo))
+            if (scope.ContainsMvo(assetRegisteredForMvo))
+            {
+                var assetMvoMatches = linkedEntries
+                    .Where(e => MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo))
+                    .OrderBy(e => e.SourceRowNumber)
+                    .ToList();
+
+                if (assetMvoMatches.Count > 0)
+                {
+                    if (registeredFromLedgerEntryId is { } preferredAssetMvoId)
+                    {
+                        var preferred = assetMvoMatches.FirstOrDefault(e => e.LedgerEntryId == preferredAssetMvoId);
+                        if (preferred is not null)
+                        {
+                            return preferred.Name;
+                        }
+                    }
+
+                    return assetMvoMatches[0].Name;
+                }
+            }
+
+            var scopeMvoMatch = linkedEntries
+                .Where(e => scope.ContainsMvo(e.Mvo))
                 .OrderBy(e => e.SourceRowNumber)
                 .FirstOrDefault();
 
-            if (mvoMatch is not null)
+            if (scopeMvoMatch is not null)
             {
-                return mvoMatch.Name;
+                return scopeMvoMatch.Name;
             }
         }
 

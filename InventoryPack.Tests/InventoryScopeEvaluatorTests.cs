@@ -4,6 +4,7 @@ using InventoryPack.Features.Inventory;
 using InventoryPack.Features.Inventory.Handlers;
 using InventoryPack.Features.Printing;
 using InventoryPack.Features.Reports;
+using InventoryPack.Features.Reports.Writers;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -447,6 +448,378 @@ public sealed class InventoryScopeEvaluatorTests
         var sql = query.ToQueryString();
         Assert.Contains("equals_ignore_case", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("LedgerEntryCodes", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InventoryScope_NormalizesDeduplicatesSerializesAndFallsBackToLegacySingleColumns()
+    {
+        var scope = InventoryScope.Create(
+            ["  Іванчук М.І. ", "іванчук м.і.", "", "Петренко О.В."],
+            [" 1014 ", "1016", "1014"],
+            singleMvoFallback: "Ігнорований МВО",
+            singleSubaccountFallback: "9999");
+
+        Assert.Equal(["Іванчук М.І.", "Петренко О.В."], scope.Mvos);
+        Assert.Equal(["1014", "1016"], scope.Subaccounts);
+        Assert.Null(scope.SingleMvo);
+        Assert.Null(scope.SingleSubaccount);
+
+        var reordered = InventoryScope.Create(
+            ["петренко о.в.", "ІВАНЧУК М.І."],
+            ["1016", "1014"]);
+        Assert.Equal(scope.GetCacheKey(), reordered.GetCacheKey());
+
+        var restored = InventoryScope.FromStorage(
+            scopeMvo: null,
+            scopeMvosJson: scope.SerializeMvos(),
+            scopeSubaccount: null,
+            scopeSubaccountsJson: scope.SerializeSubaccounts());
+        Assert.Equal(scope.Mvos, restored.Mvos);
+        Assert.Equal(scope.Subaccounts, restored.Subaccounts);
+
+        var legacy = InventoryScope.FromStorage(
+            scopeMvo: "  Сидоренко І.П. ",
+            scopeMvosJson: null,
+            scopeSubaccount: " 1014 ",
+            scopeSubaccountsJson: "not-valid-json");
+        Assert.Equal(["Сидоренко І.П."], legacy.Mvos);
+        Assert.Equal(["1014"], legacy.Subaccounts);
+        Assert.Equal("Сидоренко І.П.", legacy.SingleMvo);
+        Assert.Equal("1014", legacy.SingleSubaccount);
+    }
+
+    [Fact]
+    public void EvaluateScanOutcome_MultiMvoAndMultiSubaccount_EnforcesPairedScopeRules()
+    {
+        var codeGroupId = Guid.NewGuid();
+        var linkedEntries = new List<LedgerEntryScopeInfo>
+        {
+            new(Guid.NewGuid(), codeGroupId, "Іванчук М.І.", "1014", "Ноутбук", 1),
+            new(Guid.NewGuid(), codeGroupId, "Петренко О.В.", "1113/1", "Ноутбук", 2),
+            new(Guid.NewGuid(), codeGroupId, "Сидоренко І.П.", "1016", "Ноутбук", 3)
+        };
+
+        var multiScope = InventoryScope.Create(
+            ["Іванчук М.І.", "Петренко О.В."],
+            ["1014", "1016"]);
+
+        // Іванчук has an entry on 1014 -> Matched.
+        Assert.Equal(
+            ScanOutcome.Matched,
+            InventoryScopeEvaluator.EvaluateScanOutcome("іванчук м.і.", linkedEntries, multiScope));
+
+        // Петренко is in scope MVOs, and code exists on 1014 for Іванчук,
+        // but Петренко's own entry is on 1113/1 -> OutOfScopeSubaccount.
+        Assert.Equal(
+            ScanOutcome.OutOfScopeSubaccount,
+            InventoryScopeEvaluator.EvaluateScanOutcome("Петренко О.В.", linkedEntries, multiScope));
+
+        // Сидоренко is on 1016 (in scope subaccounts), but not in scope MVOs -> OutOfScopeMvo.
+        Assert.Equal(
+            ScanOutcome.OutOfScopeMvo,
+            InventoryScopeEvaluator.EvaluateScanOutcome("Сидоренко І.П.", linkedEntries, multiScope));
+
+        // Multi-MVO without subaccounts: asset registered for an MVO that has no ledger entry for this code -> OutOfScopeMvo.
+        var multiMvoOnly = InventoryScope.Create(["Іванчук М.І.", "Мельник О.П."], null);
+        Assert.Equal(
+            ScanOutcome.OutOfScopeMvo,
+            InventoryScopeEvaluator.EvaluateScanOutcome("Мельник О.П.", linkedEntries, multiMvoOnly));
+
+        // Multi-subaccount-only preserves #43 invariant across multiple subaccounts.
+        var multiSubaccountOnly = InventoryScope.Create(null, ["1014", "1016"]);
+        Assert.Equal(
+            ScanOutcome.Matched,
+            InventoryScopeEvaluator.EvaluateScanOutcome("Іванчук М.І.", linkedEntries, multiSubaccountOnly));
+        Assert.Equal(
+            ScanOutcome.Matched,
+            InventoryScopeEvaluator.EvaluateScanOutcome("Сидоренко І.П.", linkedEntries, multiSubaccountOnly));
+        Assert.Equal(
+            ScanOutcome.OutOfScopeSubaccount,
+            InventoryScopeEvaluator.EvaluateScanOutcome("Петренко О.В.", linkedEntries, multiSubaccountOnly));
+    }
+
+    [Fact]
+    public void ResolveDisplayName_MultiMvo_PrefersMatchingAssetMvoAndRegisteredEntry()
+    {
+        var codeGroupId = Guid.NewGuid();
+        var entryAId = Guid.NewGuid();
+        var entryBId = Guid.NewGuid();
+        var linkedEntries = new List<LedgerEntryScopeInfo>
+        {
+            new(entryAId, codeGroupId, "Іванчук М.І.", "1014", "Ноутбук (Іванчук)", 1),
+            new(entryBId, codeGroupId, "Петренко О.В.", "1113/1", "Ноутбук (Петренко)", 2)
+        };
+
+        var scope = InventoryScope.Create(["Іванчук М.І.", "Петренко О.В."], ["1014"]);
+
+        var nameForOutOfScopeSubaccount = InventoryScopeEvaluator.ResolveDisplayName(
+            linkedEntries,
+            scope,
+            registeredFromLedgerEntryId: entryBId,
+            assetRegisteredForMvo: "Петренко О.В.");
+
+        Assert.Equal("Ноутбук (Петренко)", nameForOutOfScopeSubaccount);
+    }
+
+    [Fact]
+    public async Task MultiScopeSession_CreateScanCompleteAndReport_WorkEndToEnd()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var user = new AppUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "auditor@kpnu.edu.ua",
+            DisplayName = "Аудитор",
+            Role = UserRole.Admin,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        var sharedCode = new CodeGroup { Id = Guid.NewGuid(), Code = "10140001" };
+        var codeB1016 = new CodeGroup { Id = Guid.NewGuid(), Code = "10160002" };
+        var codeC1014 = new CodeGroup { Id = Guid.NewGuid(), Code = "10140003" };
+
+        var entryA1014 = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 1,
+            SourceTitle = "Ноутбук Dell",
+            Name = "Ноутбук Dell",
+            Unit = "шт",
+            Subaccount = "1014",
+            Mvo = "Іванчук М.І.",
+            Quantity = 1m
+        };
+
+        // Same code as entryA1014, owned by Петренко, but on subaccount 1113/1 (outside {1014, 1016}).
+        var entryB1113 = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 2,
+            SourceTitle = "Ноутбук Dell",
+            Name = "Ноутбук Dell",
+            Unit = "шт",
+            Subaccount = "1113/1",
+            Mvo = "Петренко О.В.",
+            Quantity = 1m
+        };
+
+        var entryB1016 = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 3,
+            SourceTitle = "Стіл офісний",
+            Name = "Стіл офісний",
+            Unit = "шт",
+            Subaccount = "1016",
+            Mvo = "Петренко О.В.",
+            Quantity = 1m
+        };
+
+        var entryC1014 = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 4,
+            SourceTitle = "Проєктор",
+            Name = "Проєктор",
+            Unit = "шт",
+            Subaccount = "1014",
+            Mvo = "Сидоренко І.П.",
+            Quantity = 1m
+        };
+
+        var assetA1014 = new Asset
+        {
+            Id = Guid.NewGuid(),
+            CodeGroupId = sharedCode.Id,
+            RequestId = Guid.NewGuid(),
+            RegisteredForMvo = "Іванчук М.І.",
+            RegisteredFromLedgerEntryId = entryA1014.Id,
+            AllocatedAt = DateTime.UtcNow
+        };
+
+        var assetB1113 = new Asset
+        {
+            Id = Guid.NewGuid(),
+            CodeGroupId = sharedCode.Id,
+            RequestId = Guid.NewGuid(),
+            RegisteredForMvo = "Петренко О.В.",
+            RegisteredFromLedgerEntryId = entryB1113.Id,
+            AllocatedAt = DateTime.UtcNow
+        };
+
+        var assetB1016 = new Asset
+        {
+            Id = Guid.NewGuid(),
+            CodeGroupId = codeB1016.Id,
+            RequestId = Guid.NewGuid(),
+            RegisteredForMvo = "Петренко О.В.",
+            RegisteredFromLedgerEntryId = entryB1016.Id,
+            AllocatedAt = DateTime.UtcNow
+        };
+
+        var assetC1014 = new Asset
+        {
+            Id = Guid.NewGuid(),
+            CodeGroupId = codeC1014.Id,
+            RequestId = Guid.NewGuid(),
+            RegisteredForMvo = "Сидоренко І.П.",
+            RegisteredFromLedgerEntryId = entryC1014.Id,
+            AllocatedAt = DateTime.UtcNow
+        };
+
+        db.Users.Add(user);
+        db.CodeGroups.AddRange(sharedCode, codeB1016, codeC1014);
+        db.LedgerEntries.AddRange(entryA1014, entryB1113, entryB1016, entryC1014);
+        db.LedgerEntryCodes.AddRange(
+            new LedgerEntryCode { LedgerEntryId = entryA1014.Id, CodeGroupId = sharedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = entryB1113.Id, CodeGroupId = sharedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = entryB1016.Id, CodeGroupId = codeB1016.Id },
+            new LedgerEntryCode { LedgerEntryId = entryC1014.Id, CodeGroupId = codeC1014.Id });
+        db.Assets.AddRange(assetA1014, assetB1113, assetB1016, assetC1014);
+        await db.SaveChangesAsync();
+
+        var createHandler = new CreateInventorySessionHandler(db);
+        var createResult = await createHandler.HandleAsync(
+            new CreateInventorySessionRequest(
+                Title: "Мульти-сесія (2 МВО × 2 рах.)",
+                ScopeMvos: ["Іванчук М.І.", "  іванчук м.і. ", "Петренко О.В."],
+                ScopeSubaccounts: ["1014", "1016", " 1014 "]),
+            user.Id);
+
+        var created = Assert.IsType<CreateInventorySessionResult.Success>(createResult).Session;
+        Assert.Null(created.ScopeMvo);
+        Assert.Null(created.ScopeSubaccount);
+        Assert.Equal(["Іванчук М.І.", "Петренко О.В."], created.ScopeMvos);
+        Assert.Equal(["1014", "1016"], created.ScopeSubaccounts);
+        // Only assetA1014 and assetB1016 are in scope; assetB1113 (wrong subaccount for Петренко) and assetC1014 (wrong MVO) are excluded.
+        Assert.Equal(2, created.RegisteredInScopeAssets);
+
+        var recordHandler = new RecordInventoryScanHandler(db);
+        var scanA = Assert.IsType<RecordInventoryScanResult.Created>(
+            await recordHandler.HandleAsync(created.Id, new RecordInventoryScanRequest(TagPayloadFormatter.Format(assetA1014.Id)), user.Id));
+        Assert.Equal(nameof(ScanOutcome.Matched), scanA.Response.Outcome);
+
+        var scanBWrongSub = Assert.IsType<RecordInventoryScanResult.Created>(
+            await recordHandler.HandleAsync(created.Id, new RecordInventoryScanRequest(TagPayloadFormatter.Format(assetB1113.Id)), user.Id));
+        Assert.Equal(nameof(ScanOutcome.OutOfScopeSubaccount), scanBWrongSub.Response.Outcome);
+
+        var scanCWrongMvo = Assert.IsType<RecordInventoryScanResult.Created>(
+            await recordHandler.HandleAsync(created.Id, new RecordInventoryScanRequest(TagPayloadFormatter.Format(assetC1014.Id)), user.Id));
+        Assert.Equal(nameof(ScanOutcome.OutOfScopeMvo), scanCWrongMvo.Response.Outcome);
+
+        var detail = await new GetInventorySessionHandler(db).HandleAsync(created.Id);
+        Assert.NotNull(detail);
+        Assert.Equal(["Іванчук М.І.", "Петренко О.В."], detail.ScopeMvos);
+        Assert.Equal(["1014", "1016"], detail.ScopeSubaccounts);
+        Assert.Equal(2, detail.ExpectedLedgerRows);
+        Assert.Equal(2, detail.RegisteredInScopeAssets);
+        Assert.Equal(1, detail.MatchedScans);
+        Assert.Equal(2, detail.OutOfScopeScans);
+
+        var summaries = await new GetInventorySessionsHandler(db).HandleAsync();
+        var summary = Assert.Single(summaries);
+        Assert.Equal(["Іванчук М.І.", "Петренко О.В."], summary.ScopeMvos);
+        Assert.Equal(["1014", "1016"], summary.ScopeSubaccounts);
+        Assert.Equal(2, summary.RegisteredInScopeAssets);
+        Assert.Equal(1, summary.MatchedScans);
+        Assert.Equal(2, summary.OutOfScopeScans);
+
+        var completed = await new CompleteInventorySessionHandler(db).HandleAsync(created.Id);
+        Assert.NotNull(completed);
+        Assert.Equal(nameof(InventorySessionStatus.Completed), completed.Status);
+        Assert.Equal(["Іванчук М.І.", "Петренко О.В."], completed.ScopeMvos);
+        Assert.Equal(["1014", "1016"], completed.ScopeSubaccounts);
+        Assert.Equal(2, completed.RegisteredInScopeAssets);
+
+        var report = await new InventoryReportBuilder(db).BuildAsync(created.Id, new InventoryReportOptions());
+        Assert.NotNull(report);
+        Assert.Equal(["Іванчук М.І.", "Петренко О.В."], report.Session.ScopeMvos);
+        Assert.Equal(["1014", "1016"], report.Session.ScopeSubaccounts);
+        Assert.Equal(2, report.Summary.TotalInScopeItems);
+        Assert.Equal(2, report.Summary.TotalRegisteredTags);
+        Assert.Equal(1, report.Summary.TotalMatchedScans);
+        Assert.Equal(1, report.Summary.MissingTagsCount);
+        Assert.Equal(2, report.Summary.OutOfScopeScansCount);
+        Assert.Equal(assetB1016.Id, Assert.Single(report.MissingTags).AssetId);
+
+        var pdfBytes = new PdfInventoryReportWriter().Write(report);
+        Assert.True(pdfBytes.Length > 100);
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdfBytes, 0, 4));
+    }
+
+    [Fact]
+    public async Task CreateInventorySessionHandler_SupportsLegacySingleFieldsAndValidatesLimits()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var user = new AppUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "admin@kpnu.edu.ua",
+            DisplayName = "Адмін",
+            Role = UserRole.Admin,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var handler = new CreateInventorySessionHandler(db);
+
+        var legacyResult = await handler.HandleAsync(
+            new CreateInventorySessionRequest("Legacy", ScopeMvo: "Іванчук М.І.", ScopeSubaccount: "1014"),
+            user.Id);
+        var legacySession = Assert.IsType<CreateInventorySessionResult.Success>(legacyResult).Session;
+        Assert.Equal("Іванчук М.І.", legacySession.ScopeMvo);
+        Assert.Equal("1014", legacySession.ScopeSubaccount);
+        Assert.Equal(["Іванчук М.І."], legacySession.ScopeMvos);
+        Assert.Equal(["1014"], legacySession.ScopeSubaccounts);
+
+        var tooLongMvo = await handler.HandleAsync(
+            new CreateInventorySessionRequest("TooLongMvo", ScopeMvos: [new string('А', MvoNormalizer.MaxLength + 1)]),
+            user.Id);
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(tooLongMvo);
+
+        var tooLongSub = await handler.HandleAsync(
+            new CreateInventorySessionRequest("TooLongSub", ScopeSubaccounts: [new string('1', 33)]),
+            user.Id);
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(tooLongSub);
+
+        var tooManyMvos = await handler.HandleAsync(
+            new CreateInventorySessionRequest(
+                "TooMany",
+                ScopeMvos: Enumerable.Range(1, InventoryScope.MaxItemsPerDimension + 1).Select(i => $"МВО {i}").ToList()),
+            user.Id);
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(tooManyMvos);
+    }
+
+    [Fact]
+    public void MultiScopeQueries_TranslateCleanlyForPostgreSql()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql("Host=localhost;Database=inventory_pack_test;Username=postgres;Password=postgres")
+            .Options;
+
+        using var db = new AppDbContext(options);
+
+        var multiSubaccountScope = InventoryScope.Create(null, ["1014", "1016"]);
+        var multiSubSql = InventoryScopeEvaluator.BuildRegisteredInScopeAssetsQuery(db, multiSubaccountScope).ToQueryString();
+        Assert.Contains("equals_ignore_case", multiSubSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("LedgerEntryCodes", multiSubSql, StringComparison.Ordinal);
+
+        var multiCombinedScope = InventoryScope.Create(["Іванчук М.І.", "Петренко О.В."], ["1014", "1016"]);
+        var combinedSql = InventoryScopeEvaluator.BuildRegisteredInScopeAssetsQuery(db, multiCombinedScope).ToQueryString();
+        Assert.Contains("equals_ignore_case", combinedSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("LedgerEntryCodes", combinedSql, StringComparison.Ordinal);
+
+        var ledgerSql = InventoryScopeEvaluator
+            .ApplyLedgerEntryScope(db.LedgerEntries.AsNoTracking(), multiCombinedScope)
+            .ToQueryString();
+        Assert.Contains("equals_ignore_case", ledgerSql, StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed class SqliteTestFixture : IAsyncDisposable

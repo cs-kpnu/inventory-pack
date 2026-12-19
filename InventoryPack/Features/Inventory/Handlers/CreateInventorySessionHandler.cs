@@ -33,18 +33,31 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
                 $"Назва сесії не може перевищувати {MaxTitleLength} символів.");
         }
 
-        var scopeMvo = MvoNormalizer.Normalize(request.ScopeMvo);
-        if (scopeMvo is { Length: > MvoNormalizer.MaxLength })
+        var scope = InventoryScope.Create(
+            request.ScopeMvos,
+            request.ScopeSubaccounts,
+            request.ScopeMvo,
+            request.ScopeSubaccount);
+
+        if (scope.Mvos.Count > InventoryScope.MaxItemsPerDimension)
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Кількість обраних МВО не може перевищувати {InventoryScope.MaxItemsPerDimension}.");
+        }
+
+        if (scope.Mvos.Any(m => m.Length > MvoNormalizer.MaxLength))
         {
             return new CreateInventorySessionResult.BadRequest(
                 $"Поле МВО не може перевищувати {MvoNormalizer.MaxLength} символів.");
         }
 
-        var scopeSubaccount = string.IsNullOrWhiteSpace(request.ScopeSubaccount)
-            ? null
-            : request.ScopeSubaccount.Trim();
+        if (scope.Subaccounts.Count > InventoryScope.MaxItemsPerDimension)
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Кількість обраних субрахунків не може перевищувати {InventoryScope.MaxItemsPerDimension}.");
+        }
 
-        if (scopeSubaccount is { Length: > MaxSubaccountLength })
+        if (scope.Subaccounts.Any(s => s.Length > MaxSubaccountLength))
         {
             return new CreateInventorySessionResult.BadRequest(
                 $"Поле субрахунку не може перевищувати {MaxSubaccountLength} символів.");
@@ -64,8 +77,10 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
         var session = new InventorySession
         {
             Title = title,
-            ScopeMvo = scopeMvo,
-            ScopeSubaccount = scopeSubaccount,
+            ScopeMvo = scope.SingleMvo,
+            ScopeSubaccount = scope.SingleSubaccount,
+            ScopeMvosJson = scope.SerializeMvos(),
+            ScopeSubaccountsJson = scope.SerializeSubaccounts(),
             Status = InventorySessionStatus.Open,
             CreatedByUserId = createdByUserId,
             StartedAt = DateTime.UtcNow
@@ -76,15 +91,16 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
 
         var registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
             db,
-            session.ScopeMvo,
-            session.ScopeSubaccount,
+            scope,
             ct);
 
         var dto = new InventorySessionSummaryDto(
             session.Id,
             session.Title,
-            session.ScopeMvo,
-            session.ScopeSubaccount,
+            scope.SingleMvo,
+            scope.SingleSubaccount,
+            scope.Mvos,
+            scope.Subaccounts,
             session.Status.ToString(),
             InventoryScopeEvaluator.FormatUserName(creator.DisplayName, creator.Email),
             InventoryScopeEvaluator.SpecifyUtc(session.StartedAt),

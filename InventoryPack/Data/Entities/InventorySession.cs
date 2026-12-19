@@ -6,6 +6,8 @@ public class InventorySession
     public required string Title { get; set; }
     public string? ScopeMvo { get; set; }
     public string? ScopeSubaccount { get; set; }
+    public string? ScopeMvosJson { get; set; }
+    public string? ScopeSubaccountsJson { get; set; }
     public InventorySessionStatus Status { get; set; } = InventorySessionStatus.Open;
 
     public Guid CreatedByUserId { get; set; }

@@ -43,7 +43,9 @@ public sealed class InventoryReportBuilder(AppDbContext db)
                 s.Id,
                 s.Title,
                 s.ScopeMvo,
+                s.ScopeMvosJson,
                 s.ScopeSubaccount,
+                s.ScopeSubaccountsJson,
                 s.Status,
                 CreatedByDisplayName = s.CreatedByUser.DisplayName,
                 CreatedByEmail = s.CreatedByUser.Email,
@@ -57,11 +59,16 @@ public sealed class InventoryReportBuilder(AppDbContext db)
             return null;
         }
 
+        var scope = InventoryScope.FromStorage(
+            session.ScopeMvo,
+            session.ScopeMvosJson,
+            session.ScopeSubaccount,
+            session.ScopeSubaccountsJson);
+
         var inScopeEntries = await InventoryScopeEvaluator
             .ApplyLedgerEntryScope(
                 db.LedgerEntries.AsNoTracking(),
-                session.ScopeMvo,
-                session.ScopeSubaccount)
+                scope)
             .Select(e => new InScopeLedgerEntryProjection(
                 e.Id,
                 e.SourceRowNumber,
@@ -80,7 +87,7 @@ public sealed class InventoryReportBuilder(AppDbContext db)
 
         var registeredAssets = await LoadInScopeRegisteredAssetsAsync(
             inScopeCodeGroupIds,
-            session.ScopeMvo,
+            scope,
             ct);
 
         var rawScans = await db.InventoryScans
@@ -126,8 +133,7 @@ public sealed class InventoryReportBuilder(AppDbContext db)
             var outcome = InventoryScopeEvaluator.EvaluateScanOutcome(
                 scan.RegisteredForMvo,
                 linkedEntries,
-                session.ScopeMvo,
-                session.ScopeSubaccount);
+                scope);
 
             if (outcome == ScanOutcome.Matched)
             {
@@ -137,8 +143,7 @@ public sealed class InventoryReportBuilder(AppDbContext db)
 
             var itemName = InventoryScopeEvaluator.ResolveDisplayName(
                 linkedEntries,
-                session.ScopeMvo,
-                session.ScopeSubaccount,
+                scope,
                 scan.RegisteredFromLedgerEntryId,
                 scan.RegisteredForMvo);
 
@@ -270,8 +275,10 @@ public sealed class InventoryReportBuilder(AppDbContext db)
         var sessionInfo = new InventoryReportSessionInfo(
             session.Id,
             session.Title,
-            MvoNormalizer.Normalize(session.ScopeMvo),
-            string.IsNullOrWhiteSpace(session.ScopeSubaccount) ? null : session.ScopeSubaccount.Trim(),
+            scope.SingleMvo,
+            scope.SingleSubaccount,
+            scope.Mvos,
+            scope.Subaccounts,
             session.Status,
             InventoryScopeEvaluator.FormatUserName(session.CreatedByDisplayName, session.CreatedByEmail),
             InventoryScopeEvaluator.SpecifyUtc(session.StartedAt),
@@ -336,7 +343,7 @@ public sealed class InventoryReportBuilder(AppDbContext db)
 
     private async Task<List<RegisteredAssetProjection>> LoadInScopeRegisteredAssetsAsync(
         List<Guid> inScopeCodeGroupIds,
-        string? scopeMvo,
+        InventoryScope scope,
         CancellationToken ct)
     {
         if (inScopeCodeGroupIds.Count == 0)
@@ -348,11 +355,13 @@ public sealed class InventoryReportBuilder(AppDbContext db)
             .AsNoTracking()
             .Where(a => inScopeCodeGroupIds.Contains(a.CodeGroupId));
 
-        if (scopeMvo is not null)
+        if (scope.HasMvos)
         {
-            query = query.Where(a =>
-                a.RegisteredForMvo != null &&
-                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, scopeMvo));
+            query = InventoryScope.WhereEqualsAnyIgnoreCase(
+                query,
+                a => a.RegisteredForMvo,
+                scope.Mvos,
+                checkNotNull: true);
         }
 
         return await query

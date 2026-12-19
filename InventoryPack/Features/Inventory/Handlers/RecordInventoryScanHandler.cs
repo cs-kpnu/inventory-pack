@@ -39,7 +39,9 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
             {
                 s.Id,
                 s.ScopeMvo,
+                s.ScopeMvosJson,
                 s.ScopeSubaccount,
+                s.ScopeSubaccountsJson,
                 s.Status
             })
             .FirstOrDefaultAsync(ct);
@@ -82,16 +84,20 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
             ? entries
             : [];
 
+        var scope = InventoryScope.FromStorage(
+            session.ScopeMvo,
+            session.ScopeMvosJson,
+            session.ScopeSubaccount,
+            session.ScopeSubaccountsJson);
+
         var scopeOutcome = InventoryScopeEvaluator.EvaluateScanOutcome(
             asset.RegisteredForMvo,
             linkedEntries,
-            session.ScopeMvo,
-            session.ScopeSubaccount);
+            scope);
 
         var itemName = InventoryScopeEvaluator.ResolveDisplayName(
             linkedEntries,
-            session.ScopeMvo,
-            session.ScopeSubaccount,
+            scope,
             asset.RegisteredFromLedgerEntryId,
             asset.RegisteredForMvo);
 
