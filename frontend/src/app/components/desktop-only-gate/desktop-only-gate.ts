@@ -11,7 +11,7 @@ import { LucideEye, LucideMonitor } from '@lucide/angular';
   },
 })
 export class DesktopOnlyGate {
-  readonly title = input.required<string>();
+  readonly heading = input.required<string>();
   readonly description = input.required<string>();
   readonly bypassLabel = input<string>('Все одно відкрити');
   readonly bannerText = input<string>('Тільки перегляд · Повна робота на ПК');
