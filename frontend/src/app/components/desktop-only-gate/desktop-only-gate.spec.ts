@@ -10,7 +10,7 @@ import { DesktopOnlyGate } from './desktop-only-gate';
       bannerText="Режим перегляду · Повна робота на ПК"
       bypassLabel="Все одно відкрити каталог"
       description="Таблиця оптимізована для комп’ютера."
-      title="Каталог краще відкрити на комп’ютері"
+      heading="Каталог краще відкрити на комп’ютері"
     >
       <div data-projected-content>Таблиця каталогу</div>
     </app-desktop-only-gate>
@@ -29,6 +29,9 @@ describe('DesktopOnlyGate', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
 
+    const gateHost = el.querySelector('app-desktop-only-gate') as HTMLElement | null;
+    expect(gateHost).not.toBeNull();
+    expect(gateHost?.hasAttribute('title')).toBe(false);
     expect(el.querySelector('[data-desktop-only-gate]')).not.toBeNull();
     expect(el.querySelector('[data-desktop-only-bypass-banner]')).toBeNull();
     expect(el.textContent).toContain('Каталог краще відкрити на комп’ютері');
