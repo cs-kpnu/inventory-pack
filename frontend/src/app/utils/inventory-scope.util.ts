@@ -10,14 +10,41 @@ export function normalizeScopeList(
   multiple?: readonly string[] | null,
 ): string[] {
   if (multiple && multiple.length > 0) {
-    return multiple.map((item) => item.trim()).filter((item) => item.length > 0);
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const raw of multiple) {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        continue;
+      }
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(trimmed);
+      }
+    }
+    if (result.length > 0) {
+      return result;
+    }
   }
   const trimmed = single?.trim() ?? '';
   return trimmed.length > 0 ? [trimmed] : [];
 }
 
+export function getScopeMvos(scope: ScopeLike): string[] {
+  return normalizeScopeList(scope.scopeMvo, scope.scopeMvos);
+}
+
+export function getScopeSubaccounts(scope: ScopeLike): string[] {
+  return normalizeScopeList(scope.scopeSubaccount, scope.scopeSubaccounts);
+}
+
+export function formatScopeFullList(values: readonly string[], emptyLabel: string): string {
+  return values.length > 0 ? values.join(', ') : emptyLabel;
+}
+
 export function formatCardScopeMvo(scope: ScopeLike): string {
-  const list = normalizeScopeList(scope.scopeMvo, scope.scopeMvos);
+  const list = getScopeMvos(scope);
   if (list.length === 0) {
     return 'Усі МВО';
   }
@@ -28,7 +55,7 @@ export function formatCardScopeMvo(scope: ScopeLike): string {
 }
 
 export function formatCardScopeSubaccounts(scope: ScopeLike): string | null {
-  const list = normalizeScopeList(scope.scopeSubaccount, scope.scopeSubaccounts);
+  const list = getScopeSubaccounts(scope);
   if (list.length === 0) {
     return null;
   }
@@ -39,8 +66,8 @@ export function formatCardScopeSubaccounts(scope: ScopeLike): string | null {
 }
 
 export function formatHudScopeSubtitle(scope: ScopeLike): string {
-  const mvos = normalizeScopeList(scope.scopeMvo, scope.scopeMvos);
-  const subs = normalizeScopeList(scope.scopeSubaccount, scope.scopeSubaccounts);
+  const mvos = getScopeMvos(scope);
+  const subs = getScopeSubaccounts(scope);
 
   const mvoText =
     mvos.length === 0 ? 'Усі МВО' : mvos.length === 1 ? mvos[0] : `${mvos.length} МВО`;
