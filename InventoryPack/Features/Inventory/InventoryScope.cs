@@ -101,8 +101,8 @@ internal sealed class InventoryScope
         string? scopeSubaccount,
         string? scopeSubaccountsJson)
     {
-        var mvos = DeserializeList(scopeMvosJson);
-        var subaccounts = DeserializeList(scopeSubaccountsJson);
+        var mvos = DeserializeStoredList(scopeMvosJson, scopeMvo, nameof(scopeMvosJson));
+        var subaccounts = DeserializeStoredList(scopeSubaccountsJson, scopeSubaccount, nameof(scopeSubaccountsJson));
 
         return Create(mvos, subaccounts, scopeMvo, scopeSubaccount);
     }
@@ -193,7 +193,7 @@ internal sealed class InventoryScope
         return MvoNormalizer.Normalize(value);
     }
 
-    private static string[]? DeserializeList(string? json)
+    private static string[]? DeserializeStoredList(string? json, string? legacyFallback, string fieldName)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -202,11 +202,30 @@ internal sealed class InventoryScope
 
         try
         {
-            return JsonSerializer.Deserialize<string[]>(json, JsonOptions);
+            var parsed = JsonSerializer.Deserialize<string[]>(json, JsonOptions);
+            if (parsed is not null)
+            {
+                return parsed;
+            }
         }
-        catch (JsonException)
+        catch (JsonException ex)
+        {
+            if (NormalizeValue(legacyFallback) is not null)
+            {
+                return null;
+            }
+
+            throw new InvalidOperationException(
+                $"Некоректні збережені межі інвентаризації у полі {fieldName}.",
+                ex);
+        }
+
+        if (NormalizeValue(legacyFallback) is not null)
         {
             return null;
         }
+
+        throw new InvalidOperationException(
+            $"Некоректні збережені межі інвентаризації у полі {fieldName}.");
     }
 }

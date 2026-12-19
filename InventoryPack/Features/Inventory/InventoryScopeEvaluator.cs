@@ -258,38 +258,25 @@ internal static class InventoryScopeEvaluator
             return inScope[0].Name;
         }
 
-        if (scope.HasMvos)
+        if (scope.HasMvos && scope.ContainsMvo(assetRegisteredForMvo))
         {
-            if (scope.ContainsMvo(assetRegisteredForMvo))
-            {
-                var assetMvoMatches = linkedEntries
-                    .Where(e => MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo))
-                    .OrderBy(e => e.SourceRowNumber)
-                    .ToList();
-
-                if (assetMvoMatches.Count > 0)
-                {
-                    if (registeredFromLedgerEntryId is { } preferredAssetMvoId)
-                    {
-                        var preferred = assetMvoMatches.FirstOrDefault(e => e.LedgerEntryId == preferredAssetMvoId);
-                        if (preferred is not null)
-                        {
-                            return preferred.Name;
-                        }
-                    }
-
-                    return assetMvoMatches[0].Name;
-                }
-            }
-
-            var scopeMvoMatch = linkedEntries
-                .Where(e => scope.ContainsMvo(e.Mvo))
+            var assetMvoMatches = linkedEntries
+                .Where(e => MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo))
                 .OrderBy(e => e.SourceRowNumber)
-                .FirstOrDefault();
+                .ToList();
 
-            if (scopeMvoMatch is not null)
+            if (assetMvoMatches.Count > 0)
             {
-                return scopeMvoMatch.Name;
+                if (registeredFromLedgerEntryId is { } preferredAssetMvoId)
+                {
+                    var preferred = assetMvoMatches.FirstOrDefault(e => e.LedgerEntryId == preferredAssetMvoId);
+                    if (preferred is not null)
+                    {
+                        return preferred.Name;
+                    }
+                }
+
+                return assetMvoMatches[0].Name;
             }
         }
 
@@ -299,6 +286,19 @@ internal static class InventoryScopeEvaluator
             if (registered is not null)
             {
                 return registered.Name;
+            }
+        }
+
+        if (scope.HasMvos)
+        {
+            var scopeMvoMatch = linkedEntries
+                .Where(e => scope.ContainsMvo(e.Mvo))
+                .OrderBy(e => e.SourceRowNumber)
+                .FirstOrDefault();
+
+            if (scopeMvoMatch is not null)
+            {
+                return scopeMvoMatch.Name;
             }
         }
 

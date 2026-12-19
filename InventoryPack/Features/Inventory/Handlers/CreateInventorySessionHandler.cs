@@ -33,6 +33,18 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
                 $"Назва сесії не може перевищувати {MaxTitleLength} символів.");
         }
 
+        if (request.ScopeMvos is { Count: > InventoryScope.MaxItemsPerDimension })
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Кількість обраних МВО не може перевищувати {InventoryScope.MaxItemsPerDimension}.");
+        }
+
+        if (request.ScopeSubaccounts is { Count: > InventoryScope.MaxItemsPerDimension })
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Кількість обраних субрахунків не може перевищувати {InventoryScope.MaxItemsPerDimension}.");
+        }
+
         var scope = InventoryScope.Create(
             request.ScopeMvos,
             request.ScopeSubaccounts,
