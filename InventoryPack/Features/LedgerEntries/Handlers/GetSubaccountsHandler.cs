@@ -6,20 +6,15 @@ namespace InventoryPack.Features.LedgerEntries.Handlers;
 public class GetSubaccountsHandler(AppDbContext db)
 {
     public async Task<IReadOnlyList<SubaccountSummaryDto>> HandleAsync(
-        string? mvo = null,
+        IReadOnlyList<string>? mvos = null,
         CancellationToken ct = default)
     {
+        var normalizedMvos = LedgerEntryFilterExtensions.NormalizeValues(mvos);
+
         var query = db.LedgerEntries
             .AsNoTracking()
-            .Where(e => e.Subaccount.Trim() != "");
-
-        var normalizedMvo = MvoNormalizer.Normalize(mvo);
-        if (normalizedMvo is not null)
-        {
-            query = query.Where(e =>
-                e.Mvo != null &&
-                SqliteCustomFunctions.EqualsIgnoreCase(e.Mvo, normalizedMvo));
-        }
+            .Where(e => e.Subaccount.Trim() != "")
+            .WhereEqualsAnyIgnoreCase(e => e.Mvo, normalizedMvos, checkNotNull: true);
 
         var rawSubaccounts = await query
             .Select(e => e.Subaccount)
