@@ -38,6 +38,7 @@ const VALID_PAGE_SIZES: readonly number[] = [10, 25, 50, 100];
 const DEFAULT_SORT_BY: LedgerSortBy = 'rowNumber';
 const DEFAULT_SORT_DIR: SortDirection = 'asc';
 const DEFAULT_PAGE_SIZE = 25;
+const MAX_FILTER_VALUES = 100;
 const MAX_INT32 = 2_147_483_647;
 const DEFAULT_NETWORK_ERROR = 'Сервер не відповідає або зникло підключення до інтернету.';
 const DEFAULT_LOAD_ERROR = 'Не вдалося завантажити каталог. Спробуйте ще раз.';
@@ -191,8 +192,12 @@ export class LedgerEntryService {
           }
         },
         error: (err: unknown) => {
-          this.error.set(extractLoadErrorMessage(err));
           this.loading.set(false);
+          if (err instanceof HttpErrorResponse && err.status === 401) {
+            this.initialized = false;
+            return;
+          }
+          this.error.set(extractLoadErrorMessage(err));
         },
       });
   }
@@ -219,8 +224,12 @@ export class LedgerEntryService {
         this.subaccounts.set(items);
         this.subaccountsLoading.set(false);
       },
-      error: () => {
+      error: (err: unknown) => {
         this.subaccountsLoading.set(false);
+        this.subaccounts.set([]);
+        if (err instanceof HttpErrorResponse && err.status === 401) {
+          this.initialized = false;
+        }
       },
     });
   }
@@ -334,9 +343,12 @@ export class LedgerEntryService {
 
   resetAfterImport(): void {
     this.selection.clearSelection();
+    const onCatalogRoute = this.router.url.split('?')[0].split('#')[0] === '/catalog';
+    if (!onCatalogRoute) {
+      this.mvos.set([]);
+    }
     this.loadMvos();
 
-    const onCatalogRoute = this.router.url.split('?')[0].split('#')[0] === '/catalog';
     if (!onCatalogRoute) {
       this.entriesSub?.unsubscribe();
       this.subaccountsSub?.unsubscribe();
@@ -537,15 +549,21 @@ function extractLoadErrorMessage(error: unknown): string {
       return DEFAULT_NETWORK_ERROR;
     }
 
-    if (typeof error.error === 'string' && error.error.trim().length > 0) {
-      return error.error.trim();
+    if (error.status >= 400 && error.status < 500 && typeof error.error === 'string') {
+      const trimmed = error.error.trim();
+      if (trimmed.length > 0 && !/^\s*</.test(trimmed)) {
+        return trimmed;
+      }
     }
 
     if (error.error && typeof error.error === 'object') {
       const body = error.error as { detail?: unknown; message?: unknown; title?: unknown };
       for (const candidate of [body.detail, body.message, body.title]) {
-        if (typeof candidate === 'string' && candidate.trim().length > 0) {
-          return candidate.trim();
+        if (typeof candidate === 'string') {
+          const trimmed = candidate.trim();
+          if (trimmed.length > 0 && !/^\s*</.test(trimmed)) {
+            return trimmed;
+          }
         }
       }
     }
@@ -594,6 +612,9 @@ function normalizeStringList(values: readonly string[]): string[] {
     if (!seen.has(key)) {
       seen.add(key);
       result.push(trimmed);
+      if (result.length >= MAX_FILTER_VALUES) {
+        break;
+      }
     }
   }
   return result;

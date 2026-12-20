@@ -293,12 +293,75 @@ describe('LedgerEntryService', () => {
     service.loadEntries();
     expect(service.error()).toBe('Некоректний фільтр.');
 
-    // HttpErrorResponse 502 with empty body -> Ukrainian generic load error
+    // HttpErrorResponse 502 with empty or reverse-proxy HTML body -> Ukrainian generic load error
     apiMock.getEntries.mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 502, statusText: 'Bad Gateway', error: null })),
     );
     service.loadEntries();
     expect(service.error()).toBe('Не вдалося завантажити каталог. Спробуйте ще раз.');
+
+    apiMock.getEntries.mockReturnValueOnce(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 502,
+            statusText: 'Bad Gateway',
+            error: '<html><body><h1>502 Bad Gateway</h1></body></html>',
+          }),
+      ),
+    );
+    service.loadEntries();
+    expect(service.error()).toBe('Не вдалося завантажити каталог. Спробуйте ще раз.');
+
+    // HttpErrorResponse 401 -> suppressed (handled by authErrorInterceptor) and resets initialized so post-login returnUrl reloads
+    service.error.set(null);
+    apiMock.getEntries.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 401, statusText: 'Unauthorized', error: 'Unauthorized' })),
+    );
+    service.syncQueryParams({ status: 'registered' });
+    expect(service.loading()).toBe(false);
+    expect(service.error()).toBeNull();
+
+    apiMock.getEntries.mockClear();
+    apiMock.getSubaccounts.mockClear();
+    apiMock.getEntries.mockReturnValueOnce(of(makeResponse([makeEntry({ id: 'after-relogin' })])));
+    service.syncQueryParams({ status: 'registered' });
+    expect(apiMock.getSubaccounts).toHaveBeenCalledTimes(1);
+    expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
+    expect(service.entries().map((e) => e.id)).toEqual(['after-relogin']);
+  });
+
+  it('caps distinct mvo/subaccount filters at 100 values, canonicalizes overflow URLs, and clears stale subaccounts on load error', () => {
+    const { service, navSpy, apiMock } = setupService();
+
+    const overflowMvos = Array.from({ length: 105 }, (_, i) => `МВО ${i + 1}`);
+    const overflowSubs = Array.from({ length: 102 }, (_, i) => `10${i + 1}`);
+
+    service.syncQueryParams({ mvo: overflowMvos, subaccount: overflowSubs, pageSize: '500' });
+    expect(service.selectedMvos().length).toBe(100);
+    expect(service.selectedMvos()[99]).toBe('МВО 100');
+    expect(service.selectedSubaccounts().length).toBe(100);
+    expect(service.pageSize()).toBe(25);
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: expect.objectContaining({
+        mvo: overflowMvos.slice(0, 100),
+        subaccount: overflowSubs.slice(0, 100),
+        pageSize: null,
+      }),
+      replaceUrl: true,
+    });
+
+    // Populate subaccounts, then fail the next loadSubaccounts -> clears stale options
+    apiMock.getSubaccounts.mockReturnValueOnce(of([{ subaccount: '1014', ledgerEntryCount: 5 }]));
+    service.loadSubaccounts(['А']);
+    expect(service.subaccounts()).toEqual([{ subaccount: '1014', ledgerEntryCount: 5 }]);
+
+    apiMock.getSubaccounts.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 500, statusText: 'Server Error' })),
+    );
+    service.loadSubaccounts(['Б']);
+    expect(service.subaccountsLoading()).toBe(false);
+    expect(service.subaccounts()).toEqual([]);
   });
 
   it('normalizes dirty/redundant URL params even when normalized state is unchanged and handles case-insensitive/Int32 bounds', () => {
@@ -457,9 +520,14 @@ describe('LedgerEntryService', () => {
     });
     // Subaccount reload is deferred to syncQueryParams once URL clears mvo
     expect(apiMock.getSubaccounts).not.toHaveBeenCalled();
+    apiMock.getEntries.mockClear();
+
+    // Once router settles on clean /catalog, syncQueryParams reloads both subaccounts and entries
+    service.syncQueryParams({});
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith([]);
+    expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
 
     // On /catalog with already-default state: reloads subaccounts and entries directly
-    service.syncQueryParams({});
     apiMock.getEntries.mockClear();
     apiMock.getSubaccounts.mockClear();
     navSpy.mockClear();
