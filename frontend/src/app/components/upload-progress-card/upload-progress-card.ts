@@ -20,6 +20,12 @@ import { ExcelImportProgress } from '../../services/asset-import.service';
       .d3-animate-bar {
         animation: d3-pulse-bar 1.1s ease-in-out infinite;
       }
+
+      @media (prefers-reduced-motion: reduce) {
+        .d3-animate-bar {
+          animation: none;
+        }
+      }
     `,
   ],
   template: `

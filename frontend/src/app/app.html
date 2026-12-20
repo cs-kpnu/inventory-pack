@@ -367,14 +367,16 @@
         <div
           (click)="assetImportService.closeUploadModal()"
           class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden animate-fade-in"
+          data-import-error-dialog
         >
           <div
             (click)="$event.stopPropagation()"
+            aria-labelledby="import-modal-error-title"
             aria-modal="true"
             class="w-full max-w-sm rounded-md border border-[#E5E5E5] bg-white p-5 shadow-2xl space-y-3"
             role="alertdialog"
           >
-            <h2 class="text-base font-semibold text-[#171717]">
+            <h2 id="import-modal-error-title" class="text-base font-semibold text-[#171717]">
               Не вдалося відкрити вікно імпорту
             </h2>
             <p class="text-sm text-[#525252]">
@@ -395,5 +397,7 @@
     }
   }
 
-  <app-toast-container />
+  @if (showShellHeader() && authService.isAuthenticated()) {
+    <app-toast-container />
+  }
 </div>

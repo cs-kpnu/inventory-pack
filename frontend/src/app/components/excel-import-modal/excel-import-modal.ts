@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
   Component,
@@ -13,11 +14,18 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LucideUpload, LucideX } from '@lucide/angular';
-import { AssetImportService, ExcelImportProgress } from '../../services/asset-import.service';
+import { Subscription } from 'rxjs';
+import {
+  AssetImportResponse,
+  AssetImportService,
+  ExcelImportProgress,
+} from '../../services/asset-import.service';
 import { AuthService } from '../../services/auth.service';
 import { LedgerEntryService } from '../../services/ledger-entry.service';
 import { ToastService } from '../../services/toast.service';
 import { UploadProgressCard } from '../upload-progress-card/upload-progress-card';
+
+const REJECTED_ROWS_TOAST_DURATION_MS = 12000;
 
 @Component({
   selector: 'app-excel-import-modal',
@@ -32,6 +40,8 @@ import { UploadProgressCard } from '../upload-progress-card/upload-progress-card
         <div
           #dialogEl
           (click)="$event.stopPropagation()"
+          (keydown.shift.tab)="onDialogTab($event)"
+          (keydown.tab)="onDialogTab($event)"
           aria-labelledby="excel-import-title"
           aria-modal="true"
           class="w-full max-w-md rounded-md border border-[#E5E5E5] bg-white shadow-2xl overflow-hidden outline-none"
@@ -119,6 +129,8 @@ export class ExcelImportModal {
   private wasOpen = false;
   private previousFocus: HTMLElement | null = null;
   private doneTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeUploadSub: Subscription | null = null;
+  private pendingDoneResponse: AssetImportResponse | null = null;
 
   constructor() {
     effect(() => {
@@ -131,13 +143,21 @@ export class ExcelImportModal {
           document.activeElement instanceof HTMLElement ? document.activeElement : null;
         afterNextRender(
           () => {
-            this.dialogEl()?.nativeElement.focus();
+            const dialog = this.dialogEl()?.nativeElement;
+            const dropzone = dialog?.querySelector<HTMLButtonElement>(
+              '[data-import-dropzone]:not(:disabled)',
+            );
+            (dropzone ?? dialog)?.focus();
           },
           { injector: this.injector },
         );
       } else if (!open && this.wasOpen) {
         this.wasOpen = false;
+        this.flushPendingCompletionToast();
+        this.cancelActiveUpload();
         this.clearDoneTimer();
+        this.busy.set(false);
+        this.progress.set(null);
         this.dragDepth = 0;
         this.dragActive.set(false);
         this.restoreFocus();
@@ -145,6 +165,8 @@ export class ExcelImportModal {
     });
 
     this.destroyRef.onDestroy(() => {
+      this.flushPendingCompletionToast();
+      this.cancelActiveUpload();
       this.clearDoneTimer();
       this.restoreFocus();
     });
@@ -155,8 +177,41 @@ export class ExcelImportModal {
     if (!this.isOpen()) {
       return;
     }
-    event.stopPropagation();
+    event.stopImmediatePropagation();
     this.requestClose();
+  }
+
+  onDialogTab(event: Event): void {
+    if (!(event instanceof KeyboardEvent)) {
+      return;
+    }
+    const dialog = this.dialogEl()?.nativeElement;
+    if (!dialog) {
+      return;
+    }
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLButtonElement>(
+        '[data-import-close]:not(:disabled), [data-import-dropzone]:not(:disabled)',
+      ),
+    );
+    if (focusable.length === 0) {
+      event.preventDefault();
+      dialog.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+
+    if (event.shiftKey) {
+      if (!active || active === first || active === dialog || !dialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !dialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 
   requestClose(): void {
@@ -214,7 +269,8 @@ export class ExcelImportModal {
       return;
     }
 
-    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+    const normalizedName = file.name.trim().toLowerCase();
+    if (!normalizedName.endsWith('.xlsx')) {
       this.importService.closeUploadModal();
       this.toastService.showError({
         title: 'Непідтримуваний формат файлу',
@@ -223,44 +279,84 @@ export class ExcelImportModal {
       return;
     }
 
-    this.busy.set(true);
-    this.clearDoneTimer();
+    if (file.size === 0) {
+      this.importService.closeUploadModal();
+      this.toastService.showError({
+        title: 'Файл порожній',
+        detail: `Обрано порожній файл «${file.name}». Оберіть непорожній файл .xlsx.`,
+      });
+      return;
+    }
 
-    this.importService
+    this.busy.set(true);
+    this.pendingDoneResponse = null;
+    this.cancelActiveUpload();
+    this.clearDoneTimer();
+    this.dialogEl()?.nativeElement.focus();
+
+    this.activeUploadSub = this.importService
       .importExcelWithProgress(file)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (event) => {
           this.progress.set(event);
           if (event.stage === 'done' && event.response) {
+            this.activeUploadSub = null;
             const result = event.response;
+            this.pendingDoneResponse = result;
             this.ledgerService.resetAfterImport();
             this.doneTimer = setTimeout(() => {
               this.doneTimer = null;
+              this.pendingDoneResponse = null;
               this.busy.set(false);
               this.progress.set(null);
               this.importService.closeUploadModal();
-
-              const detail = `Імпортовано рядків: ${result.importedLedgerEntries}. Відхилено: ${result.rejectedRows}.`;
-              this.toastService.showSuccess({
-                title: 'Імпорт Excel завершено',
-                detail,
-                actionLabel: result.rejectedRows > 0 ? 'Переглянути відхилені →' : undefined,
-                actionRoute: result.rejectedRows > 0 ? '/rejected' : undefined,
-              });
+              this.emitCompletionToast(result);
             }, 350);
           }
         },
         error: (error: unknown) => {
+          this.activeUploadSub = null;
+          this.pendingDoneResponse = null;
           this.busy.set(false);
           this.progress.set(null);
           this.importService.closeUploadModal();
+          if (error instanceof HttpErrorResponse && error.status === 401) {
+            return;
+          }
           this.toastService.showError({
             title: 'Помилка імпорту Excel',
             detail: this.importService.getImportErrorMessage(error),
           });
         },
       });
+  }
+
+  private emitCompletionToast(result: AssetImportResponse): void {
+    const hasRejected = result.rejectedRows > 0;
+    const detail = `Імпортовано рядків: ${result.importedLedgerEntries}. Відхилено: ${result.rejectedRows}.`;
+    this.toastService.showSuccess({
+      title: 'Імпорт Excel завершено',
+      detail,
+      actionLabel: hasRejected ? 'Переглянути відхилені →' : undefined,
+      actionRoute: hasRejected ? '/rejected' : undefined,
+      durationMs: hasRejected ? REJECTED_ROWS_TOAST_DURATION_MS : undefined,
+    });
+  }
+
+  private flushPendingCompletionToast(): void {
+    const pending = this.pendingDoneResponse;
+    this.pendingDoneResponse = null;
+    if (pending && this.authService.currentUser() !== null) {
+      this.emitCompletionToast(pending);
+    }
+  }
+
+  private cancelActiveUpload(): void {
+    if (this.activeUploadSub !== null) {
+      this.activeUploadSub.unsubscribe();
+      this.activeUploadSub = null;
+    }
   }
 
   private restoreFocus(): void {

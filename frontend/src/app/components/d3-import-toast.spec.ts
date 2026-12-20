@@ -25,17 +25,17 @@ describe('D3 Toast & Excel Import', () => {
     vi.restoreAllMocks();
   });
 
-  it('ToastService auto-dismisses success, keeps error sticky, caps at 3 items, and clears active timers on dismiss', () => {
+  it('ToastService auto-dismisses success, keeps error sticky across eviction, pauses on hover, and clears active timers', () => {
     vi.useFakeTimers();
     TestBed.configureTestingModule({});
     const toast = TestBed.inject(ToastService);
 
-    toast.showSuccess({ title: 'S1', durationMs: 5000 });
+    // Sticky error placed first survives 3 subsequent success toasts (oldest success is evicted instead)
     toast.showError({ title: 'E1' });
+    toast.showSuccess({ title: 'S1', durationMs: 5000 });
     const s2 = toast.showSuccess({ title: 'S2', durationMs: 5000 });
-    toast.showSuccess({ title: 'S3', durationMs: 5000 });
+    const s3 = toast.showSuccess({ title: 'S3', durationMs: 5000 });
 
-    // Max 3 toasts: S1 evicted along with its timer (only S2 and S3 timers remain)
     expect(toast.toasts().map((t) => t.title)).toEqual(['S3', 'S2', 'E1']);
     expect(vi.getTimerCount()).toBe(2);
 
@@ -44,10 +44,22 @@ describe('D3 Toast & Excel Import', () => {
     expect(toast.toasts().map((t) => t.title)).toEqual(['S3', 'E1']);
     expect(vi.getTimerCount()).toBe(1);
 
-    vi.advanceTimersByTime(5100);
+    // Pausing S3 stops countdown until resumed
+    vi.advanceTimersByTime(2000);
+    toast.pause(s3);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(5000);
+    expect(toast.toasts().map((t) => t.title)).toEqual(['S3', 'E1']);
+
+    toast.resume(s3);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(3100);
     expect(toast.toasts().map((t) => t.title)).toEqual(['E1']);
     expect(toast.toasts()[0].kind).toBe('error');
     expect(vi.getTimerCount()).toBe(0);
+
+    toast.clearAll();
+    expect(toast.toasts()).toEqual([]);
   });
 
   it('ToastContainer navigates and dismisses when action button is clicked', () => {
@@ -67,7 +79,7 @@ describe('D3 Toast & Excel Import', () => {
     });
     fixture.detectChanges();
 
-    const actionBtn = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    const actionBtn = fixture.nativeElement.querySelector('[data-toast-action]') as HTMLButtonElement;
     actionBtn.click();
     fixture.detectChanges();
 
@@ -117,7 +129,8 @@ describe('D3 Toast & Excel Import', () => {
     req2.event({ type: HttpEventType.UploadProgress, loaded: 0 });
     req2.flush(null);
 
-    expect(zeroEvents.every((e) => Number.isFinite(e.percent))).toBe(true);
+    expect(zeroEvents.length).toBeGreaterThanOrEqual(2);
+    expect(zeroEvents.every((e) => Number.isFinite(e.percent) && Number.isFinite(e.loadedKb))).toBe(true);
     expect(service.getImportErrorMessage(caughtError)).toBe(
       'Сервер повернув порожню відповідь після імпорту.',
     );
@@ -141,8 +154,10 @@ describe('D3 Toast & Excel Import', () => {
     });
     const service = TestBed.inject(AssetImportService);
 
+    expect(service.getImportErrorMessage(new HttpErrorResponse({ status: 401 }))).toContain('Сесія');
     expect(service.getImportErrorMessage(new HttpErrorResponse({ status: 403 }))).toContain('адміністраторам');
     expect(service.getImportErrorMessage(new HttpErrorResponse({ status: 409 }))).toContain('вже імпортовано');
+    expect(service.getImportErrorMessage(new HttpErrorResponse({ status: 413 }))).toContain('занадто великий');
     expect(service.getImportErrorMessage(new HttpErrorResponse({ status: 415 }))).toContain('.xlsx');
     expect(service.getImportErrorMessage(new HttpErrorResponse({ status: 0 }))).toContain('зв’язатися');
     expect(
@@ -155,7 +170,7 @@ describe('D3 Toast & Excel Import', () => {
     expect(service.uploadModalOpen()).toBe(false);
   });
 
-  it('ExcelImportModal validates .xlsx, tracks dragDepth, blocks dismiss while busy, handles errors, and restores focus', () => {
+  it('ExcelImportModal traps Tab focus, restores focus after render, validates files, and resets cleanly on external close', async () => {
     const resetSpy = vi.fn();
     const userSig = signal<AuthUserDto | null>(adminUser);
     TestBed.configureTestingModule({
@@ -186,7 +201,29 @@ describe('D3 Toast & Excel Import', () => {
     try {
       importService.openUploadModal();
       fixture.detectChanges();
-      expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+      await fixture.whenStable();
+
+      const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+      const closeBtn = fixture.nativeElement.querySelector('[data-import-close]') as HTMLButtonElement;
+      const dropzoneBtn = fixture.nativeElement.querySelector('[data-import-dropzone]') as HTMLButtonElement;
+      expect(dialog).not.toBeNull();
+      expect(document.activeElement).toBe(dropzoneBtn);
+
+      // Tab wraps from dropzone (last focusable) to close button (first focusable), and Shift+Tab wraps back
+      const tabEv = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      dialog.dispatchEvent(tabEv);
+      expect(tabEv.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(closeBtn);
+
+      const shiftTabEv = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      dialog.dispatchEvent(shiftTabEv);
+      expect(shiftTabEv.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(dropzoneBtn);
 
       // dragDepth keeps dragActive true while inside nested child elements
       const dragEv = { preventDefault: vi.fn() } as unknown as DragEvent;
@@ -197,7 +234,7 @@ describe('D3 Toast & Excel Import', () => {
       fixture.componentInstance.onDragLeave(dragEv);
       expect(fixture.componentInstance.dragActive()).toBe(false);
 
-      // Closing restores focus to previous activeElement
+      // Closing genuinely restores focus back from dropzone/closeBtn to trigger
       fixture.componentInstance.requestClose();
       fixture.detectChanges();
       expect(document.activeElement).toBe(trigger);
@@ -210,7 +247,26 @@ describe('D3 Toast & Excel Import', () => {
       expect(importService.uploadModalOpen()).toBe(false);
       expect(toastService.toasts()[0].kind).toBe('error');
 
-      // HTTP error resets busy/progress and shows error toast
+      // 0-byte .xlsx file is rejected upfront without making an HTTP request
+      importService.openUploadModal();
+      fixture.detectChanges();
+      fixture.componentInstance.handleFile(new File([], 'empty.xlsx'));
+      fixture.detectChanges();
+      httpMock.expectNone('/api/assets/import');
+      expect(importService.uploadModalOpen()).toBe(false);
+      expect(toastService.toasts()[0].title).toBe('Файл порожній');
+
+      // 401 Unauthorized does not spawn a duplicate sticky toast (authErrorInterceptor handles redirect)
+      toastService.clearAll();
+      importService.openUploadModal();
+      fixture.detectChanges();
+      fixture.componentInstance.handleFile(new File([new Uint8Array(512)], 'expired.xlsx'));
+      fixture.detectChanges();
+      httpMock.expectOne('/api/assets/import').flush(null, { status: 401, statusText: 'Unauthorized' });
+      fixture.detectChanges();
+      expect(toastService.toasts().length).toBe(0);
+
+      // 409 HTTP error resets busy/progress and shows error toast
       importService.openUploadModal();
       fixture.detectChanges();
       fixture.componentInstance.handleFile(new File([new Uint8Array(512)], 'dup.xlsx'));
@@ -221,7 +277,20 @@ describe('D3 Toast & Excel Import', () => {
       expect(importService.uploadModalOpen()).toBe(false);
       expect(toastService.toasts()[0].detail).toContain('вже імпортовано');
 
-      // Valid .xlsx with rejectedRows === 0 blocks Escape/backdrop/close while busy, emits toast without action button
+      // External closeUploadModal() mid-upload cancels request and resets busy() so modal can be reopened
+      importService.openUploadModal();
+      fixture.detectChanges();
+      fixture.componentInstance.handleFile(new File([new Uint8Array(1024)], 'abort.xlsx'));
+      fixture.detectChanges();
+      const abortReq = httpMock.expectOne('/api/assets/import');
+      expect(fixture.componentInstance.busy()).toBe(true);
+      importService.closeUploadModal();
+      fixture.detectChanges();
+      expect(abortReq.cancelled).toBe(true);
+      expect(fixture.componentInstance.busy()).toBe(false);
+      expect(fixture.componentInstance.progress()).toBeNull();
+
+      // Valid .xlsx with rejectedRows > 0 blocks Escape/backdrop/close while busy, emits toast with /rejected action
       vi.useFakeTimers();
       importService.openUploadModal();
       fixture.detectChanges();
@@ -235,13 +304,14 @@ describe('D3 Toast & Excel Import', () => {
       fixture.detectChanges();
       expect(importService.uploadModalOpen()).toBe(true);
 
-      httpMock.expectOne('/api/assets/import').flush({ importedLedgerEntries: 5, rejectedRows: 0 });
+      httpMock.expectOne('/api/assets/import').flush({ importedLedgerEntries: 5, rejectedRows: 2 });
       expect(resetSpy).toHaveBeenCalledTimes(1);
 
       vi.advanceTimersByTime(400);
       fixture.detectChanges();
       expect(importService.uploadModalOpen()).toBe(false);
-      expect(toastService.toasts()[0].actionRoute).toBeUndefined();
+      expect(toastService.toasts()[0].actionRoute).toBe('/rejected');
+      expect(toastService.toasts()[0].actionLabel).toContain('Переглянути відхилені');
       httpMock.verify();
     } finally {
       trigger.remove();

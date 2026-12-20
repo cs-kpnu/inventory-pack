@@ -2,6 +2,7 @@ import {
   afterNextRender,
   Component,
   computed,
+  effect,
   ElementRef,
   HostListener,
   inject,
@@ -26,6 +27,7 @@ import {
 import { AssetImportService } from './services/asset-import.service';
 import { AuthService } from './services/auth.service';
 import { MobileChromeService } from './services/mobile-chrome.service';
+import { ToastService } from './services/toast.service';
 import { BrandLogo } from './components/brand-logo/brand-logo';
 import { ExcelImportModal } from './components/excel-import-modal/excel-import-modal';
 import { ToastContainer } from './components/toast-container/toast-container';
@@ -54,8 +56,10 @@ export class App {
   readonly authService = inject(AuthService);
   readonly assetImportService = inject(AssetImportService);
   readonly mobileChrome = inject(MobileChromeService);
+  private readonly toastService = inject(ToastService);
   private readonly currentUserId = computed(() => this.authService.currentUser()?.id ?? null);
   private readonly injector = inject(Injector);
+  private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly desktopUserMenuBtn =
     viewChild<ElementRef<HTMLButtonElement>>('desktopUserMenuBtn');
   private readonly logoutDialog = viewChild<ElementRef<HTMLElement>>('logoutDialog');
@@ -87,6 +91,24 @@ export class App {
   readonly isRejectedTabActive = computed(
     () => this.currentPath() === '/rejected' || this.currentPath().startsWith('/rejected/'),
   );
+
+  private previousUserId: string | null = null;
+
+  constructor() {
+    effect(() => {
+      const userId = this.currentUserId();
+      if (this.previousUserId !== null && userId !== this.previousUserId) {
+        this.toastService.clearAll();
+      }
+      this.previousUserId = userId;
+    });
+
+    effect(() => {
+      if (!this.showShellHeader()) {
+        this.assetImportService.closeUploadModal();
+      }
+    });
+  }
 
   private readonly normalizedAvatarUrl = computed(() => {
     const raw = this.authService.currentUser()?.avatarUrl?.trim();
@@ -222,6 +244,13 @@ export class App {
 
   @HostListener('document:keydown.escape', ['$event'])
   onEscapeKey(event: Event): void {
+    if (this.assetImportService.uploadModalOpen() && this.authService.isAdmin()) {
+      if (this.hostEl.nativeElement.querySelector('[data-import-error-dialog]')) {
+        event.stopImmediatePropagation();
+        this.assetImportService.closeUploadModal();
+      }
+      return;
+    }
     if (this.logoutModalOpen()) {
       event.stopImmediatePropagation();
       this.cancelLogout();

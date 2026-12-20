@@ -135,12 +135,20 @@ export class AssetImportService {
       return 'Не вдалося імпортувати файл.';
     }
 
+    if (error.status === 401) {
+      return 'Сесія завершилася. Увійдіть повторно.';
+    }
+
     if (error.status === 403) {
       return 'Імпорт Excel доступний лише адміністраторам.';
     }
 
     if (error.status === 409) {
       return 'Дані вже імпортовано. Повторний імпорт не підтримується.';
+    }
+
+    if (error.status === 413) {
+      return 'Файл занадто великий для завантаження на сервер.';
     }
 
     if (error.status === 415) {

@@ -1,29 +1,34 @@
 import { Component, inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { LucideCheck, LucideX } from '@lucide/angular';
+import { LucideAlertCircle, LucideCheck, LucideX } from '@lucide/angular';
 import { ToastItem, ToastService } from '../../services/toast.service';
 
 @Component({
   selector: 'app-toast-container',
-  imports: [LucideCheck, LucideX],
+  imports: [LucideAlertCircle, LucideCheck, LucideX],
   template: `
     @if (toastService.toasts().length > 0) {
       <div
-        class="fixed bottom-20 md:bottom-5 right-5 z-[75] w-96 max-w-[calc(100vw-2rem)] space-y-2 pointer-events-none print:hidden"
+        class="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-5 right-4 md:right-5 z-[75] w-96 max-w-[calc(100vw-2rem)] space-y-2 pointer-events-none print:hidden"
       >
         @for (toast of toastService.toasts(); track toast.id) {
           <div
+            (focusin)="toastService.pause(toast.id)"
+            (focusout)="onToastFocusOut($event, toast.id)"
+            (mouseenter)="toastService.pause(toast.id)"
+            (mouseleave)="toastService.resume(toast.id)"
             [attr.aria-live]="toast.kind === 'error' ? 'assertive' : 'polite'"
             [attr.role]="toast.kind === 'error' ? 'alert' : 'status'"
             [class]="
               toast.kind === 'error' ? 'border-red-500/50' : 'border-white/15'
             "
             class="pointer-events-auto rounded-md bg-[#0F1115] border text-white px-4 py-3 shadow-2xl flex items-start justify-between gap-3 animate-fade-in"
+            data-toast-item
           >
             <div class="min-w-0">
               <div class="text-sm font-semibold flex items-center gap-2">
                 @if (toast.kind === 'error') {
-                  <svg [size]="16" class="text-red-400 shrink-0" lucideX></svg>
+                  <svg [size]="16" class="text-red-400 shrink-0" lucideAlertCircle></svg>
                 } @else {
                   <svg [size]="16" class="text-emerald-400 shrink-0" lucideCheck></svg>
                 }
@@ -36,6 +41,7 @@ import { ToastItem, ToastService } from '../../services/toast.service';
                 <button
                   (click)="runAction(toast)"
                   class="mt-2 text-xs font-semibold text-emerald-400 hover:underline cursor-pointer"
+                  data-toast-action
                   type="button"
                 >
                   {{ toast.actionLabel }}
@@ -46,6 +52,7 @@ import { ToastItem, ToastService } from '../../services/toast.service';
               (click)="toastService.dismiss(toast.id)"
               aria-label="Закрити сповіщення"
               class="text-zinc-400 hover:text-white cursor-pointer p-0.5 rounded shrink-0"
+              data-toast-dismiss
               type="button"
             >
               <svg [size]="16" lucideX></svg>
@@ -59,6 +66,15 @@ import { ToastItem, ToastService } from '../../services/toast.service';
 export class ToastContainer {
   readonly toastService = inject(ToastService);
   private readonly router = inject(Router);
+
+  onToastFocusOut(event: FocusEvent, toastId: number): void {
+    const container = event.currentTarget as HTMLElement | null;
+    const nextTarget = event.relatedTarget as Node | null;
+    if (container && nextTarget && container.contains(nextTarget)) {
+      return;
+    }
+    this.toastService.resume(toastId);
+  }
 
   runAction(toast: ToastItem): void {
     const route = toast.actionRoute;
