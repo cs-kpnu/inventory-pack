@@ -10,6 +10,10 @@ public class GetLedgerEntriesHandler(AppDbContext db)
         LedgerEntryListQuery request,
         CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentOutOfRangeException.ThrowIfLessThan(request.Page, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(request.PageSize, 1);
+
         var baseQuery = BuildBaseQuery(request.Search, request.Mvos, request.Subaccounts);
         var statusCounts = await LoadStatusCountsAsync(baseQuery, ct);
 
@@ -103,22 +107,49 @@ public class GetLedgerEntriesHandler(AppDbContext db)
         var desc = sortDir == SortDirection.Desc;
         var isSqlite = db.Database.IsSqlite();
 
+#pragma warning disable CA1304, CA1311 // EF Core Npgsql translates string.ToLower() to SQL lower(), whereas ToLowerInvariant() is rejected.
         var ordered = sortBy switch
         {
             LedgerEntrySortBy.RowNumber => desc
                 ? query.OrderByDescending(e => e.SourceRowNumber)
                 : query.OrderBy(e => e.SourceRowNumber),
-            LedgerEntrySortBy.Subaccount => desc
-                ? query.OrderByDescending(e => e.Subaccount)
-                : query.OrderBy(e => e.Subaccount),
-            LedgerEntrySortBy.Name => desc
-                ? query.OrderByDescending(e => e.Name)
-                : query.OrderBy(e => e.Name),
-            LedgerEntrySortBy.Mvo => desc
-                ? query.OrderBy(e => e.Mvo == null || e.Mvo.Trim() == "")
-                    .ThenByDescending(e => e.Mvo == null || e.Mvo.Trim() == "" ? null : e.Mvo.Trim())
-                : query.OrderBy(e => e.Mvo == null || e.Mvo.Trim() == "")
-                    .ThenBy(e => e.Mvo == null || e.Mvo.Trim() == "" ? null : e.Mvo.Trim()),
+            LedgerEntrySortBy.Subaccount => (desc, isSqlite) switch
+            {
+                (false, true) => query.OrderBy(e =>
+                    EF.Functions.Collate(e.Subaccount.Trim(), SqliteCustomFunctions.UkrainianNoCaseCollation)),
+                (true, true) => query.OrderByDescending(e =>
+                    EF.Functions.Collate(e.Subaccount.Trim(), SqliteCustomFunctions.UkrainianNoCaseCollation)),
+                (false, false) => query.OrderBy(e => e.Subaccount.Trim().ToLower()),
+                (true, false) => query.OrderByDescending(e => e.Subaccount.Trim().ToLower())
+            },
+            LedgerEntrySortBy.Name => (desc, isSqlite) switch
+            {
+                (false, true) => query.OrderBy(e =>
+                    EF.Functions.Collate(e.Name.Trim(), SqliteCustomFunctions.UkrainianNoCaseCollation)),
+                (true, true) => query.OrderByDescending(e =>
+                    EF.Functions.Collate(e.Name.Trim(), SqliteCustomFunctions.UkrainianNoCaseCollation)),
+                (false, false) => query.OrderBy(e => e.Name.Trim().ToLower()),
+                (true, false) => query.OrderByDescending(e => e.Name.Trim().ToLower())
+            },
+            LedgerEntrySortBy.Mvo => (desc, isSqlite) switch
+            {
+                (false, true) => query
+                    .OrderBy(e => e.Mvo == null || e.Mvo.Trim() == "")
+                    .ThenBy(e => EF.Functions.Collate(
+                        e.Mvo == null || e.Mvo.Trim() == "" ? null : e.Mvo.Trim(),
+                        SqliteCustomFunctions.UkrainianNoCaseCollation)),
+                (true, true) => query
+                    .OrderBy(e => e.Mvo == null || e.Mvo.Trim() == "")
+                    .ThenByDescending(e => EF.Functions.Collate(
+                        e.Mvo == null || e.Mvo.Trim() == "" ? null : e.Mvo.Trim(),
+                        SqliteCustomFunctions.UkrainianNoCaseCollation)),
+                (false, false) => query
+                    .OrderBy(e => e.Mvo == null || e.Mvo.Trim() == "")
+                    .ThenBy(e => e.Mvo == null || e.Mvo.Trim() == "" ? null : e.Mvo.Trim().ToLower()),
+                (true, false) => query
+                    .OrderBy(e => e.Mvo == null || e.Mvo.Trim() == "")
+                    .ThenByDescending(e => e.Mvo == null || e.Mvo.Trim() == "" ? null : e.Mvo.Trim().ToLower())
+            },
             LedgerEntrySortBy.Quantity => (desc, isSqlite) switch
             {
                 (false, true) => query.OrderBy(e => (double)e.Quantity),
@@ -128,6 +159,7 @@ public class GetLedgerEntriesHandler(AppDbContext db)
             },
             _ => throw new ArgumentOutOfRangeException(nameof(sortBy), sortBy, null)
         };
+#pragma warning restore CA1304, CA1311
 
         return sortBy == LedgerEntrySortBy.RowNumber
             ? ordered.ThenBy(e => e.Id)

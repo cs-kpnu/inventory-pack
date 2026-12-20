@@ -174,24 +174,93 @@ public sealed class GetLedgerEntriesHandlerTests
         var rowDesc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.RowNumber, SortDir: SortDirection.Desc));
         Assert.Equal([5, 4, 3, 2, 1], rowDesc.Items.Select(i => i.SourceRowNumber).ToArray());
 
-        // MVO asc/desc keeps null and whitespace-only MVOs LAST in both directions, tie-broken by SourceRowNumber.
+        // MVO asc/desc: Ukrainian alphabetical order ("Іванчук" -> "Косінов" -> "Придка"), with null & whitespace-only MVOs LAST in both directions.
         var mvoAsc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Mvo, SortDir: SortDirection.Asc));
-        Assert.Equal([2, 4], mvoAsc.Items.Skip(3).Select(i => i.SourceRowNumber).ToArray());
+        Assert.Equal([3, 1, 5, 2, 4], mvoAsc.Items.Select(i => i.SourceRowNumber).ToArray());
 
         var mvoDesc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Mvo, SortDir: SortDirection.Desc));
-        Assert.Equal([2, 4], mvoDesc.Items.Skip(3).Select(i => i.SourceRowNumber).ToArray());
-        // The first 3 non-empty MVOs in desc order are the exact reverse of asc order.
-        Assert.Equal(
-            mvoAsc.Items.Take(3).Select(i => i.SourceRowNumber).Reverse().ToArray(),
-            mvoDesc.Items.Take(3).Select(i => i.SourceRowNumber).ToArray());
+        Assert.Equal([5, 1, 3, 2, 4], mvoDesc.Items.Select(i => i.SourceRowNumber).ToArray());
 
-        // Subaccount tie-breaker uses SourceRowNumber ascending across all tied "1014" rows.
+        // Subaccount asc/desc: "1014" (tie-broken by SourceRowNumber asc: 1, 4, 5), then "1014/1" (3), then "1113" (2).
         var subAsc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Subaccount, SortDir: SortDirection.Asc));
-        Assert.Equal([1, 4, 5], subAsc.Items.Take(3).Select(i => i.SourceRowNumber).ToArray());
+        Assert.Equal([1, 4, 5, 3, 2], subAsc.Items.Select(i => i.SourceRowNumber).ToArray());
 
-        // Name tie-breaker uses SourceRowNumber ascending for tied "Альфа" rows.
+        var subDesc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Subaccount, SortDir: SortDirection.Desc));
+        Assert.Equal([2, 3, 1, 4, 5], subDesc.Items.Select(i => i.SourceRowNumber).ToArray());
+
+        // Name asc/desc: "Альфа" (rows 2, 5), "Бета" (1), "Гамма" (3), "Дельта" (4).
         var nameAsc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Name, SortDir: SortDirection.Asc));
-        Assert.Equal([2, 5], nameAsc.Items.Where(i => i.Name == "Альфа").Select(i => i.SourceRowNumber).ToArray());
+        Assert.Equal([2, 5, 1, 3, 4], nameAsc.Items.Select(i => i.SourceRowNumber).ToArray());
+
+        var nameDesc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Name, SortDir: SortDirection.Desc));
+        Assert.Equal([4, 3, 1, 2, 5], nameDesc.Items.Select(i => i.SourceRowNumber).ToArray());
+    }
+
+    [Fact]
+    public async Task Sorting_UsesUkrainianCaseInsensitiveAlphabeticalOrderAcrossNameMvoAndSubaccount()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        // Under raw UTF-8 BINARY collation: Є (0404) < І (0406) < Ї (0407) < А (0410) < Я (042F) < а (0430) < к (043A) < Ґ (0490).
+        // Under Ukrainian case-insensitive collation (uk-UA): А/а -> Ґ -> Є -> І -> Ї -> к -> Я.
+        db.LedgerEntries.AddRange(
+            new LedgerEntry { SourceRowNumber = 1, Name = "Ящик", Subaccount = "1014/Я", Mvo = "Яремчук Д.І.", Quantity = 1m },
+            new LedgerEntry { SourceRowNumber = 2, Name = "Ігровий ПК", Subaccount = "1014/І", Mvo = "Іванчук М.І.", Quantity = 1m },
+            new LedgerEntry { SourceRowNumber = 3, Name = "адаптер", Subaccount = "1014/а", Mvo = "авраменко о.в.", Quantity = 1m },
+            new LedgerEntry { SourceRowNumber = 4, Name = "Ґудзик", Subaccount = "1014/Ґ", Mvo = "Ґудзь П.М.", Quantity = 1m },
+            new LedgerEntry { SourceRowNumber = 5, Name = "Ємності", Subaccount = "1014/Є", Mvo = "Євтушенко В.П.", Quantity = 1m },
+            new LedgerEntry { SourceRowNumber = 6, Name = "Їдальня-стіл", Subaccount = "1014/Ї", Mvo = "Їжак Т.С.", Quantity = 1m },
+            new LedgerEntry { SourceRowNumber = 7, Name = "кабель", Subaccount = "1014/к", Mvo = "косінов с.в.", Quantity = 1m },
+            new LedgerEntry { SourceRowNumber = 8, Name = "Адаптер", Subaccount = "1014/А", Mvo = null, Quantity = 1m });
+        await db.SaveChangesAsync();
+
+        var handler = new GetLedgerEntriesHandler(db);
+
+        // Name asc: tied "адаптер" (3) & "Адаптер" (8) tie-break by SourceRowNumber asc -> [3, 8, 4, 5, 2, 6, 7, 1].
+        var nameAsc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Name, SortDir: SortDirection.Asc));
+        Assert.Equal([3, 8, 4, 5, 2, 6, 7, 1], nameAsc.Items.Select(i => i.SourceRowNumber).ToArray());
+
+        // Name desc: [1, 7, 6, 2, 5, 4, 3, 8] (tied "адаптер"/"Адаптер" still tie-break by SourceRowNumber asc: 3, 8).
+        var nameDesc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Name, SortDir: SortDirection.Desc));
+        Assert.Equal([1, 7, 6, 2, 5, 4, 3, 8], nameDesc.Items.Select(i => i.SourceRowNumber).ToArray());
+
+        // MVO asc: [3 (авраменко), 4 (Ґудзь), 5 (Євтушенко), 2 (Іванчук), 6 (Їжак), 7 (косінов), 1 (Яремчук), 8 (null last)].
+        var mvoAsc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Mvo, SortDir: SortDirection.Asc));
+        Assert.Equal([3, 4, 5, 2, 6, 7, 1, 8], mvoAsc.Items.Select(i => i.SourceRowNumber).ToArray());
+
+        // MVO desc: [1, 7, 6, 2, 5, 4, 3, 8 (null still last)].
+        var mvoDesc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Mvo, SortDir: SortDirection.Desc));
+        Assert.Equal([1, 7, 6, 2, 5, 4, 3, 8], mvoDesc.Items.Select(i => i.SourceRowNumber).ToArray());
+
+        // Subaccount asc: [3 (1014/а), 8 (1014/А), 4 (1014/Ґ), 5 (1014/Є), 2 (1014/І), 6 (1014/Ї), 7 (1014/к), 1 (1014/Я)].
+        var subAsc = await handler.HandleAsync(new LedgerEntryListQuery(SortBy: LedgerEntrySortBy.Subaccount, SortDir: SortDirection.Asc));
+        Assert.Equal([3, 8, 4, 5, 2, 6, 7, 1], subAsc.Items.Select(i => i.SourceRowNumber).ToArray());
+    }
+
+    [Fact]
+    public async Task EmptyCatalogAndGuardrails_ReturnZerosAndValidateDirectHandlerBounds()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var handler = new GetLedgerEntriesHandler(fixture.Db);
+
+        var empty = await handler.HandleAsync(new LedgerEntryListQuery());
+        Assert.Empty(empty.Items);
+        Assert.Equal(0, empty.TotalCount);
+        Assert.False(empty.HasRejectedRows);
+        Assert.Equal(new LedgerEntryStatusCounts(0, 0, 0, 0), empty.StatusCounts);
+
+        fixture.Db.RejectedRows.Add(new RejectedRow { RowNumber = 1, RawText = "Некоректний рядок" });
+        await fixture.Db.SaveChangesAsync();
+
+        var emptyWithRejected = await handler.HandleAsync(new LedgerEntryListQuery());
+        Assert.True(emptyWithRejected.HasRejectedRows);
+        Assert.Equal(new LedgerEntryStatusCounts(0, 0, 0, 0), emptyWithRejected.StatusCounts);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            handler.HandleAsync(new LedgerEntryListQuery(Page: 0)));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            handler.HandleAsync(new LedgerEntryListQuery(PageSize: 0)));
     }
 
     [Fact]
@@ -239,6 +308,18 @@ public sealed class GetLedgerEntriesHandlerTests
         Assert.Equal(2, multiple.Single(s => s.Subaccount == "1014").LedgerEntryCount);
         Assert.Equal(1, multiple.Single(s => s.Subaccount == "1014/1").LedgerEntryCount);
         Assert.Equal(1, multiple.Single(s => s.Subaccount == "1113").LedgerEntryCount);
+
+        // Merges trim and case variants and chooses the most frequent casing.
+        fixture.Db.LedgerEntries.AddRange(
+            new LedgerEntry { SourceRowNumber = 7, Name = "Кабель", Subaccount = " 1014/а ", Mvo = "Косінов С.В.", Quantity = 1m },
+            new LedgerEntry { SourceRowNumber = 8, Name = "Миша", Subaccount = "1014/А", Mvo = "Косінов С.В.", Quantity = 1m },
+            new LedgerEntry { SourceRowNumber = 9, Name = "Килимок", Subaccount = "1014/А", Mvo = "Косінов С.В.", Quantity = 1m });
+        await fixture.Db.SaveChangesAsync();
+
+        var merged = await handler.HandleAsync(["Косінов С.В."]);
+        var variant = Assert.Single(merged, s => string.Equals(s.Subaccount, "1014/а", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("1014/А", variant.Subaccount);
+        Assert.Equal(3, variant.LedgerEntryCount);
     }
 
     [Fact]
@@ -303,7 +384,7 @@ public sealed class GetLedgerEntriesHandlerTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
-        builder.Services.AddSingleton(fixture.Db);
+        builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(fixture.Connection));
         builder.Services.AddScoped<GetLedgerEntriesHandler>();
         builder.Services.AddScoped<GetLedgerEntryHandler>();
         builder.Services.AddScoped<GetMvosHandler>();
@@ -451,6 +532,18 @@ public sealed class GetLedgerEntriesHandlerTests
         Assert.Contains("CAST(", sqliteQtyBody, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("REAL", sqliteQtyBody, StringComparison.OrdinalIgnoreCase);
 
+        var sqliteNameBody = ExtractSqlBody(sqliteHandler.BuildOrderedQuery(new LedgerEntryListQuery(
+            SortBy: LedgerEntrySortBy.Name,
+            SortDir: SortDirection.Asc))
+            .ToQueryString());
+        Assert.Contains($"COLLATE {SqliteCustomFunctions.UkrainianNoCaseCollation}", sqliteNameBody, StringComparison.OrdinalIgnoreCase);
+
+        var pgNameBody = ExtractSqlBody(pgHandler.BuildOrderedQuery(new LedgerEntryListQuery(
+            SortBy: LedgerEntrySortBy.Name,
+            SortDir: SortDirection.Asc))
+            .ToQueryString());
+        Assert.Contains("lower(", pgNameBody, StringComparison.OrdinalIgnoreCase);
+
         var sqliteCountsBody = ExtractSqlBody(sqliteHandler.BuildStatusCountsQuery(new LedgerEntryListQuery(
             Mvos: ["O'Brien"]))
             .ToQueryString());
@@ -575,13 +668,13 @@ public sealed class GetLedgerEntriesHandlerTests
 
     private sealed class SqliteTestFixture : IAsyncDisposable
     {
-        private readonly SqliteConnection _connection;
+        public SqliteConnection Connection { get; }
 
         public AppDbContext Db { get; }
 
         private SqliteTestFixture(SqliteConnection connection, AppDbContext db)
         {
-            _connection = connection;
+            Connection = connection;
             Db = db;
         }
 
@@ -603,7 +696,7 @@ public sealed class GetLedgerEntriesHandlerTests
         public async ValueTask DisposeAsync()
         {
             await Db.DisposeAsync();
-            await _connection.DisposeAsync();
+            await Connection.DisposeAsync();
         }
     }
 }
