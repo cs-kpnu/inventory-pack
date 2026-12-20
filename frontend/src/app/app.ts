@@ -25,6 +25,7 @@ import {
   LucideX,
 } from '@lucide/angular';
 import { AssetImportService } from './services/asset-import.service';
+import { AssetRegistrationService } from './services/asset-registration.service';
 import { AuthService } from './services/auth.service';
 import { MobileChromeService } from './services/mobile-chrome.service';
 import { ToastService } from './services/toast.service';
@@ -57,6 +58,7 @@ export class App {
   readonly assetImportService = inject(AssetImportService);
   readonly mobileChrome = inject(MobileChromeService);
   private readonly toastService = inject(ToastService);
+  private readonly registrationService = inject(AssetRegistrationService);
   private readonly currentUserId = computed(() => this.authService.currentUser()?.id ?? null);
   private readonly injector = inject(Injector);
   private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -99,6 +101,7 @@ export class App {
       const userId = this.currentUserId();
       if (this.previousUserId !== null && userId !== this.previousUserId) {
         this.toastService.clearAll();
+        this.registrationService.clearAll();
       }
       this.previousUserId = userId;
     });

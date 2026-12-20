@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Observable, of, Subject, throwError } from 'rxjs';
@@ -287,7 +288,9 @@ describe('AssetRegistrationDialog', () => {
     expect(serviceMock.complete).toHaveBeenCalledTimes(1);
     expect(host.registeredEvents.length).toBe(1);
     expect(el.textContent).toContain('Активи успішно зареєстровано');
-    expect(el.textContent).toContain('Створено 3 QR-об’єктів для 1 кодів.');
+    expect(el.textContent?.replace(/\s+/g, ' ')).toContain(
+      'Створено 3 QR-об’єкти для 1 коду.',
+    );
 
     const doneBtn = findButton('Повернутися до каталогу')!;
     expect(document.activeElement).toBe(doneBtn);
@@ -348,10 +351,10 @@ describe('AssetRegistrationDialog', () => {
     expect(findButton('Зареєструвати (0)')!.disabled).toBe(true);
   });
 
-  it('handles Escape by stopping propagation, cancelling confirmation first, then dismissing', async () => {
+  it('handles Escape by stopping immediate propagation on document, cancelling confirmation first, then dismissing', async () => {
     const { fixture, host, el, findButton } = setup();
-    const windowSpy = vi.fn();
-    window.addEventListener('keydown', windowSpy);
+    const docSpy = vi.fn();
+    document.addEventListener('keydown', docSpy);
 
     try {
       findButton('Зареєструвати (3)')!.click();
@@ -362,17 +365,17 @@ describe('AssetRegistrationDialog', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       fixture.detectChanges();
       await fixture.whenStable();
-      expect(windowSpy).not.toHaveBeenCalled();
+      expect(docSpy).not.toHaveBeenCalled();
       expect(host.dismissCount).toBe(0);
       expect(el.textContent).toContain('Зареєструвати (3)');
       expect(document.activeElement).toBe(findButton('Зареєструвати (3)'));
 
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       fixture.detectChanges();
-      expect(windowSpy).not.toHaveBeenCalled();
+      expect(docSpy).not.toHaveBeenCalled();
       expect(host.dismissCount).toBe(1);
     } finally {
-      window.removeEventListener('keydown', windowSpy);
+      document.removeEventListener('keydown', docSpy);
     }
   });
 
@@ -500,5 +503,139 @@ describe('AssetRegistrationDialog', () => {
 
     await fixture.whenStable();
     expect(host.open()).toBe(false);
+  });
+
+  it('recovers cleanly from partial-batch failure without re-submitting already-committed codes', async () => {
+    const entry = makeEntry({
+      quantity: 5,
+      unit: 'шт',
+      codes: [
+        {
+          id: 'c1',
+          code: '10140001',
+          groupRegisteredAssetCount: 0,
+          mvoRegisteredAssetCount: 0,
+          unassignedAssetCount: 0,
+          sourceRowCount: 1,
+        },
+        {
+          id: 'c2',
+          code: '10140002',
+          groupRegisteredAssetCount: 0,
+          mvoRegisteredAssetCount: 0,
+          unassignedAssetCount: 0,
+          sourceRowCount: 1,
+        },
+      ],
+    });
+
+    let failSecond = true;
+    const { fixture, host, el, serviceMock, findButton } = setup({
+      entries: [entry],
+      selection: new Map([['entry-1', new Set(['c1', 'c2'])]]),
+      drafts: { 'entry-1:c1': '2', 'entry-1:c2': '3' },
+      registerImpl: (req) => {
+        if (req.codeGroupId === 'c2' && failSecond) {
+          return throwError(
+            () =>
+              new HttpErrorResponse({
+                status: 500,
+                error: { error: 'Тимчасова помилка бази даних' },
+              }),
+          );
+        }
+        return of(Array.from({ length: req.count }, (_, i) => makeAsset(`${req.codeGroupId}-${i}`)));
+      },
+    });
+
+    findButton('Зареєструвати (5)')!.click();
+    fixture.detectChanges();
+    findButton('Підтвердити')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // c1 succeeded and was immediately synced to parent & locked; c2 failed and remains retryable
+    expect(host.registeredEvents.length).toBe(1);
+    expect(host.registeredEvents[0].requests.map((r) => r.codeGroupId)).toEqual(['c1']);
+    expect(el.textContent).toContain('Зареєстровано: +2');
+    expect(el.querySelectorAll('input[type="number"]').length).toBe(1);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Тимчасова помилка бази даних');
+    expect(el.textContent).toContain('Повторна спроба з тими самими кількостями безпечна');
+    expect(el.textContent).toContain('Створити 3 об’єкти?');
+    expect(document.activeElement).toBe(findButton('Підтвердити'));
+
+    // Retrying only submits pending c2 (does NOT re-submit c1)
+    failSecond = false;
+    findButton('Підтвердити')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(serviceMock.register).toHaveBeenCalledTimes(3);
+    expect(serviceMock.register.mock.calls.map((c) => c[0].codeGroupId)).toEqual(['c1', 'c2', 'c2']);
+    expect(host.registeredEvents.length).toBe(2);
+    expect(el.textContent?.replace(/\s+/g, ' ')).toContain(
+      'Створено 5 QR-об’єктів для 2 кодів.',
+    );
+  });
+
+  it('traps Tab/Shift+Tab inside dialog, blocks ArrowDown leak to window, and suppresses 401/409 retry hints', async () => {
+    let statusToThrow = 409;
+    const { fixture, el, findButton } = setup({
+      registerImpl: () =>
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: statusToThrow,
+              error: { error: 'Конфлікт ідемпотентності' },
+            }),
+        ),
+    });
+
+    await fixture.whenStable();
+    const dialog = el.querySelector<HTMLElement>('[role="dialog"]')!;
+    const closeBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Закрити"]')!;
+    const registerBtn = findButton('Зареєструвати (3)')!;
+
+    // ArrowDown inside dialog does not bubble to window listeners (e.g. LedgerTable)
+    const windowKeySpy = vi.fn();
+    window.addEventListener('keydown', windowKeySpy);
+    try {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      expect(windowKeySpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', windowKeySpy);
+    }
+
+    // Tab wraps from last focusable (registerBtn) to first (closeBtn), and Shift+Tab wraps back
+    registerBtn.focus();
+    expect(document.activeElement).toBe(registerBtn);
+    const tabEv = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    registerBtn.dispatchEvent(tabEv);
+    expect(tabEv.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(closeBtn);
+
+    const shiftTabEv = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    dialog.dispatchEvent(shiftTabEv);
+    expect(shiftTabEv.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(registerBtn);
+
+    // 409 Conflict hides the misleading retry-safety hint
+    registerBtn.click();
+    fixture.detectChanges();
+    findButton('Підтвердити')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Конфлікт ідемпотентності');
+    expect(el.textContent).not.toContain('Повторна спроба з тими самими кількостями безпечна');
+
+    // 401 Unauthorized suppresses inline error flash (handled by authErrorInterceptor)
+    statusToThrow = 401;
+    findButton('Підтвердити')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
   });
 });
