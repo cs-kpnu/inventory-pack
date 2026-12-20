@@ -76,7 +76,7 @@ export class AssetPrintDialog {
   readonly checklistCreatedAt = new Date();
   readonly confirmation = signal<'all' | 'partial' | null>(null);
   readonly confirmationIds = signal<Set<string>>(new Set());
-  readonly sidebarOpen = signal(true);
+  readonly sidebarOpen = signal(false);
 
   private readonly activePrint = signal<'labels' | 'checklist' | null>(null);
   readonly busy = computed(() => this.activePrint() !== null || this.printService.saving());

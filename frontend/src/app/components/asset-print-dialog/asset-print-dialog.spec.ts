@@ -124,39 +124,38 @@ describe('AssetPrintDialog', () => {
     TestBed.resetTestingModule();
   });
 
-  it('renders Split Workbench without presets or MVO toggle, with count badge and label preview cards', async () => {
-    const { el, serviceMock, findButton } = await setup();
+  it('renders Split Workbench with settings hidden by default, without presets or MVO toggle', async () => {
+    const { fixture, el, serviceMock, findButton } = await setup();
+    const toggleBtn = findButton('Налаштування')!;
 
     expect(serviceMock.ensureSelectedDetailsLoaded).toHaveBeenCalledTimes(1);
     expect(el.textContent).toContain('Друк QR-етикеток');
     expect(el.textContent).toContain('2 шт');
-    expect(el.querySelector('#print-settings-sidebar')).not.toBeNull();
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(el.querySelector('#print-settings-sidebar')).toBeNull();
     expect(el.querySelector('.d3-workbench-dots')).not.toBeNull();
-
-    // Presets and Show MVO toggle are completely removed
-    expect(findButton('58×40')).toBeUndefined();
-    expect(findButton('50×30')).toBeUndefined();
-    expect(el.textContent).not.toContain('Показувати МВО');
-    expect(el.querySelector('.label-mvo')).toBeNull();
-
-    expect(el.textContent).toContain('72×40');
-    expect(el.textContent).toContain('Масштабувати вміст');
+    expect(el.querySelector('[data-preview-list]')!.className).toContain('lg:grid-cols-2');
     expect(el.textContent).toContain('#1 · 10140001');
     expect(el.textContent).toContain('#2 · 10140002');
     expect(el.querySelectorAll('.label-preview-card').length).toBe(2);
     expect(el.textContent).toContain('Список PDF');
     expect(el.textContent).toContain('Друкувати (2)');
-  });
 
-  it('toggles settings sidebar and switches to 2-column grid when more than 1 label is shown', async () => {
-    const { fixture, el, findButton } = await setup();
-    const toggleBtn = findButton('Налаштування')!;
-
-    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
-    expect(el.querySelector('[data-preview-list]')!.className).toContain('flex-col');
-
+    // Open settings to verify presets and Show MVO toggle are completely removed
     toggleBtn.click();
     fixture.detectChanges();
+    expect(el.querySelector('#print-settings-sidebar')).not.toBeNull();
+    expect(findButton('58×40')).toBeUndefined();
+    expect(findButton('50×30')).toBeUndefined();
+    expect(el.textContent).not.toContain('Показувати МВО');
+    expect(el.querySelector('.label-mvo')).toBeNull();
+    expect(el.textContent).toContain('72×40');
+    expect(el.textContent).toContain('Масштабувати вміст');
+  });
+
+  it('toggles settings sidebar between default 2-column grid and open single-column stack', async () => {
+    const { fixture, el, findButton } = await setup();
+    const toggleBtn = findButton('Налаштування')!;
 
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
     expect(toggleBtn.getAttribute('aria-controls')).toBeNull();
@@ -165,12 +164,23 @@ describe('AssetPrintDialog', () => {
 
     toggleBtn.click();
     fixture.detectChanges();
+
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
     expect(toggleBtn.getAttribute('aria-controls')).toBe('print-settings-sidebar');
     expect(el.querySelector('#print-settings-sidebar')).not.toBeNull();
+    expect(el.querySelector('[data-preview-list]')!.className).toContain('flex-col');
+
+    toggleBtn.click();
+    fixture.detectChanges();
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(toggleBtn.getAttribute('aria-controls')).toBeNull();
+    expect(el.querySelector('#print-settings-sidebar')).toBeNull();
   });
 
   it('rounds manual dimensions, restores blank or invalid inputs on blur, toggles scaling, and resets to 72x40', async () => {
-    const { fixture, el } = await setup();
+    const { fixture, el, findButton } = await setup();
+    findButton('Налаштування')!.click();
+    fixture.detectChanges();
     const resetBtn = el.querySelector<HTMLButtonElement>(
       'button[aria-label="Скинути розмір до 72 × 40 мм"]',
     )!;
@@ -397,13 +407,13 @@ describe('AssetPrintDialog', () => {
   });
 
   it('keeps single-column layout when only 1 label or width exceeds 80mm', async () => {
-    const { fixture, el, findButton } = await setup({ labels: [defaultLabels[0]] });
-    findButton('Налаштування')!.click();
-    fixture.detectChanges();
+    const { el } = await setup({ labels: [defaultLabels[0]] });
     expect(el.querySelector('[data-preview-list]')!.className).not.toContain('lg:grid-cols-2');
 
     TestBed.resetTestingModule();
     const wide = await setup();
+    wide.findButton('Налаштування')!.click();
+    wide.fixture.detectChanges();
     const widthInput = wide.el.querySelector<HTMLInputElement>(
       '#print-settings-sidebar input[type="number"]',
     )!;
@@ -479,6 +489,9 @@ describe('AssetPrintDialog', () => {
   it('disables settings and dismiss while busy, and traps Tab when no focusable controls exist', async () => {
     vi.spyOn(window, 'print').mockImplementation(() => {});
     const { fixture, host, el, signals, findButton } = await setup();
+
+    findButton('Налаштування')!.click();
+    fixture.detectChanges();
 
     findButton('Друкувати (2)')!.click();
     await fixture.whenStable();
