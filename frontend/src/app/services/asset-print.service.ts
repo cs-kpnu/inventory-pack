@@ -1,5 +1,5 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import * as QRCode from 'qrcode';
 import { AssetPrintConfirmationDto } from '../models/ledger-entry.model';
@@ -99,8 +99,10 @@ export class AssetPrintService {
           : `Позначку друку знято. Об’єктів: ${updates.length}.`,
       );
       return true;
-    } catch {
-      this.error.set('Не вдалося зберегти позначки. Перевірте з’єднання та повторіть дію.');
+    } catch (err: unknown) {
+      if (!(err instanceof HttpErrorResponse && err.status === 401)) {
+        this.error.set('Не вдалося зберегти позначки. Перевірте з’єднання та повторіть дію.');
+      }
       return false;
     } finally {
       this.saving.set(false);

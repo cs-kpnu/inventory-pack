@@ -26,21 +26,9 @@ import {
 import { PrintableLabelItem } from '../../models/printable-label.model';
 import { AssetPrintService } from '../../services/asset-print.service';
 
-export interface LabelSizePreset {
-  readonly label: string;
-  readonly width: number;
-  readonly height: number;
-}
-
 const DEFAULT_LABEL_WIDTH_MM = 72;
 const DEFAULT_LABEL_HEIGHT_MM = 40;
 const MAX_TWO_COLUMN_WIDTH_MM = 80;
-
-const LABEL_PRESETS: readonly LabelSizePreset[] = [
-  { label: '72×40', width: 72, height: 40 },
-  { label: '58×40', width: 58, height: 40 },
-  { label: '50×30', width: 50, height: 30 },
-];
 
 @Component({
   selector: 'app-asset-print-dialog',
@@ -61,7 +49,6 @@ export class AssetPrintDialog {
   readonly dismiss = output<void>();
 
   readonly printService = inject(AssetPrintService);
-  readonly presets = LABEL_PRESETS;
 
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
@@ -98,7 +85,6 @@ export class AssetPrintDialog {
       !this.loading() && !this.preparationError() && !this.busy() && this.preparedLabels().length > 0,
   );
 
-  readonly showMvo = signal(false);
   readonly labelWidthMm = signal(DEFAULT_LABEL_WIDTH_MM);
   readonly labelHeightMm = signal(DEFAULT_LABEL_HEIGHT_MM);
   readonly scaleContent = signal(false);
@@ -120,10 +106,14 @@ export class AssetPrintDialog {
   private readonly pageSizeStyle = document.createElement('style');
   private previousTitle: string | null = null;
   private previousFocus: HTMLElement | null = null;
+  private activePrintRunId = 0;
+  private printInvoked = false;
 
   constructor() {
     this.previousFocus =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
 
     this.printService.ensureSelectedDetailsLoaded();
 
@@ -138,16 +128,8 @@ export class AssetPrintDialog {
   }
 
   toggleSidebar(): void {
+    if (this.busy()) return;
     this.sidebarOpen.update((open) => !open);
-  }
-
-  applyPreset(preset: LabelSizePreset): void {
-    this.labelWidthMm.set(preset.width);
-    this.labelHeightMm.set(preset.height);
-  }
-
-  isPresetActive(preset: LabelSizePreset): boolean {
-    return this.labelWidthMm() === preset.width && this.labelHeightMm() === preset.height;
   }
 
   retryPreparation(): void {
@@ -186,21 +168,19 @@ export class AssetPrintDialog {
     this.focusDialog();
   }
 
-  toggleMvo(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    this.showMvo.set(input.checked);
-  }
-
   toggleContentScaling(event: Event): void {
+    if (this.busy()) return;
     this.scaleContent.set((event.target as HTMLInputElement).checked);
   }
 
   setLabelWidth(event: Event): void {
+    if (this.busy()) return;
     const value = this.readDimension(event);
     if (value !== null) this.labelWidthMm.set(value);
   }
 
   setLabelHeight(event: Event): void {
+    if (this.busy()) return;
     const value = this.readDimension(event);
     if (value !== null) this.labelHeightMm.set(value);
   }
@@ -214,6 +194,7 @@ export class AssetPrintDialog {
   }
 
   resetLabelDimensions(): void {
+    if (this.busy()) return;
     this.labelWidthMm.set(DEFAULT_LABEL_WIDTH_MM);
     this.labelHeightMm.set(DEFAULT_LABEL_HEIGHT_MM);
     this.scaleContent.set(false);
@@ -221,11 +202,12 @@ export class AssetPrintDialog {
 
   async print(kind: 'labels' | 'checklist' = 'labels'): Promise<void> {
     if (!this.canPrint()) return;
-    if (kind === 'labels' || !this.lastPrintLabels()) {
-      this.lastPrintLabels.set(this.preparedLabels().map((label) => ({ ...label })));
-    }
+    this.lastPrintLabels.set(this.preparedLabels().map((label) => ({ ...label })));
     this.printService.error.set(null);
     this.printService.message.set(null);
+
+    const runId = ++this.activePrintRunId;
+    this.printInvoked = false;
     this.activePrint.set(kind);
     const width = this.labelWidthMm();
     const height = this.labelHeightMm();
@@ -250,21 +232,42 @@ export class AssetPrintDialog {
       if (document.fonts?.ready) {
         await document.fonts.ready;
       }
-      if (this.destroyRef.destroyed) return;
+      if (
+        this.destroyRef.destroyed ||
+        this.activePrintRunId !== runId ||
+        this.activePrint() !== kind
+      ) {
+        return;
+      }
 
       if (kind === 'labels') {
         const images = this.element.nativeElement.querySelectorAll<HTMLImageElement>(
           '#thermal-print-output img',
         );
         await Promise.all(
-          Array.from(images, (image) => (typeof image.decode === 'function' ? image.decode() : Promise.resolve())),
+          Array.from(images, (image) =>
+            typeof image.decode === 'function' ? image.decode() : Promise.resolve(),
+          ),
         );
       }
-      if (this.destroyRef.destroyed || this.activePrint() !== kind) return;
+      if (
+        this.destroyRef.destroyed ||
+        this.activePrintRunId !== runId ||
+        this.activePrint() !== kind
+      ) {
+        return;
+      }
 
+      this.printInvoked = true;
       window.print();
     } catch {
-      if (this.destroyRef.destroyed) return;
+      if (
+        this.destroyRef.destroyed ||
+        this.activePrintRunId !== runId ||
+        this.activePrint() !== kind
+      ) {
+        return;
+      }
       this.clearPrintLayout();
       this.printService.error.set('Не вдалося відкрити друк. Спробуйте ще раз.');
     }
@@ -274,8 +277,9 @@ export class AssetPrintDialog {
   afterPrint(): void {
     const kind = this.activePrint();
     if (!kind) return;
+    const wasPrintInvoked = this.printInvoked;
     this.clearPrintLayout();
-    if (kind === 'labels' && !this.destroyRef.destroyed) {
+    if (wasPrintInvoked && kind === 'labels' && !this.destroyRef.destroyed) {
       this.confirmationIds.set(new Set(this.outputLabels().map((label) => label.assetId)));
       this.confirmation.set('all');
       this.focusDialog();
@@ -283,28 +287,52 @@ export class AssetPrintDialog {
   }
 
   onDialogKeydown(event: KeyboardEvent): void {
-    if (event.key !== 'Tab') return;
-    const focusable = Array.from(
-      this.element.nativeElement.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), [tabindex="0"]',
-      ),
-    ).filter((element) => element.getClientRects().length > 0);
-    if (focusable.length === 0) {
-      event.preventDefault();
-      this.dialogEl()?.nativeElement.focus();
+    if (event.key !== 'Escape') {
+      event.stopPropagation();
+    }
+    if (event.key !== 'Tab') {
       return;
     }
 
-    const index = focusable.indexOf(document.activeElement as HTMLElement);
-    if (index === -1 || index === (event.shiftKey ? 0 : focusable.length - 1)) {
+    const dialog = this.dialogEl()?.nativeElement;
+    if (!dialog) {
+      return;
+    }
+
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>('button, input, [tabindex="0"]'),
+    )
+      .filter(
+        (el) => !(el as HTMLButtonElement | HTMLInputElement).disabled && el.tabIndex >= 0,
+      )
+      .sort((a, b) =>
+        a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      );
+
+    if (focusable.length === 0) {
       event.preventDefault();
-      focusable[event.shiftKey ? focusable.length - 1 : 0]?.focus();
+      dialog.focus();
+      return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+
+    if (event.shiftKey) {
+      if (!active || active === first || active === dialog || !dialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || active === dialog || !dialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
     }
   }
 
   @HostListener('document:keydown.escape', ['$event'])
   onEscape(event: Event): void {
-    event.stopPropagation();
+    event.stopImmediatePropagation();
     if (this.busy()) return;
     if (this.confirmation()) {
       this.closeConfirmation();
@@ -338,13 +366,19 @@ export class AssetPrintDialog {
   }
 
   private clearPrintLayout(): void {
+    const hadActivePrint = this.activePrint() !== null;
     this.activePrint.set(null);
+    this.printInvoked = false;
     this.pageSizeStyle.remove();
-    document.documentElement.removeAttribute('data-print-kind');
-    document.documentElement.style.removeProperty('--thermal-label-width');
-    document.documentElement.style.removeProperty('--thermal-label-height');
-    if (this.previousTitle !== null) document.title = this.previousTitle;
-    this.previousTitle = null;
+    if (hadActivePrint) {
+      document.documentElement.removeAttribute('data-print-kind');
+      document.documentElement.style.removeProperty('--thermal-label-width');
+      document.documentElement.style.removeProperty('--thermal-label-height');
+    }
+    if (this.previousTitle !== null) {
+      document.title = this.previousTitle;
+      this.previousTitle = null;
+    }
   }
 
   private readDimension(event: Event): number | null {
@@ -355,6 +389,6 @@ export class AssetPrintDialog {
 
   private restoreDimensionInput(event: Event, value: number): void {
     const input = event.target as HTMLInputElement;
-    if (!input.validity.valid) input.value = String(value);
+    input.value = String(value);
   }
 }

@@ -101,11 +101,6 @@ input.no-spin {
   font-size: calc(12px * var(--label-content-scale));
 }
 
-.scale-label-content .label-mvo {
-  font-size: calc(7.5px * var(--label-content-scale));
-  margin-top: calc(0.25rem * var(--label-content-scale));
-}
-
 .scale-label-content .label-qr {
   width: calc(23mm * var(--label-content-scale));
   height: calc(23mm * var(--label-content-scale));

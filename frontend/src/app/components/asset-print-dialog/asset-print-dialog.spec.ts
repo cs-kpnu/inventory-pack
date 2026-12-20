@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
@@ -5,7 +7,12 @@ import { PrintableLabelItem } from '../../models/printable-label.model';
 import { AssetPrintService } from '../../services/asset-print.service';
 import { AssetPrintDialog } from './asset-print-dialog';
 
-function makeLabel(id: string, code: string, name: string, mvo: string | null = 'Косінов С.В.'): PrintableLabelItem {
+function makeLabel(
+  id: string,
+  code: string,
+  name: string,
+  mvo: string | null = 'Косінов С.В.',
+): PrintableLabelItem {
   return {
     assetId: id,
     payload: `UA1:${id.toUpperCase().padEnd(32, '0')}`,
@@ -70,7 +77,9 @@ describe('AssetPrintDialog', () => {
       error,
       message,
       ensureSelectedDetailsLoaded: vi.fn(),
-      generateAllQrs: vi.fn(options?.generateImpl ?? ((items: PrintableLabelItem[]) => Promise.resolve(items))),
+      generateAllQrs: vi.fn(
+        options?.generateImpl ?? ((items: PrintableLabelItem[]) => Promise.resolve(items)),
+      ),
       setPrintConfirmation: vi.fn(
         options?.confirmImpl ??
           (async () => {
@@ -108,12 +117,15 @@ describe('AssetPrintDialog', () => {
   }
 
   afterEach(() => {
+    document.documentElement.removeAttribute('data-print-kind');
+    document.documentElement.style.removeProperty('--thermal-label-width');
+    document.documentElement.style.removeProperty('--thermal-label-height');
     vi.restoreAllMocks();
     TestBed.resetTestingModule();
   });
 
-  it('renders Split Workbench with open sidebar, count badge, presets, and label preview cards', async () => {
-    const { el, serviceMock } = await setup();
+  it('renders Split Workbench without presets or MVO toggle, with count badge and label preview cards', async () => {
+    const { el, serviceMock, findButton } = await setup();
 
     expect(serviceMock.ensureSelectedDetailsLoaded).toHaveBeenCalledTimes(1);
     expect(el.textContent).toContain('Друк QR-етикеток');
@@ -121,9 +133,14 @@ describe('AssetPrintDialog', () => {
     expect(el.querySelector('#print-settings-sidebar')).not.toBeNull();
     expect(el.querySelector('.d3-workbench-dots')).not.toBeNull();
 
+    // Presets and Show MVO toggle are completely removed
+    expect(findButton('58×40')).toBeUndefined();
+    expect(findButton('50×30')).toBeUndefined();
+    expect(el.textContent).not.toContain('Показувати МВО');
+    expect(el.querySelector('.label-mvo')).toBeNull();
+
     expect(el.textContent).toContain('72×40');
-    expect(el.textContent).toContain('58×40');
-    expect(el.textContent).toContain('50×30');
+    expect(el.textContent).toContain('Масштабувати вміст');
     expect(el.textContent).toContain('#1 · 10140001');
     expect(el.textContent).toContain('#2 · 10140002');
     expect(el.querySelectorAll('.label-preview-card').length).toBe(2);
@@ -152,51 +169,64 @@ describe('AssetPrintDialog', () => {
     expect(el.querySelector('#print-settings-sidebar')).not.toBeNull();
   });
 
-  it('applies presets, toggles MVO/scaling, rounds manual dimensions, and resets to 72x40', async () => {
-    const { fixture, el, findButton } = await setup();
-    const preset58 = findButton('58×40')!;
-    const resetBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Скинути розмір до 72 × 40 мм"]')!;
-    const inputs = el.querySelectorAll<HTMLInputElement>('#print-settings-sidebar input[type="number"]');
-    const checkboxes = el.querySelectorAll<HTMLInputElement>('#print-settings-sidebar input[type="checkbox"]');
+  it('rounds manual dimensions, restores blank or invalid inputs on blur, toggles scaling, and resets to 72x40', async () => {
+    const { fixture, el } = await setup();
+    const resetBtn = el.querySelector<HTMLButtonElement>(
+      'button[aria-label="Скинути розмір до 72 × 40 мм"]',
+    )!;
+    const inputs = el.querySelectorAll<HTMLInputElement>(
+      '#print-settings-sidebar input[type="number"]',
+    );
+    const scaleCheckbox = el.querySelector<HTMLInputElement>(
+      '#print-settings-sidebar input[type="checkbox"]',
+    )!;
 
-    preset58.click();
-    fixture.detectChanges();
-    expect(preset58.getAttribute('aria-pressed')).toBe('true');
-    expect(inputs[0].value).toBe('58');
-    expect(inputs[1].value).toBe('40');
-    expect(el.textContent).toContain('58×40 мм');
-
-    // Manual width rounded to nearest 0.5; invalid value restored on blur
+    // Manual width rounded to nearest 0.5
     inputs[0].value = '60.3';
     inputs[0].dispatchEvent(new Event('input'));
+    inputs[0].dispatchEvent(new Event('blur'));
     fixture.detectChanges();
+    expect(inputs[0].value).toBe('60.5');
     expect(el.textContent).toContain('60.5×40 мм');
 
+    // Out-of-range value restored on blur
     inputs[0].value = '999';
     inputs[0].dispatchEvent(new Event('input'));
     inputs[0].dispatchEvent(new Event('blur'));
     fixture.detectChanges();
     expect(inputs[0].value).toBe('60.5');
 
-    // MVO and scaling toggles (check preview card & thermal print sheet, not hidden A4 checklist)
-    expect(el.querySelector('.label-preview-card .label-mvo')).toBeNull();
-    expect(el.querySelector('#thermal-print-output .label-mvo')).toBeNull();
-    checkboxes[0].checked = true;
-    checkboxes[0].dispatchEvent(new Event('change'));
-    checkboxes[1].checked = true;
-    checkboxes[1].dispatchEvent(new Event('change'));
+    // Empty ("") width & height inputs restored to active dimensions on blur
+    inputs[0].value = '';
+    inputs[0].dispatchEvent(new Event('input'));
+    inputs[0].dispatchEvent(new Event('blur'));
+    inputs[1].value = '';
+    inputs[1].dispatchEvent(new Event('input'));
+    inputs[1].dispatchEvent(new Event('blur'));
     fixture.detectChanges();
-    expect(el.querySelector('.label-preview-card .label-mvo')?.textContent).toContain('Косінов С.В.');
-    expect(el.querySelector('#thermal-print-output .label-mvo')?.textContent).toContain('Косінов С.В.');
+    expect(inputs[0].value).toBe('60.5');
+    expect(inputs[1].value).toBe('40');
+
+    // Value that rounds to the current signal value still normalizes input text on blur
+    inputs[0].value = '60.4';
+    inputs[0].dispatchEvent(new Event('input'));
+    inputs[0].dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(inputs[0].value).toBe('60.5');
+
+    // Content scaling toggle
+    expect(el.querySelector('.label-preview-card.scale-label-content')).toBeNull();
+    scaleCheckbox.checked = true;
+    scaleCheckbox.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
     expect(el.querySelector('.label-preview-card.scale-label-content')).not.toBeNull();
 
-    // Reset restores 72x40 and unchecks scaleContent (keeps showMvo)
+    // Reset restores 72x40 and unchecks scaleContent
     resetBtn.click();
     fixture.detectChanges();
     expect(inputs[0].value).toBe('72');
     expect(inputs[1].value).toBe('40');
-    expect(checkboxes[1].checked).toBe(false);
-    expect(checkboxes[0].checked).toBe(true);
+    expect(scaleCheckbox.checked).toBe(false);
   });
 
   it('renders loading, preparation error (with retry), and empty states', async () => {
@@ -259,13 +289,55 @@ describe('AssetPrintDialog', () => {
     expect(el.querySelector('[role="status"]')?.textContent).toContain('Позначку друку збережено');
   });
 
-  it('handles Escape by stopping propagation, closing confirmation first, then dismissing', async () => {
+  it('stops immediate Escape propagation on document, traps Tab/Shift+Tab, and contains ArrowDown', async () => {
     vi.spyOn(window, 'print').mockImplementation(() => {});
     const { fixture, host, el, findButton } = await setup();
-    const windowSpy = vi.fn();
-    window.addEventListener('keydown', windowSpy);
+
+    const dialog = el.querySelector<HTMLElement>('[role="dialog"]')!;
+    const settingsBtn = findButton('Налаштування')!;
+    const printBtn = findButton('Друкувати (2)')!;
+
+    // Real Tab / Shift+Tab wrapping across enabled controls
+    dialog.focus();
+    const tabFromDialog = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      cancelable: true,
+      bubbles: true,
+    });
+    dialog.dispatchEvent(tabFromDialog);
+    expect(tabFromDialog.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(settingsBtn);
+
+    const shiftTabFromFirst = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    settingsBtn.dispatchEvent(shiftTabFromFirst);
+    expect(shiftTabFromFirst.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(printBtn);
+
+    const tabFromLast = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      cancelable: true,
+      bubbles: true,
+    });
+    printBtn.dispatchEvent(tabFromLast);
+    expect(tabFromLast.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(settingsBtn);
+
+    // Non-Escape keys (ArrowDown) do not bubble to window listeners
+    const windowKeySpy = vi.fn();
+    const docEscapeSpy = vi.fn();
+    window.addEventListener('keydown', windowKeySpy);
+    document.addEventListener('keydown', docEscapeSpy);
 
     try {
+      dialog.focus();
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      expect(windowKeySpy).not.toHaveBeenCalled();
+
       findButton('Друкувати (2)')!.click();
       await fixture.whenStable();
       window.dispatchEvent(new Event('afterprint'));
@@ -273,20 +345,21 @@ describe('AssetPrintDialog', () => {
 
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       fixture.detectChanges();
-      expect(windowSpy).not.toHaveBeenCalled();
+      expect(docEscapeSpy).not.toHaveBeenCalled();
       expect(host.dismissCount).toBe(0);
       expect(el.textContent).toContain('Друкувати (2)');
 
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       fixture.detectChanges();
-      expect(windowSpy).not.toHaveBeenCalled();
+      expect(docEscapeSpy).not.toHaveBeenCalled();
       expect(host.dismissCount).toBe(1);
     } finally {
-      window.removeEventListener('keydown', windowSpy);
+      window.removeEventListener('keydown', windowKeySpy);
+      document.removeEventListener('keydown', docEscapeSpy);
     }
   });
 
-  it('focuses dialog on open, restores focus on close, and cleans up print layout on destroy', async () => {
+  it('focuses dialog on open, restores focus on close, cleans active print layout, and preserves external print state on idle destroy', async () => {
     const originalTitle = document.title;
     vi.spyOn(window, 'print').mockImplementation(() => {});
     const { fixture, host, el, findButton } = await setup({ openInitially: false });
@@ -312,6 +385,15 @@ describe('AssetPrintDialog', () => {
     expect(document.title).toBe(originalTitle);
     expect(document.documentElement.hasAttribute('data-print-kind')).toBe(false);
     expect(document.activeElement).toBe(trigger);
+
+    // Reopen idle dialog while external data-print-kind exists, then destroy without printing
+    document.documentElement.setAttribute('data-print-kind', 'external');
+    host.open.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    host.open.set(false);
+    fixture.detectChanges();
+    expect(document.documentElement.getAttribute('data-print-kind')).toBe('external');
   });
 
   it('keeps single-column layout when only 1 label or width exceeds 80mm', async () => {
@@ -322,7 +404,9 @@ describe('AssetPrintDialog', () => {
 
     TestBed.resetTestingModule();
     const wide = await setup();
-    const widthInput = wide.el.querySelector<HTMLInputElement>('#print-settings-sidebar input[type="number"]')!;
+    const widthInput = wide.el.querySelector<HTMLInputElement>(
+      '#print-settings-sidebar input[type="number"]',
+    )!;
     widthInput.value = '100';
     widthInput.dispatchEvent(new Event('input'));
     wide.findButton('Налаштування')!.click();
@@ -330,7 +414,7 @@ describe('AssetPrintDialog', () => {
     expect(wide.el.querySelector('[data-preview-list]')!.className).not.toContain('lg:grid-cols-2');
   });
 
-  it('supports confirming all, disabling partial confirm at 0 selected, failed save, and focus on partial toggle', async () => {
+  it('supports confirming all, disabling partial confirm at 0 selected, failed save, and fresh checklist snapshot', async () => {
     vi.spyOn(window, 'print').mockImplementation(() => {});
     const { fixture, el, serviceMock, signals, findButton } = await setup();
 
@@ -345,8 +429,23 @@ describe('AssetPrintDialog', () => {
     fixture.detectChanges();
     expect(serviceMock.setPrintConfirmation).toHaveBeenCalledWith(['a1', 'a2'], true);
 
-    // Partial: uncheck all -> disabled, focus kept on dialog
-    findButton('Друкувати (2)')!.click();
+    // Selection updates to 1 label -> Checklist PDF snapshots fresh preparedLabels()
+    signals.selectedLabels.set([makeLabel('a3', '10149999', 'Новий монітор Dell')]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    findButton('Список PDF')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('#checklist-print-output')?.textContent).toContain('10149999');
+    expect(el.querySelector('#checklist-print-output')?.textContent).not.toContain('10140001');
+    window.dispatchEvent(new Event('afterprint'));
+    fixture.detectChanges();
+    expect(el.textContent).not.toContain('Етикетки успішно надруковано?');
+
+    // Partial: uncheck all -> disabled, failed save keeps confirmation open with alert
+    findButton('Друкувати (1)')!.click();
     await fixture.whenStable();
     window.dispatchEvent(new Event('afterprint'));
     fixture.detectChanges();
@@ -356,17 +455,14 @@ describe('AssetPrintDialog', () => {
     await fixture.whenStable();
     expect(document.activeElement).toBe(el.querySelector('[role="dialog"]'));
 
-    const boxes = el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
-    for (const box of boxes) {
-      box.checked = false;
-      box.dispatchEvent(new Event('change'));
-    }
+    const box = el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
     fixture.detectChanges();
     expect(findButton('Підтвердити (0)')!.disabled).toBe(true);
 
-    // Failed save leaves confirmation open and displays error
-    boxes[0].checked = true;
-    boxes[0].dispatchEvent(new Event('change'));
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
     serviceMock.setPrintConfirmation.mockImplementationOnce(async () => {
       signals.error.set('Помилка збереження');
       return false;
@@ -380,26 +476,7 @@ describe('AssetPrintDialog', () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('Помилка збереження');
   });
 
-  it('does not open confirmation on checklist afterprint and ignores spurious afterprint', async () => {
-    vi.spyOn(window, 'print').mockImplementation(() => {});
-    const { fixture, el, findButton } = await setup();
-
-    // Spurious afterprint without active print does not open confirmation or clear external state
-    document.documentElement.setAttribute('data-print-kind', 'external');
-    window.dispatchEvent(new Event('afterprint'));
-    fixture.detectChanges();
-    expect(el.textContent).not.toContain('Етикетки успішно надруковано?');
-    expect(document.documentElement.getAttribute('data-print-kind')).toBe('external');
-
-    // Checklist print afterprint
-    findButton('Список PDF')!.click();
-    await fixture.whenStable();
-    window.dispatchEvent(new Event('afterprint'));
-    fixture.detectChanges();
-    expect(el.textContent).not.toContain('Етикетки успішно надруковано?');
-  });
-
-  it('blocks dismiss while busy and traps Tab even when no focusable controls exist', async () => {
+  it('disables settings and dismiss while busy, and traps Tab when no focusable controls exist', async () => {
     vi.spyOn(window, 'print').mockImplementation(() => {});
     const { fixture, host, el, signals, findButton } = await setup();
 
@@ -407,10 +484,21 @@ describe('AssetPrintDialog', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    // Busy during active print
+    // Busy during active print disables close button, settings toggle, and sidebar controls
+    expect(findButton('Налаштування')!.disabled).toBe(true);
+    expect(
+      el.querySelector<HTMLInputElement>('#print-settings-sidebar input[type="number"]')!.disabled,
+    ).toBe(true);
+    expect(
+      el.querySelector<HTMLInputElement>('#print-settings-sidebar input[type="checkbox"]')!
+        .disabled,
+    ).toBe(true);
+    expect(el.querySelector<HTMLButtonElement>('button[aria-label="Закрити"]')!.disabled).toBe(
+      true,
+    );
+
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     el.querySelector<HTMLElement>('.print-dialog-backdrop')!.click();
-    expect(el.querySelector<HTMLButtonElement>('button[aria-label="Закрити"]')!.disabled).toBe(true);
     expect(host.dismissCount).toBe(0);
 
     // Move to confirmation and simulate saving() = true (all controls disabled)
@@ -428,7 +516,7 @@ describe('AssetPrintDialog', () => {
     expect(host.dismissCount).toBe(0);
   });
 
-  it('guards against print() errors, mid-print destroy, spurious afterprint during await, and late confirmPrinted', async () => {
+  it('guards against print() errors, early afterprint before window.print, stale decode rejection, and post-destroy confirmPrinted', async () => {
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {
       throw new Error('Print failed');
     });
@@ -440,8 +528,10 @@ describe('AssetPrintDialog', () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('Не вдалося відкрити друк');
     expect(document.documentElement.hasAttribute('data-print-kind')).toBe(false);
 
-    // Mid-print destroy with rejecting image.decode() must not wipe newer instance's data-print-kind
-    const originalDecodeDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'decode');
+    const originalDecodeDesc = Object.getOwnPropertyDescriptor(
+      HTMLImageElement.prototype,
+      'decode',
+    );
     const setImageDecode = (fn: () => Promise<void>) => {
       Object.defineProperty(HTMLImageElement.prototype, 'decode', {
         configurable: true,
@@ -451,49 +541,50 @@ describe('AssetPrintDialog', () => {
     };
 
     try {
+      // 1. Spurious afterprint during pending decode aborts print WITHOUT opening false confirmation
+      //    and a stale decode rejection from run #1 does not clobber run #2.
       TestBed.resetTestingModule();
       printSpy.mockReset();
-      let rejectDecode!: (reason?: unknown) => void;
-      const rejectPromise = new Promise<void>((_, reject) => {
-        rejectDecode = reject;
-      });
-      setImageDecode(() => rejectPromise);
+      printSpy.mockImplementation(() => {});
 
-      const inst = await setup();
-      inst.findButton('Друкувати (2)')!.click();
-      inst.fixture.detectChanges();
+      let rejectFirstDecode!: (reason?: unknown) => void;
+      setImageDecode(
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectFirstDecode = reject;
+          }),
+      );
 
-      inst.host.open.set(false);
-      inst.fixture.detectChanges();
-      document.documentElement.setAttribute('data-print-kind', 'labels');
-
-      rejectDecode(new Error('decode failed'));
-      await Promise.resolve();
-      await Promise.resolve();
-
-      expect(printSpy).not.toHaveBeenCalled();
-      expect(document.documentElement.getAttribute('data-print-kind')).toBe('labels');
-      document.documentElement.removeAttribute('data-print-kind');
-
-      // Spurious afterprint during pending decode prevents window.print()
-      TestBed.resetTestingModule();
-      let resolveDecode!: () => void;
-      const resolvePromise = new Promise<void>((resolve) => {
-        resolveDecode = resolve;
-      });
-      setImageDecode(() => resolvePromise);
       const race = await setup();
-      race.findButton('Друкувати (2)')!.click();
+      const firstPrintPromise = (
+        race.fixture.debugElement.children[1].componentInstance as AssetPrintDialog
+      ).print('labels');
       race.fixture.detectChanges();
 
       window.dispatchEvent(new Event('afterprint'));
       race.fixture.detectChanges();
-      resolveDecode();
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(printSpy).not.toHaveBeenCalled();
+      expect(race.el.textContent).not.toContain('Етикетки успішно надруковано?');
 
-      // confirmPrinted resolving after destroy does not throw
+      // Start second print run with resolving decode
+      setImageDecode(() => Promise.resolve());
+      const secondPrintPromise = (
+        race.fixture.debugElement.children[1].componentInstance as AssetPrintDialog
+      ).print('labels');
+
+      rejectFirstDecode(new Error('stale decode failed'));
+      await firstPrintPromise;
+      await secondPrintPromise;
+      race.fixture.detectChanges();
+
+      expect(printSpy).toHaveBeenCalledTimes(1);
+      expect(document.documentElement.getAttribute('data-print-kind')).toBe('labels');
+      expect(race.el.querySelector('[role="alert"]')).toBeNull();
+
+      // Finish second print normally and verify post-destroy confirmPrinted resolution awaits cleanly
+      window.dispatchEvent(new Event('afterprint'));
+      race.fixture.detectChanges();
+      expect(race.el.textContent).toContain('Етикетки успішно надруковано?');
+
       let resolveConfirm!: (ok: boolean) => void;
       race.serviceMock.setPrintConfirmation.mockImplementationOnce(
         () =>
@@ -504,8 +595,8 @@ describe('AssetPrintDialog', () => {
       race.findButton('Так, усі надруковано')!.click();
       race.host.open.set(false);
       race.fixture.detectChanges();
-      expect(() => resolveConfirm(true)).not.toThrow();
-      await Promise.resolve();
+      resolveConfirm(true);
+      await race.fixture.whenStable();
     } finally {
       if (originalDecodeDesc) {
         Object.defineProperty(HTMLImageElement.prototype, 'decode', originalDecodeDesc);
@@ -513,5 +604,36 @@ describe('AssetPrintDialog', () => {
         delete (HTMLImageElement.prototype as Partial<HTMLImageElement>).decode;
       }
     }
+  });
+});
+
+describe('AssetPrintService.setPrintConfirmation', () => {
+  afterEach(() => {
+    TestBed.resetTestingModule();
+  });
+
+  it('suppresses error signal on 401 while reporting non-401 HTTP failures', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+
+    const service = TestBed.inject(AssetPrintService);
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    const p401 = service.setPrintConfirmation(['asset-1'], true);
+    httpMock
+      .expectOne('/api/assets/print-confirmation')
+      .flush({ error: 'Unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+    expect(await p401).toBe(false);
+    expect(service.error()).toBeNull();
+
+    const p500 = service.setPrintConfirmation(['asset-1'], true);
+    httpMock
+      .expectOne('/api/assets/print-confirmation')
+      .flush({ error: 'Server error' }, { status: 500, statusText: 'Internal Server Error' });
+    expect(await p500).toBe(false);
+    expect(service.error()).toContain('Не вдалося зберегти позначки');
+
+    httpMock.verify();
   });
 });
