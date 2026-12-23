@@ -67,8 +67,11 @@ class TestHost {
   );
   readonly unlisted = signal(0);
   dismissCount = 0;
-  registeredEvents: Array<{ requests: RegisterAssetsRequest[]; results: RegisteredAssetDto[][] }> =
-    [];
+  registeredEvents: Array<{
+    requests: RegisterAssetsRequest[];
+    results: RegisteredAssetDto[][];
+    completed?: boolean;
+  }> = [];
   clearSelectionOnRegister = false;
   closeOnRegister = false;
 
@@ -80,6 +83,7 @@ class TestHost {
   onRegistered(event: {
     requests: RegisterAssetsRequest[];
     results: RegisteredAssetDto[][];
+    completed?: boolean;
   }): void {
     this.registeredEvents.push(event);
     if (this.clearSelectionOnRegister) {
@@ -287,6 +291,7 @@ describe('AssetRegistrationDialog', () => {
 
     expect(serviceMock.complete).toHaveBeenCalledTimes(1);
     expect(host.registeredEvents.length).toBe(1);
+    expect(host.registeredEvents[0].completed).toBe(true);
     expect(el.textContent).toContain('Активи успішно зареєстровано');
     expect(el.textContent?.replace(/\s+/g, ' ')).toContain(
       'Створено 3 QR-об’єкти для 1 коду.',
@@ -556,6 +561,7 @@ describe('AssetRegistrationDialog', () => {
 
     // c1 succeeded and was immediately synced to parent & locked; c2 failed and remains retryable
     expect(host.registeredEvents.length).toBe(1);
+    expect(host.registeredEvents[0].completed).toBe(false);
     expect(host.registeredEvents[0].requests.map((r) => r.codeGroupId)).toEqual(['c1']);
     expect(el.textContent).toContain('Зареєстровано: +2');
     expect(el.querySelectorAll('input[type="number"]').length).toBe(1);
@@ -573,6 +579,7 @@ describe('AssetRegistrationDialog', () => {
     expect(serviceMock.register).toHaveBeenCalledTimes(3);
     expect(serviceMock.register.mock.calls.map((c) => c[0].codeGroupId)).toEqual(['c1', 'c2', 'c2']);
     expect(host.registeredEvents.length).toBe(2);
+    expect(host.registeredEvents[1].completed).toBe(true);
     expect(el.textContent?.replace(/\s+/g, ' ')).toContain(
       'Створено 5 QR-об’єктів для 2 кодів.',
     );

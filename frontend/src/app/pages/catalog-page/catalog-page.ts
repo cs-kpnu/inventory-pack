@@ -353,7 +353,7 @@ export class CatalogPage {
     this.registrationCompletedInDialog = false;
     this.registrationDialogOpen.set(false);
     this.toolbarActionsBtn()?.nativeElement.focus();
-    if (completed) {
+    if (completed && this.authService.isAuthenticated()) {
       this.toastService.showSuccess({ title: 'Реєстрацію завершено' });
     }
   }
@@ -361,8 +361,11 @@ export class CatalogPage {
   handleRegistrationSuccess(data: {
     requests: RegisterAssetsRequest[];
     results: RegisteredAssetDto[][];
+    completed?: boolean;
   }): void {
-    this.registrationCompletedInDialog = true;
+    if (data.completed !== false) {
+      this.registrationCompletedInDialog = true;
+    }
     for (const assetList of data.results) {
       this.selectionService.selectedAssetIds.update((set) => {
         const next = new Set(set);

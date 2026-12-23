@@ -58,6 +58,7 @@ export class AssetRegistrationDialog {
   readonly registered = output<{
     requests: RegisterAssetsRequest[];
     results: RegisteredAssetDto[][];
+    completed?: boolean;
   }>();
 
   readonly quantities = signal<Map<string, string>>(new Map());
@@ -370,6 +371,7 @@ export class AssetRegistrationDialog {
             this.registered.emit({
               requests: batchSucceededRequests,
               results: batchSucceededResults,
+              completed: true,
             });
           }
         },
@@ -378,6 +380,7 @@ export class AssetRegistrationDialog {
             this.registered.emit({
               requests: batchSucceededRequests,
               results: batchSucceededResults,
+              completed: false,
             });
           }
           this.submitting.set(false);

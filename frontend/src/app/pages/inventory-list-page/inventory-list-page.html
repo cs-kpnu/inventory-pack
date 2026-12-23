@@ -154,7 +154,7 @@
           >
             <tr>
               <th class="w-10 py-2.5 pl-4 pr-2">#</th>
-              <th class="w-20 py-2.5 px-2.5">Рахунок</th>
+              <th class="w-21 py-2.5 px-2.5">Рахунок</th>
               <th [attr.aria-sort]="ariaSortFor('title')" class="px-2.5 py-2.5 select-none">
                 <button
                   (click)="toggleSort('title')"
@@ -184,9 +184,9 @@
                   </span>
                 </button>
               </th>
-              <th class="w-32 py-2.5 px-2.5">МВО</th>
+              <th class="w-30 py-2.5 px-2.5">МВО</th>
               <th class="w-28 py-2.5 px-2.5">Статус</th>
-              <th [attr.aria-sort]="ariaSortFor('matched')" class="w-28 px-2.5 py-2.5 select-none">
+              <th [attr.aria-sort]="ariaSortFor('matched')" class="w-30 px-2.5 py-2.5 select-none">
                 <button
                   (click)="toggleSort('matched')"
                   [class]="
@@ -217,7 +217,7 @@
                   </span>
                 </button>
               </th>
-              <th [attr.aria-sort]="ariaSortFor('startedAt')" class="w-36 px-2.5 py-2.5 select-none">
+              <th [attr.aria-sort]="ariaSortFor('startedAt')" class="w-37 px-2.5 py-2.5 select-none">
                 <button
                   (click)="toggleSort('startedAt')"
                   [class]="
@@ -248,8 +248,8 @@
                   </span>
                 </button>
               </th>
-              <th class="w-26 py-2.5 px-2.5">Автор</th>
-              <th class="w-26 py-2.5 pl-2.5 pr-4 text-right">Звіт</th>
+              <th class="w-24 py-2.5 px-2.5">Автор</th>
+              <th class="w-30 py-2.5 pl-2 pr-4 text-right">Звіт</th>
             </tr>
           </thead>
 
@@ -335,10 +335,10 @@
                     session.registeredInScopeAssets +
                     ' зареєстрованих QR-міток'
                   "
-                  class="py-3 px-2.5 text-right whitespace-nowrap"
+                  class="py-3 px-2.5 text-right whitespace-nowrap overflow-hidden"
                 >
                   <div class="w-full space-y-1">
-                    <div class="flex items-baseline justify-between gap-2 font-mono text-[13px]">
+                    <div class="flex items-baseline justify-between gap-1.5 font-mono text-[13px]">
                       <span
                         [class]="isDone ? 'text-[#059669] font-semibold' : 'font-medium text-[#171717]'"
                       >
@@ -369,7 +369,7 @@
                   <span [title]="session.createdByName">{{ session.createdByName }}</span>
                 </td>
 
-                <td class="py-3 pl-2.5 pr-4 text-right whitespace-nowrap">
+                <td class="py-3 pl-2 pr-4 text-right whitespace-nowrap">
                   <button
                     (click)="openExportDialog(session, $event)"
                     [attr.aria-label]="'Експорт звіту: ' + session.title"
