@@ -1,3 +1,4 @@
+using System.Globalization;
 using InventoryPack.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -5,6 +6,9 @@ namespace InventoryPack.Features.RejectedRows.Handlers;
 
 public class GetRejectedRowSubaccountsHandler(AppDbContext db)
 {
+    private static readonly StringComparer UkrainianComparer =
+        StringComparer.Create(CultureInfo.GetCultureInfo("uk-UA"), ignoreCase: true);
+
     public async Task<IReadOnlyList<RejectedRowSubaccountSummaryDto>> HandleAsync(
         IReadOnlyList<string>? mvos = null,
         CancellationToken ct = default)
@@ -33,7 +37,7 @@ public class GetRejectedRowSubaccountsHandler(AppDbContext db)
                     .ThenBy(v => v.Value, StringComparer.Ordinal)
                     .First().Value,
                 RejectedRowCount: group.Sum(x => x.Count)))
-            .OrderBy(item => item.Subaccount, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(item => item.Subaccount, UkrainianComparer)
             .ThenBy(item => item.Subaccount, StringComparer.Ordinal)
             .ToList();
     }

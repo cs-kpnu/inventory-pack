@@ -136,15 +136,15 @@ public sealed class GetRejectedRowsHandlerTests
         Assert.Equal([50, 40, 20, 10, 30, 60], subDesc.Items.Select(i => i.RowNumber).ToArray());
 
         // MVO nulls/whitespace last in both asc and desc (rows 50 and 60 have null/whitespace MVO);
-        // SQLite binary order puts lowercase "косінов" (row 20) after "Косінов" (row 10) in asc and before in desc,
-        // while equal MVOs ("Іванчук М.І.", rows 30 & 40) always tie-break by RowNumber ascending.
+        // Under UK_UA_NOCASE collation, "Косінов С.В." (row 10) and "косінов с.в." (row 20) compare equal
+        // and tie-break by RowNumber ascending (10, then 20) in both asc and desc.
         var mvoAsc = await handler.HandleAsync(new RejectedRowListQuery(
             SortBy: RejectedRowSortBy.Mvo, SortDir: RejectedRowSortDirection.Asc));
         Assert.Equal([30, 40, 10, 20, 50, 60], mvoAsc.Items.Select(i => i.RowNumber).ToArray());
 
         var mvoDesc = await handler.HandleAsync(new RejectedRowListQuery(
             SortBy: RejectedRowSortBy.Mvo, SortDir: RejectedRowSortDirection.Desc));
-        Assert.Equal([20, 10, 30, 40, 50, 60], mvoDesc.Items.Select(i => i.RowNumber).ToArray());
+        Assert.Equal([10, 20, 30, 40, 50, 60], mvoDesc.Items.Select(i => i.RowNumber).ToArray());
 
         // Quantity nulls last in both asc and desc (row 60 has null quantity); numeric ordering (0 < 2.5 < 10).
         var qtyAsc = await handler.HandleAsync(new RejectedRowListQuery(
@@ -261,27 +261,249 @@ public sealed class GetRejectedRowsHandlerTests
         var okResult = Assert.IsType<Ok<RejectedRowListResponse>>(ok);
         var item = Assert.Single(okResult.Value!.Items);
         Assert.Equal(10, item.RowNumber);
+
+        // > 100 raw filter values (200 case/whitespace variants) collapsing to <= 100 distinct values are accepted
+        var collapsedDuplicates = Enumerable.Range(0, 200)
+            .Select(i => (i % 4) switch
+            {
+                0 => "Косінов С.В.",
+                1 => "  косінов с.в.  ",
+                2 => "КОСІНОВ С.В.",
+                _ => "  Іванчук М.І. "
+            })
+            .ToArray();
+        var collapsedSubaccounts = Enumerable.Range(0, 200)
+            .Select(i => i % 2 == 0 ? " 1014 " : "1014/а")
+            .ToArray();
+
+        var dupListResult = await RejectedRowsEndpoints.GetPagedAsync(
+            null, "all", collapsedDuplicates, collapsedSubaccounts, "rowNumber", "asc", 1, 25, handler, CancellationToken.None);
+        var dupListOk = Assert.IsType<Ok<RejectedRowListResponse>>(dupListResult);
+        Assert.Equal([10, 30, 40], dupListOk.Value!.Items.Select(i => i.RowNumber).ToArray());
+
+        var dupSubResult = await RejectedRowsEndpoints.GetSubaccountsAsync(
+            collapsedDuplicates, subHandler, CancellationToken.None);
+        var dupSubOk = Assert.IsType<Ok<IReadOnlyList<RejectedRowSubaccountSummaryDto>>>(dupSubResult);
+        Assert.Equal(["1014", "1014/1", "1014/А"], dupSubOk.Value!.Select(s => s.Subaccount).ToArray());
     }
 
     [Fact]
-    public async Task BuildOrderedQuery_GeneratesParameterizedSqlForMultiFilters()
+    public async Task Sorting_UsesUkrainianCaseInsensitiveAlphabeticalOrderAcrossNameMvoSubaccountAndFacetSubaccounts()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        // Ukrainian alphabet order (uk-UA, ignoreCase):
+        // А/а < Г < Ґ < Д < Є/є < Ж < І < Ї/ї < Й < Я
+        // Under raw UTF-8 BINARY: Є (0404) < І (0406) < Ї (0407) < А (0410) < Я (042F) < а (0430) < Ґ (0490).
+        db.RejectedRows.AddRange(
+            new RejectedRow { RowNumber = 1, RawText = "Ящик", Subaccount = "1014/Я", Mvo = "Яремчук Д.І." },
+            new RejectedRow { RowNumber = 2, RawText = "Індекс", Subaccount = "1014/І", Mvo = "Іванчук М.І." },
+            new RejectedRow { RowNumber = 3, RawText = "адаптер", Subaccount = "1014/а", Mvo = "авраменко о.в." },
+            new RejectedRow { RowNumber = 4, RawText = "Ґрунт", Subaccount = "1014/Ґ", Mvo = "Ґудзь П.М." },
+            new RejectedRow { RowNumber = 5, RawText = "європа", Subaccount = "1014/є", Mvo = "Євтушенко В.П." },
+            new RejectedRow { RowNumber = 6, RawText = "їдальня", Subaccount = "1014/ї", Mvo = "Їжак Т.С." },
+            new RejectedRow { RowNumber = 7, RawText = "Гвинт", Subaccount = "1014/Г", Mvo = "Гнатюк І.В." },
+            new RejectedRow { RowNumber = 8, RawText = "Дриль", Subaccount = "1014/Д", Mvo = "Демчук О.С." },
+            new RejectedRow { RowNumber = 9, RawText = "Журнал", Subaccount = "1014/Ж", Mvo = "Жук П.О." },
+            new RejectedRow { RowNumber = 10, RawText = "Йогурт", Subaccount = "1014/Й", Mvo = "Йосипенко А.А." },
+            new RejectedRow { RowNumber = 11, RawText = "Адаптер", Subaccount = "1014/А", Mvo = null },
+            new RejectedRow { RowNumber = 12, RawText = "   ", Subaccount = null, Mvo = "   " });
+        await db.SaveChangesAsync();
+
+        var handler = new GetRejectedRowsHandler(db);
+
+        // Name asc: tied "адаптер" (3) & "Адаптер" (11) tie-break by RowNumber asc, whitespace (12) last.
+        var nameAsc = await handler.HandleAsync(new RejectedRowListQuery(
+            SortBy: RejectedRowSortBy.Name, SortDir: RejectedRowSortDirection.Asc));
+        Assert.Equal([3, 11, 7, 4, 8, 5, 9, 2, 6, 10, 1, 12], nameAsc.Items.Select(i => i.RowNumber).ToArray());
+
+        // Name desc: reverse Ukrainian order, tied (3, 11) still tie-break by RowNumber asc, whitespace (12) still last.
+        var nameDesc = await handler.HandleAsync(new RejectedRowListQuery(
+            SortBy: RejectedRowSortBy.Name, SortDir: RejectedRowSortDirection.Desc));
+        Assert.Equal([1, 10, 6, 2, 9, 5, 8, 4, 7, 3, 11, 12], nameDesc.Items.Select(i => i.RowNumber).ToArray());
+
+        // MVO asc/desc: nulls/whitespace (11, 12) stay last in both directions.
+        var mvoAsc = await handler.HandleAsync(new RejectedRowListQuery(
+            SortBy: RejectedRowSortBy.Mvo, SortDir: RejectedRowSortDirection.Asc));
+        Assert.Equal([3, 7, 4, 8, 5, 9, 2, 6, 10, 1, 11, 12], mvoAsc.Items.Select(i => i.RowNumber).ToArray());
+
+        var mvoDesc = await handler.HandleAsync(new RejectedRowListQuery(
+            SortBy: RejectedRowSortBy.Mvo, SortDir: RejectedRowSortDirection.Desc));
+        Assert.Equal([1, 10, 6, 2, 9, 5, 8, 4, 7, 3, 11, 12], mvoDesc.Items.Select(i => i.RowNumber).ToArray());
+
+        // Subaccount asc/desc: tied "1014/а" (3) & "1014/А" (11) tie-break by RowNumber asc, null (12) last.
+        var subAsc = await handler.HandleAsync(new RejectedRowListQuery(
+            SortBy: RejectedRowSortBy.Subaccount, SortDir: RejectedRowSortDirection.Asc));
+        Assert.Equal([3, 11, 7, 4, 8, 5, 9, 2, 6, 10, 1, 12], subAsc.Items.Select(i => i.RowNumber).ToArray());
+
+        var subDesc = await handler.HandleAsync(new RejectedRowListQuery(
+            SortBy: RejectedRowSortBy.Subaccount, SortDir: RejectedRowSortDirection.Desc));
+        Assert.Equal([1, 10, 6, 2, 9, 5, 8, 4, 7, 3, 11, 12], subDesc.Items.Select(i => i.RowNumber).ToArray());
+
+        // GetRejectedRowSubaccountsHandler matches Ukrainian ignore-case ordering ("1014/А" & "1014/а" merged).
+        var subHandler = new GetRejectedRowSubaccountsHandler(db);
+        var facetSubs = await subHandler.HandleAsync();
+        Assert.Equal(
+            ["1014/А", "1014/Г", "1014/Ґ", "1014/Д", "1014/є", "1014/Ж", "1014/І", "1014/ї", "1014/Й", "1014/Я"],
+            facetSubs.Select(s => s.Subaccount).ToArray());
+        Assert.Equal(2, facetSubs[0].RejectedRowCount);
+    }
+
+    [Fact]
+    public async Task EmptyDatabaseGuardrailsAndAllReasonCounts_HandleEdgeCasesCleanly()
     {
         await using var fixture = await SqliteTestFixture.CreateAsync();
         var handler = new GetRejectedRowsHandler(fixture.Db);
 
-        var sql = handler.BuildOrderedQuery(new RejectedRowListQuery(
-            Mvos: ["Косінов С.В.", "Іванчук М.І."],
-            Subaccounts: ["1014", "1113"],
+        var empty = await handler.HandleAsync(new RejectedRowListQuery());
+        Assert.Empty(empty.Items);
+        Assert.Equal(0, empty.TotalCount);
+        Assert.Equal(0, empty.TotalRejectedCount);
+        Assert.Equal(0, empty.MatchingWithoutReasonCount);
+        Assert.Empty(empty.ReasonCounts);
+        Assert.Empty(empty.TotalReasonCounts);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() => handler.HandleAsync(null!));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            handler.HandleAsync(new RejectedRowListQuery(Page: 0)));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            handler.HandleAsync(new RejectedRowListQuery(PageSize: 0)));
+
+        // Seed one row per RejectionReason to verify all enum values are projected in the atomic GROUP BY query.
+        var allReasons = Enum.GetValues<RejectionReason>();
+        var issues = allReasons.Select(r => new RejectionIssue { Reason = r }).ToList();
+        var rows = allReasons.Select((r, idx) => new RejectedRow
+        {
+            RowNumber = idx + 1,
+            RawText = $"Row for {r}"
+        }).ToList();
+
+        fixture.Db.RejectionIssues.AddRange(issues);
+        fixture.Db.RejectedRows.AddRange(rows);
+        await fixture.Db.SaveChangesAsync();
+
+        for (var i = 0; i < allReasons.Length; i++)
+        {
+            fixture.Db.RejectedRowIssues.Add(new RejectedRowIssue
+            {
+                RejectedRowId = rows[i].Id,
+                RejectionIssueId = issues[i].Id
+            });
+        }
+
+        await fixture.Db.SaveChangesAsync();
+
+        var full = await handler.HandleAsync(new RejectedRowListQuery());
+        Assert.Equal(allReasons.Length, full.TotalCount);
+        Assert.Equal(allReasons.Length, full.ReasonCounts.Count);
+        foreach (var reason in allReasons)
+        {
+            Assert.Equal(1, full.ReasonCounts[reason.ToString()]);
+        }
+    }
+
+    [Fact]
+    public void QueryTranslation_TranslatesCleanlyAndParameterizesForPostgreSqlAndSqlite()
+    {
+        var npgsqlOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql("Host=localhost;Database=inventory_test;Username=postgres;Password=postgres")
+            .Options;
+
+        using var pgDb = new AppDbContext(npgsqlOptions);
+        var pgHandler = new GetRejectedRowsHandler(pgDb);
+
+        foreach (var sortBy in Enum.GetValues<RejectedRowSortBy>())
+        {
+            foreach (var sortDir in Enum.GetValues<RejectedRowSortDirection>())
+            {
+                var sql = pgHandler.BuildOrderedQuery(new RejectedRowListQuery(
+                    Search: "ноутбук",
+                    Reason: RejectionReason.InvalidQuantity,
+                    Mvos: ["O'Brien", "Косінов С.В."],
+                    Subaccounts: ["1014", "1113"],
+                    SortBy: sortBy,
+                    SortDir: sortDir))
+                    .ToQueryString();
+
+                var body = ExtractSqlBody(sql);
+                Assert.Contains("equals_ignore_case", body, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("O'Brien", body, StringComparison.Ordinal);
+                Assert.DoesNotContain("O''Brien", body, StringComparison.Ordinal);
+
+                if (sortBy is RejectedRowSortBy.Name or RejectedRowSortBy.Mvo or RejectedRowSortBy.Subaccount)
+                {
+                    Assert.Contains("lower(btrim(", body, StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (sortBy == RejectedRowSortBy.Quantity)
+                {
+                    Assert.DoesNotContain("double precision", body, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+        }
+
+        // Verify distinct SQL parameters are bound for multi-value filters and never inlined into SQL body.
+        var pgMultiSql = pgHandler.BuildOrderedQuery(new RejectedRowListQuery(
+            Mvos: ["O'Brien", "Косінов С.В."],
+            Subaccounts: ["1014", "1113"]))
+            .ToQueryString();
+        var (pgHeader, pgBody) = SplitQueryString(pgMultiSql);
+        Assert.Contains("@captured='O'Brien'", pgHeader, StringComparison.Ordinal);
+        Assert.Contains("@captured1='Косінов С.В.'", pgHeader, StringComparison.Ordinal);
+        Assert.Contains("@captured2='1014'", pgHeader, StringComparison.Ordinal);
+        Assert.Contains("@captured3='1113'", pgHeader, StringComparison.Ordinal);
+        Assert.DoesNotContain("O'Brien", pgBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("O''Brien", pgBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("Косінов С.В.", pgBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("1014", pgBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("1113", pgBody, StringComparison.Ordinal);
+
+        // Verify single atomic GROUP BY reasonCounts query translates cleanly and parameterizes on PostgreSQL.
+        var pgCountsSql = pgHandler.BuildReasonCountsQuery(new RejectedRowListQuery(
+            Search: "ноутбук",
+            Mvos: ["O'Brien"],
+            Subaccounts: ["1014"]))
+            .ToQueryString();
+        var pgCountsBody = ExtractSqlBody(pgCountsSql);
+        Assert.Contains("GROUP BY", pgCountsBody, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("equals_ignore_case", pgCountsBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("O'Brien", pgCountsBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("O''Brien", pgCountsBody, StringComparison.Ordinal);
+
+        // Verify SQLite translates UK_UA_NOCASE collation, REAL cast for Quantity, and atomic GROUP BY reasonCounts.
+        using var sqliteConn = new SqliteConnection("Data Source=:memory:");
+        sqliteConn.Open();
+        var sqliteOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(sqliteConn)
+            .Options;
+        using var sqliteDb = new AppDbContext(sqliteOptions);
+        var sqliteHandler = new GetRejectedRowsHandler(sqliteDb);
+
+        var sqliteQtyBody = ExtractSqlBody(sqliteHandler.BuildOrderedQuery(new RejectedRowListQuery(
             SortBy: RejectedRowSortBy.Quantity,
-            SortDir: RejectedRowSortDirection.Desc)).ToQueryString();
+            SortDir: RejectedRowSortDirection.Desc))
+            .ToQueryString());
+        Assert.Contains("CAST(", sqliteQtyBody, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("REAL", sqliteQtyBody, StringComparison.OrdinalIgnoreCase);
 
-        var selectIndex = sql.IndexOf("SELECT ", StringComparison.Ordinal);
-        Assert.True(selectIndex >= 0);
-        var selectSql = sql[selectIndex..];
+        foreach (var textSort in new[] { RejectedRowSortBy.Name, RejectedRowSortBy.Mvo, RejectedRowSortBy.Subaccount })
+        {
+            var sqliteTextBody = ExtractSqlBody(sqliteHandler.BuildOrderedQuery(new RejectedRowListQuery(
+                SortBy: textSort,
+                SortDir: RejectedRowSortDirection.Asc))
+                .ToQueryString());
+            Assert.Contains($"COLLATE {SqliteCustomFunctions.UkrainianNoCaseCollation}", sqliteTextBody, StringComparison.OrdinalIgnoreCase);
+        }
 
-        Assert.Contains("equals_ignore_case", selectSql);
-        Assert.DoesNotContain("'Косінов С.В.'", selectSql);
-        Assert.DoesNotContain("'1014'", selectSql);
+        var sqliteCountsBody = ExtractSqlBody(sqliteHandler.BuildReasonCountsQuery(new RejectedRowListQuery(
+            Mvos: ["O'Brien"],
+            Subaccounts: ["1014"]))
+            .ToQueryString());
+        Assert.Contains("GROUP BY", sqliteCountsBody, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("equals_ignore_case", sqliteCountsBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("O'Brien", sqliteCountsBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("O''Brien", sqliteCountsBody, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -345,6 +567,59 @@ public sealed class GetRejectedRowsHandlerTests
             await app.StopAsync();
         }
     }
+
+    [Fact]
+    public async Task HttpEndpoints_ReturnUnauthorizedWhenUnauthenticated()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddDbContext<AppDbContext>(opt => opt.UseSqlite(connection));
+        builder.Services.AddAuthentication(UnauthenticatedTestAuthHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, UnauthenticatedTestAuthHandler>(UnauthenticatedTestAuthHandler.SchemeName, _ => { });
+        builder.Services.AddAuthorization();
+        builder.Services.AddScoped<GetRejectedRowsHandler>();
+        builder.Services.AddScoped<GetRejectedRowHandler>();
+        builder.Services.AddScoped<GetRejectedRowMvosHandler>();
+        builder.Services.AddScoped<GetRejectedRowSubaccountsHandler>();
+
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapRejectedRowsEndpoints();
+
+        await app.StartAsync();
+        try
+        {
+            using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/rejected-rows")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/rejected-rows/mvos")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/rejected-rows/subaccounts")).StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    private static string ExtractSqlBody(string queryString) => SplitQueryString(queryString).Body;
+
+    private static (string Header, string Body) SplitQueryString(string queryString)
+    {
+        var lines = queryString.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var headerLines = lines.TakeWhile(IsParameterHeaderLine);
+        var bodyLines = lines.SkipWhile(IsParameterHeaderLine);
+        return (string.Join('\n', headerLines), string.Join('\n', bodyLines));
+    }
+
+    private static bool IsParameterHeaderLine(string line) =>
+        line.StartsWith("--", StringComparison.Ordinal) ||
+        line.StartsWith(".param ", StringComparison.Ordinal) ||
+        string.IsNullOrWhiteSpace(line);
 
     private static async Task SeedRejectedRowsAsync(AppDbContext db)
     {
@@ -447,6 +722,18 @@ public sealed class GetRejectedRowsHandlerTests
             var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
             return Task.FromResult(AuthenticateResult.Success(ticket));
         }
+    }
+
+    private sealed class UnauthenticatedTestAuthHandler(
+        IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger,
+        UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        public const string SchemeName = "UnauthenticatedTest";
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
+            Task.FromResult(AuthenticateResult.NoResult());
     }
 
     private sealed class SqliteTestFixture : IAsyncDisposable
