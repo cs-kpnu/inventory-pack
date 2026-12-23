@@ -5,7 +5,7 @@
   description="Розбір помилок імпорту Excel та виправлення облікових відомостей зручніше виконувати на великому екрані."
   heading="«Відхилені рядки» призначені для ПК"
 >
-  <div class="flex-1 flex min-h-0 bg-white">
+  <div class="relative flex-1 flex min-h-0 bg-white">
     <!-- Left Main Column -->
     <div class="flex-1 flex flex-col min-w-0 min-h-0">
       <!-- Desktop Toolbar -->
@@ -22,7 +22,7 @@
           <input
             #searchInput
             (input)="onSearchInput($event)"
-            (keydown.escape)="clearSearch()"
+            (keydown.escape)="onSearchEscape($event)"
             [value]="searchDraft()"
             aria-label="Пошук відхилених рядків"
             class="w-full pl-9 pr-8 py-1.5 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors"
@@ -71,6 +71,7 @@
           <button
             #toggleSidebarBtn
             (click)="toggleSidebar()"
+            [attr.aria-controls]="sidebarOpen() ? 'rejected-filter-sidebar' : null"
             [attr.aria-expanded]="sidebarOpen()"
             [class]="
               sidebarOpen()
@@ -431,8 +432,9 @@
     @if (sidebarOpen()) {
       <aside
         aria-label="Фільтри відхилених рядків"
-        class="w-72 shrink-0 h-full border-l border-[#E5E5E5]"
+        class="absolute inset-y-0 right-0 z-20 w-72 max-w-full shrink-0 h-full border-l border-[#E5E5E5] bg-[#FAFAFA] shadow-xl lg:static lg:z-auto lg:shadow-none"
         data-filter-sidebar
+        id="rejected-filter-sidebar"
       >
         <app-d3-filter-sidebar
           (closePanel)="closeSidebar()"
@@ -449,8 +451,10 @@
                 @let active = reason() === opt.value;
                 <button
                   (click)="setReason(opt.value)"
+                  (keydown)="onReasonRadioKeydown($event, $index)"
                   [attr.aria-checked]="active"
                   [attr.data-reason-option]="opt.value"
+                  [tabindex]="active ? 0 : -1"
                   class="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded text-sm cursor-pointer hover:bg-black/[0.03] transition-colors"
                   role="radio"
                   type="button"

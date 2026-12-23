@@ -55,6 +55,7 @@ const VALID_PAGE_SIZES: readonly number[] = [25, 50, 100];
 const DEFAULT_PAGE_SIZE = 25;
 const DEFAULT_SORT_BY: RejectedRowSortBy = 'rowNumber';
 const DEFAULT_SORT_DIR: RejectedRowSortDirection = 'asc';
+const MAX_FILTER_VALUES = 100;
 const MAX_INT32 = 2_147_483_647;
 const DEFAULT_NETWORK_ERROR = 'Сервер не відповідає або зникло підключення до інтернету.';
 const DEFAULT_LOAD_ERROR = 'Не вдалося завантажити відхилені рядки імпорту.';
@@ -99,6 +100,8 @@ const SORT_DIR_BY_LOWER = new Map<string, RejectedRowSortDirection>([
   templateUrl: './rejected-rows-page.html',
   host: {
     class: 'flex-1 flex flex-col min-h-0 overflow-hidden bg-white',
+    '(document:keydown.escape)': 'onEscape($event)',
+    '(window:resize)': 'onWindowResize()',
   },
 })
 export class RejectedRowsPage {
@@ -107,6 +110,7 @@ export class RejectedRowsPage {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
 
   private readonly toggleSidebarBtn =
     viewChild<ElementRef<HTMLButtonElement>>('toggleSidebarBtn');
@@ -148,6 +152,7 @@ export class RejectedRowsPage {
   private subaccountsSub: Subscription | null = null;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private initialized = false;
+  private wasLgViewport = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
 
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.totalCount() / this.pageSize())));
   readonly rangeStart = computed(() =>
@@ -264,10 +269,46 @@ export class RejectedRowsPage {
     }
   }
 
+  onSearchEscape(event: Event): void {
+    if (this.searchDraft().length === 0 && this.search().length === 0) {
+      return;
+    }
+    event.stopPropagation();
+    this.clearSearch();
+  }
+
   setReason(nextReason: RejectionReasonFilter): void {
     if (this.reason() !== nextReason) {
       this.updateUrl({ reason: nextReason, page: 1 });
     }
+  }
+
+  onReasonRadioKeydown(event: KeyboardEvent, index: number): void {
+    const options = this.reasonOptions();
+    const count = options.length;
+    if (count === 0) {
+      return;
+    }
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % count;
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + count) % count;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = count - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const nextOption = options[nextIndex];
+    this.setReason(nextOption.value);
+    this.hostEl.nativeElement
+      .querySelector<HTMLButtonElement>(`[data-reason-option="${nextOption.value}"]`)
+      ?.focus();
   }
 
   onMvosChange(mvos: readonly string[]): void {
@@ -314,6 +355,27 @@ export class RejectedRowsPage {
   closeSidebar(): void {
     this.sidebarOpen.set(false);
     this.toggleSidebarBtn()?.nativeElement.focus();
+  }
+
+  onWindowResize(): void {
+    const isLg = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+    if (this.wasLgViewport && !isLg && this.sidebarOpen()) {
+      this.sidebarOpen.set(false);
+    }
+    this.wasLgViewport = isLg;
+  }
+
+  onEscape(event: Event): void {
+    if (
+      typeof document !== 'undefined' &&
+      document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
+    ) {
+      return;
+    }
+    if (this.sidebarOpen() && typeof window !== 'undefined' && window.innerWidth < 1024) {
+      event.stopImmediatePropagation();
+      this.closeSidebar();
+    }
   }
 
   searchRowNumber(rowNumber: number): void {
@@ -397,8 +459,12 @@ export class RejectedRowsPage {
         this.subaccounts.set(items);
         this.subaccountsLoading.set(false);
       },
-      error: () => {
+      error: (err: unknown) => {
         this.subaccountsLoading.set(false);
+        this.subaccounts.set([]);
+        if (err instanceof HttpErrorResponse && err.status === 401) {
+          this.initialized = false;
+        }
       },
     });
   }
@@ -435,6 +501,10 @@ export class RejectedRowsPage {
         },
         error: (err: unknown) => {
           this.loading.set(false);
+          if (err instanceof HttpErrorResponse && err.status === 401) {
+            this.initialized = false;
+            return;
+          }
           this.error.set(extractLoadErrorMessage(err));
         },
       });
@@ -649,9 +719,9 @@ function extractLoadErrorMessage(error: unknown): string {
       return DEFAULT_NETWORK_ERROR;
     }
 
-    if (typeof error.error === 'string') {
+    if (error.status >= 400 && error.status < 500 && typeof error.error === 'string') {
       const trimmed = error.error.trim();
-      if (trimmed.length > 0 && !trimmed.startsWith('<')) {
+      if (trimmed.length > 0 && !/^\s*</.test(trimmed)) {
         return trimmed;
       }
     }
@@ -664,8 +734,11 @@ function extractLoadErrorMessage(error: unknown): string {
         title?: unknown;
       };
       for (const candidate of [body.error, body.detail, body.message, body.title]) {
-        if (typeof candidate === 'string' && candidate.trim().length > 0) {
-          return candidate.trim();
+        if (typeof candidate === 'string') {
+          const trimmed = candidate.trim();
+          if (trimmed.length > 0 && !/^\s*</.test(trimmed)) {
+            return trimmed;
+          }
         }
       }
     }
@@ -714,6 +787,9 @@ function normalizeStringList(values: readonly string[]): string[] {
     if (!seen.has(key)) {
       seen.add(key);
       result.push(trimmed);
+      if (result.length >= MAX_FILTER_VALUES) {
+        break;
+      }
     }
   }
   return result;

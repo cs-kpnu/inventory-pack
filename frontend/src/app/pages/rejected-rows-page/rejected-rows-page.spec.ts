@@ -490,4 +490,275 @@ describe('RejectedRowsPage (PR 8B)', () => {
     await harness.fixture.whenStable();
     expect(router.url).toBe('/rejected');
   });
+
+  it('passes heading input to DesktopOnlyGate and caps >100 mvo/subaccount URL params with replaceUrl canonicalization', async () => {
+    const { getRejectedRows, getSubaccounts } = setup();
+
+    const mvos = Array.from({ length: 105 }, (_, i) => `MVO-${i + 1}`);
+    const subaccounts = Array.from({ length: 103 }, (_, i) => `SUB-${i + 1}`);
+    const query = [
+      ...mvos.map((m) => `mvo=${encodeURIComponent(m)}`),
+      ...subaccounts.map((s) => `subaccount=${encodeURIComponent(s)}`),
+    ].join('&');
+
+    const harness = await RouterTestingHarness.create();
+    const router = TestBed.inject(Router);
+    const navigateSpy = vi.spyOn(router, 'navigate');
+    const component = await harness.navigateByUrl(`/rejected?${query}`, RejectedRowsPage);
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    // Fix 1: DesktopOnlyGate renders heading input
+    const el = harness.fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-desktop-only-gate] h1')?.textContent?.trim()).toBe(
+      '«Відхилені рядки» призначені для ПК',
+    );
+
+    // Fix 2: capped to 100 values and canonicalized via replaceUrl: true
+    expect(component.selectedMvos().length).toBe(100);
+    expect(component.selectedMvos()[0]).toBe('MVO-1');
+    expect(component.selectedMvos()[99]).toBe('MVO-100');
+    expect(component.selectedSubaccounts().length).toBe(100);
+    expect(component.selectedSubaccounts()[0]).toBe('SUB-1');
+    expect(component.selectedSubaccounts()[99]).toBe('SUB-100');
+
+    expect(navigateSpy).toHaveBeenCalledWith(
+      ['/rejected'],
+      expect.objectContaining({
+        replaceUrl: true,
+        queryParams: expect.objectContaining({
+          mvo: mvos.slice(0, 100),
+          subaccount: subaccounts.slice(0, 100),
+        }),
+      }),
+    );
+
+    expect(getSubaccounts).toHaveBeenCalledWith(mvos.slice(0, 100));
+    expect(getRejectedRows).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mvo: mvos.slice(0, 100),
+        subaccount: subaccounts.slice(0, 100),
+      }),
+    );
+
+    const parsedTree = router.parseUrl(router.url);
+    expect((parsedTree.queryParams['mvo'] as string[]).length).toBe(100);
+    expect((parsedTree.queryParams['subaccount'] as string[]).length).toBe(100);
+  });
+
+  it('supports <1024px overlay sidebar, aria-controls, resize auto-collapse, and Escape/dialog/search interactions', async () => {
+    const originalInnerWidth = window.innerWidth;
+    const setViewportWidth = (width: number) => {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: width,
+      });
+    };
+
+    try {
+      setViewportWidth(1280);
+      setup();
+
+      const harness = await RouterTestingHarness.create();
+      const component = await harness.navigateByUrl('/rejected', RejectedRowsPage);
+      harness.detectChanges();
+
+      const el = harness.fixture.nativeElement as HTMLElement;
+      const toggleBtn = el.querySelector('[data-toggle-filters]') as HTMLButtonElement;
+      const sidebar = el.querySelector('[data-filter-sidebar]') as HTMLElement;
+
+      expect(component.sidebarOpen()).toBe(true);
+      expect(sidebar.id).toBe('rejected-filter-sidebar');
+      expect(sidebar.className).toContain('absolute');
+      expect(sidebar.className).toContain('z-20');
+      expect(sidebar.className).toContain('lg:static');
+      expect(toggleBtn.getAttribute('aria-controls')).toBe('rejected-filter-sidebar');
+
+      // Escape at >= 1024px does NOT close the docked sidebar
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      harness.detectChanges();
+      expect(component.sidebarOpen()).toBe(true);
+
+      // Resizing from >= 1024px to < 1024px auto-collapses the sidebar
+      setViewportWidth(900);
+      window.dispatchEvent(new Event('resize'));
+      harness.detectChanges();
+      expect(component.sidebarOpen()).toBe(false);
+      expect(toggleBtn.getAttribute('aria-controls')).toBeNull();
+
+      // Open overlay sidebar below 1024px; Escape is ignored while [role="dialog"] or [role="alertdialog"] is present
+      component.sidebarOpen.set(true);
+      harness.detectChanges();
+      expect(toggleBtn.getAttribute('aria-controls')).toBe('rejected-filter-sidebar');
+
+      const dialogEl = document.createElement('div');
+      dialogEl.setAttribute('role', 'dialog');
+      document.body.appendChild(dialogEl);
+      try {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        harness.detectChanges();
+        expect(component.sidebarOpen()).toBe(true);
+      } finally {
+        dialogEl.remove();
+      }
+
+      const alertDialogEl = document.createElement('div');
+      alertDialogEl.setAttribute('role', 'alertdialog');
+      document.body.appendChild(alertDialogEl);
+      try {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        harness.detectChanges();
+        expect(component.sidebarOpen()).toBe(true);
+      } finally {
+        alertDialogEl.remove();
+      }
+
+      // Pressing Escape inside non-empty search input clears search WITHOUT closing the < 1024px sidebar
+      const searchInput = el.querySelector('[data-rejected-search]') as HTMLInputElement;
+      searchInput.focus();
+      searchInput.value = 'шафа';
+      searchInput.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+
+      searchInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      harness.detectChanges();
+      expect(component.searchDraft()).toBe('');
+      expect(component.sidebarOpen()).toBe(true);
+
+      // Pressing Escape inside already-empty search input bubbles to document and closes the < 1024px sidebar, focusing toggle button
+      searchInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      harness.detectChanges();
+      expect(component.sidebarOpen()).toBe(false);
+      expect(document.activeElement).toBe(toggleBtn);
+    } finally {
+      setViewportWidth(originalInnerWidth);
+    }
+  });
+
+  it('suppresses 401 UI error on loadRows, clears stale subaccounts on facet error, and guards 5xx/HTML error bodies', async () => {
+    const { getRejectedRows, getSubaccounts } = setup();
+
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/rejected', RejectedRowsPage);
+    harness.detectChanges();
+
+    expect(component.subaccounts().length).toBe(2);
+
+    // 401 on loadRows does NOT set error()
+    getRejectedRows.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 401, error: 'Unauthorized' })),
+    );
+    component.loadRows();
+    harness.detectChanges();
+    expect(component.error()).toBeNull();
+    expect(harness.fixture.nativeElement.querySelector('app-d3-error-state')).toBeNull();
+
+    // Error on loadSubaccounts clears stale subaccounts to []
+    getSubaccounts.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 500, error: 'Server error' })),
+    );
+    component.loadSubaccounts();
+    expect(component.subaccounts()).toEqual([]);
+
+    // 500 and 502 plain-text bodies fall back to DEFAULT_LOAD_ERROR
+    getRejectedRows.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 500, error: 'System.NullReferenceException: stack trace' })),
+    );
+    component.loadRows();
+    expect(component.error()).toBe('Не вдалося завантажити відхилені рядки імпорту.');
+
+    getRejectedRows.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 502, error: 'Bad Gateway upstream' })),
+    );
+    component.loadRows();
+    expect(component.error()).toBe('Не вдалося завантажити відхилені рядки імпорту.');
+
+    // HTML inside JSON detail falls back to DEFAULT_LOAD_ERROR
+    getRejectedRows.mockReturnValueOnce(
+      throwError(
+        () => new HttpErrorResponse({ status: 400, error: { detail: '  <html><body>Error</body></html>' } }),
+      ),
+    );
+    component.loadRows();
+    expect(component.error()).toBe('Не вдалося завантажити відхилені рядки імпорту.');
+
+    // 400 plain-text string body still displays
+    getRejectedRows.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 400, error: 'Невірний параметр запиту.' })),
+    );
+    component.loadRows();
+    expect(component.error()).toBe('Невірний параметр запиту.');
+  });
+
+  it('implements roving tabindex and ArrowDown/ArrowUp/Home/End keyboard navigation for reason radiogroup', async () => {
+    setup();
+
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/rejected', RejectedRowsPage);
+    component.sidebarOpen.set(true);
+    harness.detectChanges();
+
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const getRadios = () =>
+      Array.from(el.querySelectorAll<HTMLButtonElement>('[role="radiogroup"] [role="radio"]'));
+
+    const radios = getRadios();
+    expect(radios.length).toBe(component.reasonOptions().length);
+    expect(radios[0].tabIndex).toBe(0);
+    expect(radios.slice(1).every((r) => r.tabIndex === -1)).toBe(true);
+
+    // ArrowDown moves from index 0 ('all') to index 1
+    const secondValue = component.reasonOptions()[1].value;
+    radios[0].focus();
+    radios[0].dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    );
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(component.reason()).toBe(secondValue);
+    expect(document.activeElement).toBe(el.querySelector(`[data-reason-option="${secondValue}"]`));
+    expect(getRadios()[0].tabIndex).toBe(-1);
+    expect(getRadios()[1].tabIndex).toBe(0);
+
+    // End jumps to last option
+    const lastIdx = component.reasonOptions().length - 1;
+    const lastValue = component.reasonOptions()[lastIdx].value;
+    getRadios()[1].dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }),
+    );
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(component.reason()).toBe(lastValue);
+    expect(document.activeElement).toBe(el.querySelector(`[data-reason-option="${lastValue}"]`));
+    expect(getRadios()[lastIdx].tabIndex).toBe(0);
+
+    // Home jumps back to index 0 ('all')
+    getRadios()[lastIdx].dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }),
+    );
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(component.reason()).toBe('all');
+    expect(document.activeElement).toBe(el.querySelector('[data-reason-option="all"]'));
+    expect(getRadios()[0].tabIndex).toBe(0);
+
+    // ArrowUp from index 0 wraps around to last option
+    getRadios()[0].dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }),
+    );
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(component.reason()).toBe(lastValue);
+    expect(document.activeElement).toBe(el.querySelector(`[data-reason-option="${lastValue}"]`));
+    expect(getRadios()[lastIdx].tabIndex).toBe(0);
+  });
 });
