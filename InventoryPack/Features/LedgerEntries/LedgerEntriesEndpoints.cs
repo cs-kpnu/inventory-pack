@@ -1,9 +1,12 @@
 using InventoryPack.Features.LedgerEntries.Handlers;
+using Microsoft.AspNetCore.Mvc;
 
 namespace InventoryPack.Features.LedgerEntries;
 
 public static class LedgerEntriesEndpoints
 {
+    internal const int MaxFilterValues = 100;
+
     public static void MapLedgerEntriesEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/ledger-entries")
@@ -27,10 +30,13 @@ public static class LedgerEntriesEndpoints
             .WithSummary("Get distinct subaccounts with optional MVO filter");
     }
 
-    private static async Task<IResult> GetPagedAsync(
+    internal static async Task<IResult> GetPagedAsync(
         string? search,
         string? status,
-        string? mvo,
+        [FromQuery] string[]? mvo,
+        [FromQuery] string[]? subaccount,
+        string? sortBy,
+        string? sortDir,
         int? page,
         int? pageSize,
         GetLedgerEntriesHandler handler,
@@ -40,19 +46,44 @@ public static class LedgerEntriesEndpoints
         var effectivePageSize = pageSize ?? 25;
 
         if (pageNumber < 1 || effectivePageSize is < 1 or > 100)
-            return Results.BadRequest("Page must be >= 1 and pageSize must be between 1 and 100.");
-
-        LedgerEntryStatus? filterStatus = null;
-        if (!string.IsNullOrWhiteSpace(status) &&
-            !string.Equals(status.Trim(), "all", StringComparison.OrdinalIgnoreCase))
         {
-            if (!Enum.TryParse<LedgerEntryStatus>(status.Trim(), true, out var parsed))
-                return Results.BadRequest(
-                    $"Status must be 'all' or one of: {string.Join(", ", Enum.GetNames<LedgerEntryStatus>().Select(s => s.ToLowerInvariant()))}.");
-            filterStatus = parsed;
+            return Results.BadRequest("Page must be >= 1 and pageSize must be between 1 and 100.");
         }
 
-        var response = await handler.HandleAsync(search, filterStatus, mvo, pageNumber, effectivePageSize, ct);
+        if (!TryParseStatus(status, out var filterStatus))
+        {
+            return Results.BadRequest("Status must be 'all' or one of: unregistered, partial, registered.");
+        }
+
+        if (!TryParseSortBy(sortBy, out var parsedSortBy))
+        {
+            return Results.BadRequest("sortBy must be one of: rowNumber, subaccount, name, mvo, quantity.");
+        }
+
+        if (!TryParseSortDirection(sortDir, out var parsedSortDir))
+        {
+            return Results.BadRequest("sortDir must be 'asc' or 'desc'.");
+        }
+
+        var normalizedMvos = LedgerEntryFilterExtensions.NormalizeValues(mvo);
+        var normalizedSubaccounts = LedgerEntryFilterExtensions.NormalizeValues(subaccount);
+
+        if (normalizedMvos.Count > MaxFilterValues || normalizedSubaccounts.Count > MaxFilterValues)
+        {
+            return Results.BadRequest($"At most {MaxFilterValues} distinct filter values are allowed per parameter.");
+        }
+
+        var query = new LedgerEntryListQuery(
+            search,
+            filterStatus,
+            normalizedMvos,
+            normalizedSubaccounts,
+            parsedSortBy,
+            parsedSortDir,
+            pageNumber,
+            effectivePageSize);
+
+        var response = await handler.HandleAsync(query, ct);
         return Results.Ok(response);
     }
 
@@ -64,12 +95,18 @@ public static class LedgerEntriesEndpoints
         return Results.Ok(mvos);
     }
 
-    private static async Task<IResult> GetSubaccountsAsync(
-        string? mvo,
+    internal static async Task<IResult> GetSubaccountsAsync(
+        [FromQuery] string[]? mvo,
         GetSubaccountsHandler handler,
         CancellationToken ct)
     {
-        var subaccounts = await handler.HandleAsync(mvo, ct);
+        var normalizedMvos = LedgerEntryFilterExtensions.NormalizeValues(mvo);
+        if (normalizedMvos.Count > MaxFilterValues)
+        {
+            return Results.BadRequest($"At most {MaxFilterValues} distinct filter values are allowed per parameter.");
+        }
+
+        var subaccounts = await handler.HandleAsync(normalizedMvos, ct);
         return Results.Ok(subaccounts);
     }
 
@@ -80,5 +117,86 @@ public static class LedgerEntriesEndpoints
     {
         var detail = await handler.HandleAsync(id, ct);
         return detail is not null ? Results.Ok(detail) : Results.NotFound();
+    }
+
+    private static bool TryParseStatus(string? raw, out LedgerEntryStatus? status)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            status = null;
+            return true;
+        }
+
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "all":
+                status = null;
+                return true;
+            case "unregistered":
+                status = LedgerEntryStatus.Unregistered;
+                return true;
+            case "partial":
+                status = LedgerEntryStatus.Partial;
+                return true;
+            case "registered":
+                status = LedgerEntryStatus.Registered;
+                return true;
+            default:
+                status = null;
+                return false;
+        }
+    }
+
+    private static bool TryParseSortBy(string? raw, out LedgerEntrySortBy sortBy)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            sortBy = LedgerEntrySortBy.RowNumber;
+            return true;
+        }
+
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "rownumber":
+                sortBy = LedgerEntrySortBy.RowNumber;
+                return true;
+            case "subaccount":
+                sortBy = LedgerEntrySortBy.Subaccount;
+                return true;
+            case "name":
+                sortBy = LedgerEntrySortBy.Name;
+                return true;
+            case "mvo":
+                sortBy = LedgerEntrySortBy.Mvo;
+                return true;
+            case "quantity":
+                sortBy = LedgerEntrySortBy.Quantity;
+                return true;
+            default:
+                sortBy = default;
+                return false;
+        }
+    }
+
+    private static bool TryParseSortDirection(string? raw, out SortDirection sortDir)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            sortDir = SortDirection.Asc;
+            return true;
+        }
+
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "asc":
+                sortDir = SortDirection.Asc;
+                return true;
+            case "desc":
+                sortDir = SortDirection.Desc;
+                return true;
+            default:
+                sortDir = default;
+                return false;
+        }
     }
 }

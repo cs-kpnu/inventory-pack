@@ -4,7 +4,8 @@ public sealed record AuthUserDto(
     Guid Id,
     string Email,
     string? DisplayName,
-    string Role);
+    string Role,
+    string? AvatarUrl = null);
 
 public sealed record AuthMeResponse(
     bool Authenticated,
