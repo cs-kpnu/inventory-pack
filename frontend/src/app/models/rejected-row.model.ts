@@ -8,6 +8,9 @@ export type RejectionReason =
 
 export type RejectionReasonFilter = 'all' | RejectionReason;
 
+export type RejectedRowSortBy = 'rowNumber' | 'subaccount' | 'name' | 'mvo' | 'quantity';
+export type RejectedRowSortDirection = 'asc' | 'desc';
+
 export interface RejectionIssueDto {
   id: string;
   reason: RejectionReason;
@@ -35,6 +38,18 @@ export interface RejectedRowListResponse {
   totalCount: number;
   totalRejectedCount: number;
   totalReasonCounts: Record<string, number>;
+  matchingWithoutReasonCount: number;
+  reasonCounts: Record<string, number>;
+}
+
+export interface RejectedRowMvoSummaryDto {
+  mvo: string;
+  rejectedRowCount: number;
+}
+
+export interface RejectedRowSubaccountSummaryDto {
+  subaccount: string;
+  rejectedRowCount: number;
 }
 
 export const REJECTION_REASON_LABELS: Record<RejectionReason, string> = {

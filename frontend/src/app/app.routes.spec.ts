@@ -135,8 +135,12 @@ describe('App Routes', () => {
                 totalCount: 0,
                 totalRejectedCount: 0,
                 totalReasonCounts: {},
+                matchingWithoutReasonCount: 0,
+                reasonCounts: {},
               }),
             ),
+            getMvos: vi.fn().mockReturnValue(of([])),
+            getSubaccounts: vi.fn().mockReturnValue(of([])),
           },
         },
         {
