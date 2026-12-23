@@ -139,25 +139,39 @@ internal sealed class InventoryScope
 
         var parameter = selector.Parameters[0];
         var member = selector.Body;
-        Expression? combined = null;
+        var predicates = new Expression[values.Count];
 
-        foreach (var value in values)
+        for (var i = 0; i < values.Count; i++)
         {
             // Capture per iteration so EF Core emits parameterized SQL for every value.
-            var captured = value;
+            var captured = values[i];
             Expression<Func<string>> valueAccessor = () => captured;
-            var call = Expression.Call(EqualsIgnoreCaseMethod, member, valueAccessor.Body);
-            combined = combined is null ? call : Expression.OrElse(combined, call);
+            predicates[i] = Expression.Call(EqualsIgnoreCaseMethod, member, valueAccessor.Body);
         }
+
+        var combined = BuildBalancedOr(predicates, 0, predicates.Length - 1);
 
         if (checkNotNull)
         {
             combined = Expression.AndAlso(
                 Expression.NotEqual(member, Expression.Constant(null, typeof(string))),
-                combined!);
+                combined);
         }
 
-        return query.Where(Expression.Lambda<Func<T, bool>>(combined!, parameter));
+        return query.Where(Expression.Lambda<Func<T, bool>>(combined, parameter));
+    }
+
+    private static Expression BuildBalancedOr(Expression[] predicates, int start, int end)
+    {
+        if (start == end)
+        {
+            return predicates[start];
+        }
+
+        var mid = start + ((end - start) / 2);
+        return Expression.OrElse(
+            BuildBalancedOr(predicates, start, mid),
+            BuildBalancedOr(predicates, mid + 1, end));
     }
 
     private static List<string> NormalizeCollection(IEnumerable<string?>? values)

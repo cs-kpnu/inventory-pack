@@ -1159,6 +1159,285 @@ public sealed class InventoryScopeEvaluatorTests
     }
 
     [Fact]
+    public async Task CreateInventorySessionHandler_AllowsMatchingLegacyAndSingleArray_AndRejectsConflictsOrOversizedLegacy()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var user = new AppUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "admin@kpnu.edu.ua",
+            DisplayName = "Адмін",
+            Role = UserRole.Admin,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var handler = new CreateInventorySessionHandler(db);
+
+        // PR #63 single-selection payload sends matching legacy scalar + 1-element array.
+        var matchingBoth = await handler.HandleAsync(
+            new CreateInventorySessionRequest(
+                "MatchingSingle",
+                ScopeMvo: "Іванчук М.І.",
+                ScopeSubaccount: "1014",
+                ScopeMvos: ["Іванчук М.І."],
+                ScopeSubaccounts: ["1014"]),
+            user.Id);
+        var matchingSession = Assert.IsType<CreateInventorySessionResult.Success>(matchingBoth).Session;
+        Assert.Equal("Іванчук М.І.", matchingSession.ScopeMvo);
+        Assert.Equal("1014", matchingSession.ScopeSubaccount);
+        Assert.Equal(["Іванчук М.І."], matchingSession.ScopeMvos);
+        Assert.Equal(["1014"], matchingSession.ScopeSubaccounts);
+
+        // Case/whitespace-insensitive matching legacy scalar + 1-element array also succeeds.
+        var matchingCaseInsensitive = await handler.HandleAsync(
+            new CreateInventorySessionRequest(
+                "MatchingCaseInsensitive",
+                ScopeMvo: "  Іванчук М.І. ",
+                ScopeSubaccount: " 1014 ",
+                ScopeMvos: ["іванчук м.і."],
+                ScopeSubaccounts: ["1014"]),
+            user.Id);
+        Assert.IsType<CreateInventorySessionResult.Success>(matchingCaseInsensitive);
+
+        // Conflicting ScopeMvo + ScopeMvos cases -> BadRequest.
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(
+            await handler.HandleAsync(
+                new CreateInventorySessionRequest(
+                    "ConflictDifferentMvo",
+                    ScopeMvo: "Іванчук М.І.",
+                    ScopeMvos: ["Петренко О.В."]),
+                user.Id));
+
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(
+            await handler.HandleAsync(
+                new CreateInventorySessionRequest(
+                    "ConflictMultiMvo",
+                    ScopeMvo: "Іванчук М.І.",
+                    ScopeMvos: ["Іванчук М.І.", "Петренко О.В."]),
+                user.Id));
+
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(
+            await handler.HandleAsync(
+                new CreateInventorySessionRequest(
+                    "ConflictBlankArrayMvo",
+                    ScopeMvo: "Іванчук М.І.",
+                    ScopeMvos: ["   "]),
+                user.Id));
+
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(
+            await handler.HandleAsync(
+                new CreateInventorySessionRequest(
+                    "OversizedLegacyMvoWithValidArray",
+                    ScopeMvo: new string('А', MvoNormalizer.MaxLength + 1),
+                    ScopeMvos: ["Іванчук М.І."]),
+                user.Id));
+
+        // Conflicting ScopeSubaccount + ScopeSubaccounts cases -> BadRequest.
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(
+            await handler.HandleAsync(
+                new CreateInventorySessionRequest(
+                    "ConflictDifferentSubaccount",
+                    ScopeSubaccount: "1014",
+                    ScopeSubaccounts: ["1016"]),
+                user.Id));
+
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(
+            await handler.HandleAsync(
+                new CreateInventorySessionRequest(
+                    "ConflictMultiSubaccount",
+                    ScopeSubaccount: "1014",
+                    ScopeSubaccounts: ["1014", "1016"]),
+                user.Id));
+
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(
+            await handler.HandleAsync(
+                new CreateInventorySessionRequest(
+                    "ConflictBlankArraySubaccount",
+                    ScopeSubaccount: "1014",
+                    ScopeSubaccounts: ["   "]),
+                user.Id));
+
+        Assert.IsType<CreateInventorySessionResult.BadRequest>(
+            await handler.HandleAsync(
+                new CreateInventorySessionRequest(
+                    "OversizedLegacySubaccountWithValidArray",
+                    ScopeSubaccount: new string('1', 33),
+                    ScopeSubaccounts: ["1014"]),
+                user.Id));
+    }
+
+    [Fact]
+    public async Task MaxItemsPerDimensionScope_ExecutesBalancedOrOnSqlite_AndParameterizesOnPostgreSql()
+    {
+        const string specialMvo = "O'Brien";
+        const string specialSubaccount = "1014'OR'1'='1";
+
+        var mvos = Enumerable.Range(1, InventoryScope.MaxItemsPerDimension - 1)
+            .Select(i => $"МВО #{i:D3}")
+            .Prepend(specialMvo)
+            .ToList();
+        var subaccounts = Enumerable.Range(1, InventoryScope.MaxItemsPerDimension - 1)
+            .Select(i => $"{1000 + i}")
+            .Prepend(specialSubaccount)
+            .ToList();
+
+        Assert.Equal(InventoryScope.MaxItemsPerDimension, mvos.Count);
+        Assert.Equal(InventoryScope.MaxItemsPerDimension, subaccounts.Count);
+
+        var maxScope = InventoryScope.Create(mvos, subaccounts);
+
+        // 1. Execute 100 × 100 balanced OR queries on SQLite (verifies expression tree depth and exact scoping).
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var sqliteDb = fixture.Db;
+
+        var user = new AppUser
+        {
+            Id = Guid.NewGuid(),
+            Email = "auditor@kpnu.edu.ua",
+            DisplayName = "Аудитор",
+            Role = UserRole.Admin,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        var matchedCode = new CodeGroup { Id = Guid.NewGuid(), Code = "10140901" };
+        var lastBucketCode = new CodeGroup { Id = Guid.NewGuid(), Code = "10140902" };
+        var excludedCode = new CodeGroup { Id = Guid.NewGuid(), Code = "10140903" };
+
+        var matchedEntry = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 1,
+            SourceTitle = "Ноутбук O'Brien",
+            Name = "Ноутбук O'Brien",
+            Unit = "шт",
+            Subaccount = specialSubaccount,
+            Mvo = specialMvo,
+            Quantity = 1m
+        };
+
+        var lastBucketEntry = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 2,
+            SourceTitle = "Стіл останній",
+            Name = "Стіл останній",
+            Unit = "шт",
+            Subaccount = subaccounts[^1],
+            Mvo = mvos[^1],
+            Quantity = 1m
+        };
+
+        var excludedEntry = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 3,
+            SourceTitle = "Поза межами",
+            Name = "Поза межами",
+            Unit = "шт",
+            Subaccount = "9999",
+            Mvo = "Інший МВО",
+            Quantity = 1m
+        };
+
+        var matchedAsset = new Asset
+        {
+            Id = Guid.NewGuid(),
+            CodeGroupId = matchedCode.Id,
+            RequestId = Guid.NewGuid(),
+            RegisteredForMvo = "o'brien",
+            RegisteredFromLedgerEntryId = matchedEntry.Id,
+            AllocatedAt = DateTime.UtcNow
+        };
+
+        var lastBucketAsset = new Asset
+        {
+            Id = Guid.NewGuid(),
+            CodeGroupId = lastBucketCode.Id,
+            RequestId = Guid.NewGuid(),
+            RegisteredForMvo = mvos[^1],
+            RegisteredFromLedgerEntryId = lastBucketEntry.Id,
+            AllocatedAt = DateTime.UtcNow
+        };
+
+        var excludedAsset = new Asset
+        {
+            Id = Guid.NewGuid(),
+            CodeGroupId = excludedCode.Id,
+            RequestId = Guid.NewGuid(),
+            RegisteredForMvo = "Інший МВО",
+            RegisteredFromLedgerEntryId = excludedEntry.Id,
+            AllocatedAt = DateTime.UtcNow
+        };
+
+        sqliteDb.Users.Add(user);
+        sqliteDb.CodeGroups.AddRange(matchedCode, lastBucketCode, excludedCode);
+        sqliteDb.LedgerEntries.AddRange(matchedEntry, lastBucketEntry, excludedEntry);
+        sqliteDb.LedgerEntryCodes.AddRange(
+            new LedgerEntryCode { LedgerEntryId = matchedEntry.Id, CodeGroupId = matchedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = lastBucketEntry.Id, CodeGroupId = lastBucketCode.Id },
+            new LedgerEntryCode { LedgerEntryId = excludedEntry.Id, CodeGroupId = excludedCode.Id });
+        sqliteDb.Assets.AddRange(matchedAsset, lastBucketAsset, excludedAsset);
+        await sqliteDb.SaveChangesAsync();
+
+        var inScopeEntryIds = await InventoryScopeEvaluator
+            .ApplyLedgerEntryScope(sqliteDb.LedgerEntries.AsNoTracking(), maxScope)
+            .Select(e => e.Id)
+            .ToListAsync();
+        Assert.Equal(2, inScopeEntryIds.Count);
+        Assert.Contains(matchedEntry.Id, inScopeEntryIds);
+        Assert.Contains(lastBucketEntry.Id, inScopeEntryIds);
+
+        var inScopeAssetCount = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
+            sqliteDb,
+            maxScope,
+            CancellationToken.None);
+        Assert.Equal(2, inScopeAssetCount);
+
+        var createdSession = Assert.IsType<CreateInventorySessionResult.Success>(
+            await new CreateInventorySessionHandler(sqliteDb).HandleAsync(
+                new CreateInventorySessionRequest("Max 100x100", ScopeMvos: mvos, ScopeSubaccounts: subaccounts),
+                user.Id)).Session;
+        Assert.Equal(2, createdSession.RegisteredInScopeAssets);
+
+        var report = await new InventoryReportBuilder(sqliteDb).BuildAsync(
+            createdSession.Id,
+            new InventoryReportOptions());
+        Assert.NotNull(report);
+        Assert.Equal(2, report.Summary.TotalInScopeItems);
+        Assert.Equal(2, report.Summary.TotalRegisteredTags);
+
+        // 2. Verify PostgreSQL translation & parameterization for 100 × 100 balanced OR queries.
+        var pgOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql("Host=localhost;Database=inventory_pack_test;Username=postgres;Password=postgres")
+            .Options;
+        using var pgDb = new AppDbContext(pgOptions);
+
+        var pgLedgerSql = InventoryScopeEvaluator
+            .ApplyLedgerEntryScope(pgDb.LedgerEntries.AsNoTracking(), maxScope)
+            .ToQueryString();
+        AssertMultiParameterizedOr(
+            pgLedgerSql,
+            minEqualsCalls: InventoryScope.MaxItemsPerDimension * 2,
+            minDistinctParameters: InventoryScope.MaxItemsPerDimension * 2);
+        AssertParameterizedSpecialValues(pgLedgerSql, specialMvo, specialSubaccount);
+
+        var pgAssetsSql = InventoryScopeEvaluator
+            .BuildRegisteredInScopeAssetsQuery(pgDb, maxScope)
+            .ToQueryString();
+        AssertMultiParameterizedOr(
+            pgAssetsSql,
+            minEqualsCalls: (InventoryScope.MaxItemsPerDimension * 2) + 1,
+            minDistinctParameters: InventoryScope.MaxItemsPerDimension * 2);
+        AssertParameterizedSpecialValues(pgAssetsSql, specialMvo, specialSubaccount);
+    }
+
+    [Fact]
     public void MultiScopeQueries_TranslateCleanlyForPostgreSql()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
@@ -1191,6 +1470,26 @@ public sealed class InventoryScopeEvaluatorTests
             .WhereEqualsAnyIgnoreCase(db.Assets.AsNoTracking(), a => a.RegisteredForMvo, multiMvoOnlyScope.Mvos, checkNotNull: true)
             .ToQueryString();
         AssertMultiParameterizedOr(reportAssetsSql, minEqualsCalls: 2, minDistinctParameters: 2);
+    }
+
+    private static void AssertParameterizedSpecialValues(string queryString, string specialMvo, string specialSubaccount)
+    {
+        var (header, body) = SplitQueryString(queryString);
+        Assert.Contains(specialMvo, header, StringComparison.Ordinal);
+        Assert.Contains(specialSubaccount, header, StringComparison.Ordinal);
+
+        Assert.DoesNotContain(specialMvo, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(specialMvo.Replace("'", "''", StringComparison.Ordinal), body, StringComparison.Ordinal);
+        Assert.DoesNotContain(specialSubaccount, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(specialSubaccount.Replace("'", "''", StringComparison.Ordinal), body, StringComparison.Ordinal);
+    }
+
+    private static (string Header, string Body) SplitQueryString(string queryString)
+    {
+        var lines = queryString.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var headerLines = lines.TakeWhile(l => l.StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(l));
+        var bodyLines = lines.SkipWhile(l => l.StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(l));
+        return (string.Join('\n', headerLines), string.Join('\n', bodyLines));
     }
 
     private static void AssertMultiParameterizedOr(string sql, int minEqualsCalls, int minDistinctParameters)

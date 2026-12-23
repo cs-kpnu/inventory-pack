@@ -45,6 +45,40 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
                 $"Кількість обраних субрахунків не може перевищувати {InventoryScope.MaxItemsPerDimension}.");
         }
 
+        var normalizedLegacyMvo = MvoNormalizer.Normalize(request.ScopeMvo);
+        if (normalizedLegacyMvo is { Length: > MvoNormalizer.MaxLength })
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Поле МВО не може перевищувати {MvoNormalizer.MaxLength} символів.");
+        }
+
+        var normalizedLegacySubaccount = MvoNormalizer.Normalize(request.ScopeSubaccount);
+        if (normalizedLegacySubaccount is { Length: > MaxSubaccountLength })
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Поле субрахунку не може перевищувати {MaxSubaccountLength} символів.");
+        }
+
+        if (normalizedLegacyMvo is not null && request.ScopeMvos is { Count: > 0 })
+        {
+            var normalizedArrayMvos = InventoryScope.NormalizeList(request.ScopeMvos);
+            if (normalizedArrayMvos.Count != 1 || !MvoNormalizer.Equals(normalizedArrayMvos[0], normalizedLegacyMvo))
+            {
+                return new CreateInventorySessionResult.BadRequest(
+                    "Поля scopeMvo та scopeMvos не можуть суперечити одне одному.");
+            }
+        }
+
+        if (normalizedLegacySubaccount is not null && request.ScopeSubaccounts is { Count: > 0 })
+        {
+            var normalizedArraySubaccounts = InventoryScope.NormalizeList(request.ScopeSubaccounts);
+            if (normalizedArraySubaccounts.Count != 1 || !MvoNormalizer.Equals(normalizedArraySubaccounts[0], normalizedLegacySubaccount))
+            {
+                return new CreateInventorySessionResult.BadRequest(
+                    "Поля scopeSubaccount та scopeSubaccounts не можуть суперечити одне одному.");
+            }
+        }
+
         var scope = InventoryScope.Create(
             request.ScopeMvos,
             request.ScopeSubaccounts,

@@ -80,13 +80,8 @@ public sealed class InventoryReportBuilder(AppDbContext db)
                 e.Codes.Select(c => new LedgerCodeProjection(c.CodeGroupId, c.CodeGroup.Code)).ToList()))
             .ToListAsync(ct);
 
-        var inScopeCodeGroupIds = inScopeEntries
-            .SelectMany(e => e.Codes.Select(c => c.CodeGroupId))
-            .Distinct()
-            .ToList();
-
         var registeredAssets = await LoadInScopeRegisteredAssetsAsync(
-            inScopeCodeGroupIds,
+            inScopeEntries,
             scope,
             ct);
 
@@ -342,29 +337,17 @@ public sealed class InventoryReportBuilder(AppDbContext db)
     }
 
     private async Task<List<RegisteredAssetProjection>> LoadInScopeRegisteredAssetsAsync(
-        List<Guid> inScopeCodeGroupIds,
+        List<InScopeLedgerEntryProjection> inScopeEntries,
         InventoryScope scope,
         CancellationToken ct)
     {
-        if (inScopeCodeGroupIds.Count == 0)
+        if (inScopeEntries.Count == 0)
         {
             return [];
         }
 
-        var query = db.Assets
-            .AsNoTracking()
-            .Where(a => inScopeCodeGroupIds.Contains(a.CodeGroupId));
-
-        if (scope.HasMvos)
-        {
-            query = InventoryScope.WhereEqualsAnyIgnoreCase(
-                query,
-                a => a.RegisteredForMvo,
-                scope.Mvos,
-                checkNotNull: true);
-        }
-
-        return await query
+        return await InventoryScopeEvaluator
+            .BuildRegisteredInScopeAssetsQuery(db, scope)
             .Select(a => new RegisteredAssetProjection(
                 a.Id,
                 a.CodeGroupId,
