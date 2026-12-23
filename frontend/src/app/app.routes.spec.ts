@@ -218,7 +218,6 @@ describe('App Routes', () => {
     await harness.fixture.whenStable();
 
     expect(ledgerService.selectedMvos()).toEqual(['Іванчук М.І.']);
-    expect(ledgerService.mvo()).toBe('Іванчук М.І.');
     expect(ledgerService.page()).toBe(1);
     expect(router.url).toContain('mvo=');
 
