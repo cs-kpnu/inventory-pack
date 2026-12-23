@@ -56,13 +56,20 @@ describe('D3 Shared Primitives (PR #7A)', () => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace' }));
       expect(emitted.length).toBe(emitCountBefore);
 
-      // Backspace on empty input removes last selected chip
+      // Backspace on empty input removes last selected chip, ignoring key auto-repeat
       fixture.componentRef.setInput('selected', ['А', 'Б']);
       input.value = '';
       input.dispatchEvent(new Event('input'));
       fixture.detectChanges();
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace' }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', repeat: true }));
+      expect(emitted.at(-1)).toEqual(['косінов с.в.', 'Іванчук М.І.']);
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', repeat: false }));
       expect(emitted.at(-1)).toEqual(['А']);
+
+      // Enter inside search input prevents enclosing form submission
+      const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
+      input.dispatchEvent(enterEvent);
+      expect(enterEvent.defaultPrevented).toBe(true);
 
       // Clear all resets query and emits []
       input.value = 'abc';
@@ -70,6 +77,107 @@ describe('D3 Shared Primitives (PR #7A)', () => {
       fixture.componentInstance.clearAll();
       expect(fixture.componentInstance.query()).toBe('');
       expect(emitted.at(-1)).toEqual([]);
+    });
+
+    it('displays option labels on chips, preserves focus on clear/remove while open, syncs rejected checkbox toggles, and navigates options with arrows', () => {
+      TestBed.configureTestingModule({ imports: [D3MultiSelect] });
+      const fixture = TestBed.createComponent(D3MultiSelect);
+      document.body.appendChild(fixture.nativeElement);
+      const docEscSpy = vi.fn();
+      document.addEventListener('keydown', docEscSpy);
+
+      try {
+        fixture.componentRef.setInput('label', 'Рахунок');
+        fixture.componentRef.setInput('options', [
+          { value: '1014', label: '1014 — Машини та обладнання', count: 10 },
+          { value: '1113', label: '1113 — Малоцінні предмети', count: 5 },
+          { value: '1122', label: '1122 — Бібліотечні фонди', count: 2 },
+        ]);
+        fixture.componentRef.setInput('selected', ['1014', '1113']);
+        fixture.detectChanges();
+
+        // Chips render option.label and aria-label uses option.label
+        const chipLabels = Array.from(
+          fixture.nativeElement.querySelectorAll('[data-ms-chip] > span') as NodeListOf<HTMLElement>,
+        ).map((el) => el.textContent?.trim());
+        expect(chipLabels).toEqual([
+          '1014 — Машини та обладнання',
+          '1113 — Малоцінні предмети',
+        ]);
+        expect(
+          fixture.nativeElement.querySelector(
+            'button[aria-label="Видалити 1014 — Машини та обладнання"]',
+          ),
+        ).not.toBeNull();
+        expect(
+          fixture.nativeElement.querySelector('button[aria-label="Скинути Рахунок"]'),
+        ).not.toBeNull();
+
+        const input = fixture.nativeElement.querySelector('input[type="text"]') as HTMLInputElement;
+        fixture.componentInstance.openAndFocus();
+        fixture.detectChanges();
+        expect(input.getAttribute('aria-controls')).toBe(fixture.componentInstance.panelId);
+
+        // ArrowDown from search input moves focus into first checkbox; ArrowDown/ArrowUp navigate options
+        const checkboxes = Array.from(
+          fixture.nativeElement.querySelectorAll(
+            '[data-ms-option] input[type="checkbox"]',
+          ) as NodeListOf<HTMLInputElement>,
+        );
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        expect(document.activeElement).toBe(checkboxes[0]);
+        checkboxes[0].dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+        );
+        expect(document.activeElement).toBe(checkboxes[1]);
+        checkboxes[1].dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+        );
+        expect(document.activeElement).toBe(checkboxes[0]);
+        checkboxes[0].dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+        );
+        expect(document.activeElement).toBe(input);
+
+        // If parent caps/rejects a selection change (e.g. MAX_FILTER_VALUES = 100), native checkbox snaps back to unchecked
+        checkboxes[2].checked = true;
+        checkboxes[2].dispatchEvent(new Event('change'));
+        fixture.detectChanges();
+        expect(checkboxes[2].checked).toBe(false);
+
+        // Clicking chip remove or Скинути while open keeps focus on input so subsequent Escape is caught locally
+        const removeFirstBtn = fixture.nativeElement.querySelector(
+          'button[aria-label="Видалити 1014 — Машини та обладнання"]',
+        ) as HTMLButtonElement;
+        removeFirstBtn.focus();
+        removeFirstBtn.click();
+        fixture.componentRef.setInput('selected', ['1113']);
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(true);
+        expect(document.activeElement).toBe(input);
+
+        const resetBtn = fixture.nativeElement.querySelector(
+          'button[aria-label="Скинути Рахунок"]',
+        ) as HTMLButtonElement;
+        resetBtn.focus();
+        resetBtn.click();
+        fixture.componentRef.setInput('selected', []);
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(true);
+        expect(document.activeElement).toBe(input);
+
+        input.value = 'тимчасовий запит';
+        input.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(false);
+        expect(fixture.componentInstance.query()).toBe('');
+        expect(docEscSpy).not.toHaveBeenCalled();
+      } finally {
+        document.removeEventListener('keydown', docEscSpy);
+        fixture.nativeElement.remove();
+      }
     });
 
     it('closes on Escape from checkbox without bubbling to document, focuses input without reopening, and closes on focusout/outside click', () => {
@@ -232,10 +340,38 @@ describe('D3 Shared Primitives (PR #7A)', () => {
       expect(fixture.componentInstance.safePageSize()).toBe(1);
       expect(fixture.componentInstance.totalPages()).toBe(1);
       expect(fixture.componentInstance.currentPage()).toBe(1);
+      // Out-of-range page (page=5 when totalPages=1) does not falsely mark page 1 active and allows clicking page 1 to recover
       const activeBtn = fixture.nativeElement.querySelector(
         '[data-page-number][aria-current="page"]',
       ) as HTMLButtonElement | null;
-      expect(activeBtn?.textContent?.trim()).toBe('1');
+      expect(activeBtn).toBeNull();
+
+      const recoveredPages: number[] = [];
+      const recoverySub = fixture.componentInstance.pageChange.subscribe((p) =>
+        recoveredPages.push(p),
+      );
+      (fixture.nativeElement.querySelector('[data-page-number]') as HTMLButtonElement).click();
+      expect(recoveredPages).toEqual([1]);
+      recoverySub.unsubscribe();
+
+      // Out-of-range page=99 with totalCount=50, pageSize=25 (totalPages=2) allows clicking clamped last page 2
+      fixture.componentRef.setInput('pageSize', 25);
+      fixture.componentRef.setInput('totalCount', 50);
+      fixture.componentRef.setInput('page', 99);
+      fixture.detectChanges();
+      const recoverLastSpy = vi.fn();
+      const recoverLastSub = fixture.componentInstance.pageChange.subscribe(recoverLastSpy);
+      const lastPageBtn = fixture.nativeElement.querySelectorAll(
+        '[data-page-number]',
+      )[1] as HTMLButtonElement;
+      lastPageBtn.click();
+      expect(recoverLastSpy).toHaveBeenCalledWith(2);
+      recoverLastSub.unsubscribe();
+
+      // Defensive NaN/Infinity guards
+      fixture.componentRef.setInput('totalCount', Number.NaN);
+      fixture.detectChanges();
+      expect(fixture.componentInstance.totalPages()).toBe(1);
 
       // When dimmed, all page & size buttons are disabled and methods do not emit
       fixture.componentRef.setInput('pageSize', 25);
@@ -250,14 +386,19 @@ describe('D3 Shared Primitives (PR #7A)', () => {
       const sizeBtns = Array.from(
         fixture.nativeElement.querySelectorAll('[data-page-size]') as NodeListOf<HTMLButtonElement>,
       );
+      const prevBtn = fixture.nativeElement.querySelector('[data-page-prev]') as HTMLButtonElement;
+      const nextBtn = fixture.nativeElement.querySelector('[data-page-next]') as HTMLButtonElement;
       expect(pageBtns.every((b) => b.disabled)).toBe(true);
       expect(sizeBtns.every((b) => b.disabled)).toBe(true);
+      expect(prevBtn.disabled).toBe(true);
+      expect(nextBtn.disabled).toBe(true);
 
       const pageSpy = vi.fn();
       const sizeSpy = vi.fn();
       fixture.componentInstance.pageChange.subscribe(pageSpy);
       fixture.componentInstance.pageSizeChange.subscribe(sizeSpy);
       fixture.componentInstance.goToPage(3);
+      fixture.componentInstance.goToPage(Number.NaN);
       fixture.componentInstance.selectPageSize(50);
       expect(pageSpy).not.toHaveBeenCalled();
       expect(sizeSpy).not.toHaveBeenCalled();
@@ -387,6 +528,48 @@ describe('D3 Shared Primitives (PR #7A)', () => {
       expect(markSpy).toHaveBeenCalledWith(true);
       expect(markSpy).toHaveBeenCalledWith(false);
       expect(clearSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('focuses first enabled menuitem on render, supports ArrowDown/ArrowUp/Home/End skipping disabled items, and stops arrow propagation', () => {
+      TestBed.configureTestingModule({ imports: [CatalogContextMenu] });
+      const fixture = TestBed.createComponent(CatalogContextMenu);
+      document.body.appendChild(fixture.nativeElement);
+      const windowKeySpy = vi.fn();
+      window.addEventListener('keydown', windowKeySpy);
+
+      try {
+        fixture.componentRef.setInput('selectedCodeCount', 0);
+        fixture.componentRef.setInput('selectedAssetCount', 2);
+        fixture.componentRef.setInput('printSelectionReady', false);
+        fixture.detectChanges();
+
+        const menu = fixture.nativeElement.querySelector('[role="menu"]') as HTMLElement;
+        const items = Array.from(
+          fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>,
+        );
+        // items: [0]=Друк етикеток (enabled), [1]=Позначити (disabled), [2]=Зняти (disabled), [3]=Скинути вибір (enabled)
+        expect(document.activeElement).toBe(items[0]);
+
+        // ArrowDown skips disabled items [1] and [2] -> lands on [3]
+        menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        expect(document.activeElement).toBe(items[3]);
+        expect(windowKeySpy).not.toHaveBeenCalled();
+
+        // ArrowDown wraps back to [0]
+        menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        expect(document.activeElement).toBe(items[0]);
+
+        // End jumps to last enabled [3], Home jumps to first enabled [0], ArrowUp wraps to [3]
+        menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+        expect(document.activeElement).toBe(items[3]);
+        menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+        expect(document.activeElement).toBe(items[0]);
+        menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+        expect(document.activeElement).toBe(items[3]);
+      } finally {
+        window.removeEventListener('keydown', windowKeySpy);
+        fixture.nativeElement.remove();
+      }
     });
   });
 });

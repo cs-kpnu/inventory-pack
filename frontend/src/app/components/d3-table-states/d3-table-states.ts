@@ -22,6 +22,12 @@ import { LucideRotateCw, LucideWifiOff } from '@lucide/angular';
         background-size: 800px 100%;
         animation: d3-shimmer 1.4s ease-in-out infinite;
       }
+
+      @media (prefers-reduced-motion: reduce) {
+        .d3-skel {
+          animation: none;
+        }
+      }
     `,
   ],
   template: `

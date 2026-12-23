@@ -79,9 +79,9 @@ type PageToken = number | 'ellipsis-left' | 'ellipsis-right';
             } @else {
               <button
                 (click)="goToPage(token)"
-                [attr.aria-current]="token === currentPage() ? 'page' : null"
+                [attr.aria-current]="token === normalizedPage() ? 'page' : null"
                 [class]="
-                  token === currentPage()
+                  token === normalizedPage()
                     ? 'bg-[#171717] text-white font-semibold'
                     : 'text-[#525252] hover:bg-[#EFEFEF]'
                 "
@@ -155,15 +155,21 @@ export class D3Pagination {
     return Number.isFinite(raw) && raw >= 1 ? Math.trunc(raw) : 1;
   });
 
+  readonly safeTotalCount = computed(() => {
+    const raw = this.totalCount();
+    return Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : 0;
+  });
+
   readonly totalPages = computed(() =>
-    Math.max(1, Math.ceil(Math.max(0, this.totalCount()) / this.safePageSize())),
+    Math.max(1, Math.ceil(this.safeTotalCount() / this.safePageSize())),
   );
 
-  readonly currentPage = computed(() => {
+  readonly normalizedPage = computed(() => {
     const raw = this.page();
-    const normalized = Number.isFinite(raw) ? Math.trunc(raw) : 1;
-    return Math.max(1, Math.min(normalized, this.totalPages()));
+    return Number.isFinite(raw) ? Math.max(1, Math.trunc(raw)) : 1;
   });
+
+  readonly currentPage = computed(() => Math.min(this.normalizedPage(), this.totalPages()));
 
   readonly pageTokens = computed<PageToken[]>(() => {
     const total = this.totalPages();
@@ -194,11 +200,11 @@ export class D3Pagination {
   });
 
   goToPage(next: number): void {
-    if (this.dimmed()) {
+    if (this.dimmed() || !Number.isFinite(next)) {
       return;
     }
-    const clamped = Math.max(1, Math.min(next, this.totalPages()));
-    if (clamped !== this.currentPage()) {
+    const clamped = Math.max(1, Math.min(Math.trunc(next), this.totalPages()));
+    if (clamped !== this.normalizedPage()) {
       this.pageChange.emit(clamped);
     }
   }

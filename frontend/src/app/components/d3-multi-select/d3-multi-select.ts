@@ -47,6 +47,8 @@ let nextMultiSelectId = 0;
         @if (uniqueSelected().length > 0) {
           <button
             (click)="clearAll()"
+            (mousedown)="$event.preventDefault()"
+            [attr.aria-label]="'Скинути ' + label()"
             class="text-xs text-[#737373] hover:text-[#171717] underline cursor-pointer whitespace-nowrap"
             type="button"
           >
@@ -66,10 +68,11 @@ let nextMultiSelectId = 0;
             class="inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded bg-[#F5F5F5] border border-[#E5E5E5] text-xs font-medium text-[#171717]"
             data-ms-chip
           >
-            <span class="truncate">{{ item.value }}</span>
+            <span class="truncate">{{ item.label }}</span>
             <button
               (click)="removeValue(item.value, $event)"
-              [attr.aria-label]="'Видалити ' + item.value"
+              (mousedown)="$event.preventDefault()"
+              [attr.aria-label]="'Видалити ' + item.label"
               class="text-[#737373] hover:text-[#171717] cursor-pointer shrink-0 inline-flex items-center"
               type="button"
             >
@@ -80,14 +83,15 @@ let nextMultiSelectId = 0;
 
         <input
           #searchInput
+          [attr.aria-controls]="open() ? panelId : null"
           [id]="inputId"
           [placeholder]="uniqueSelected().length > 0 ? 'Додати…' : placeholder()"
           [value]="query()"
           (focus)="onInputFocus()"
           (input)="onQueryInput($event)"
-          (keydown.backspace)="onBackspace()"
+          (keydown)="onInputKeydown($event)"
           autocomplete="off"
-          class="flex-1 min-w-[75px] text-sm outline-none bg-transparent text-[#171717] placeholder-[#737373]"
+          class="flex-1 min-w-[75px] text-base md:text-sm outline-none bg-transparent text-[#171717] placeholder-[#737373]"
           type="text"
         />
       </div>
@@ -96,7 +100,7 @@ let nextMultiSelectId = 0;
         <div
           [attr.aria-label]="label()"
           [id]="panelId"
-          (click)="$event.stopPropagation()"
+          (keydown)="onPanelKeydown($event)"
           class="absolute left-0 right-0 top-full mt-1 z-40 rounded-md border border-[#E5E5E5] bg-white shadow-lg max-h-44 overflow-y-auto p-1 space-y-0.5"
           data-ms-panel
           role="group"
@@ -118,7 +122,7 @@ let nextMultiSelectId = 0;
                 data-ms-option
               >
                 <input
-                  (change)="toggleValue(opt.value)"
+                  (change)="toggleValue(opt.value, $event)"
                   [checked]="checked"
                   class="h-4 w-4 accent-[#171717] cursor-pointer shrink-0"
                   type="checkbox"
@@ -156,13 +160,25 @@ export class D3MultiSelect {
   readonly open = signal(false);
   readonly query = signal('');
 
-  private readonly elRef = inject(ElementRef<HTMLElement>);
+  private readonly elRef = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
   private suppressNextFocusOpen = false;
 
+  private readonly labelByKey = computed(() => {
+    const map = new Map<string, string>();
+    for (const opt of this.options()) {
+      const key = opt.value.trim().toLowerCase();
+      if (key && !map.has(key)) {
+        map.set(key, opt.label);
+      }
+    }
+    return map;
+  });
+
   readonly uniqueSelected = computed(() => {
+    const labels = this.labelByKey();
     const seen = new Set<string>();
-    const result: { key: string; value: string }[] = [];
+    const result: { key: string; value: string; label: string }[] = [];
     for (const raw of this.selected()) {
       const trimmed = raw.trim();
       if (!trimmed) {
@@ -171,7 +187,7 @@ export class D3MultiSelect {
       const key = trimmed.toLowerCase();
       if (!seen.has(key)) {
         seen.add(key);
-        result.push({ key, value: trimmed });
+        result.push({ key, value: trimmed, label: labels.get(key) ?? trimmed });
       }
     }
     return result;
@@ -216,7 +232,61 @@ export class D3MultiSelect {
     }
   }
 
-  onBackspace(): void {
+  onInputKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      return;
+    }
+    if (event.key === 'Backspace') {
+      this.onBackspace(event);
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!this.open()) {
+        this.open.set(true);
+        return;
+      }
+      this.focusOptionCheckbox(0);
+      return;
+    }
+    if (event.key === 'ArrowUp' && this.open()) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.focusOptionCheckbox(-1);
+    }
+  }
+
+  onPanelKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const checkboxes = this.getOptionCheckboxes();
+    if (checkboxes.length === 0) {
+      return;
+    }
+    const activeIndex = checkboxes.indexOf(document.activeElement as HTMLInputElement);
+    if (event.key === 'ArrowDown') {
+      const nextIndex = activeIndex < 0 ? 0 : (activeIndex + 1) % checkboxes.length;
+      checkboxes[nextIndex].focus();
+    } else if (activeIndex <= 0) {
+      this.focusInputWithoutReopen();
+    } else {
+      checkboxes[activeIndex - 1].focus();
+    }
+  }
+
+  onBackspace(event?: Event): void {
+    if (event instanceof KeyboardEvent && event.repeat) {
+      return;
+    }
     const current = this.uniqueSelected();
     if (this.query().length > 0 || current.length === 0) {
       return;
@@ -224,14 +294,18 @@ export class D3MultiSelect {
     this.selectedChange.emit(current.slice(0, -1).map((item) => item.value));
   }
 
-  toggleValue(value: string): void {
+  toggleValue(value: string, event?: Event): void {
     const trimmed = value.trim();
+    const wasSelected = trimmed ? this.isSelected(trimmed) : false;
+    if (event?.target instanceof HTMLInputElement) {
+      event.target.checked = wasSelected;
+    }
     if (!trimmed) {
       return;
     }
     const key = trimmed.toLowerCase();
     const current = this.uniqueSelected();
-    if (this.isSelected(trimmed)) {
+    if (wasSelected) {
       this.selectedChange.emit(current.filter((item) => item.key !== key).map((item) => item.value));
     } else {
       this.selectedChange.emit([...current.map((item) => item.value), trimmed]);
@@ -240,17 +314,25 @@ export class D3MultiSelect {
 
   removeValue(value: string, event: MouseEvent): void {
     event.stopPropagation();
+    const wasOpen = this.open();
     const key = value.trim().toLowerCase();
     this.selectedChange.emit(
       this.uniqueSelected()
         .filter((item) => item.key !== key)
         .map((item) => item.value),
     );
+    if (wasOpen) {
+      this.focusInputWithoutReopen();
+    }
   }
 
   clearAll(): void {
+    const wasOpen = this.open();
     this.query.set('');
     this.selectedChange.emit([]);
+    if (wasOpen) {
+      this.focusInputWithoutReopen();
+    }
   }
 
   onFocusOut(event: FocusEvent): void {
@@ -259,7 +341,7 @@ export class D3MultiSelect {
     }
     const nextTarget = event.relatedTarget as Node | null;
     if (nextTarget && !this.elRef.nativeElement.contains(nextTarget)) {
-      this.open.set(false);
+      this.closeDropdown();
     }
   }
 
@@ -267,8 +349,33 @@ export class D3MultiSelect {
     if (!this.open()) {
       return;
     }
-    event.stopPropagation();
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    this.closeDropdown();
+    this.focusInputWithoutReopen();
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.open()) {
+      return;
+    }
+    const host = this.elRef.nativeElement;
+    const target = event.target as Node | null;
+    const clickedInside =
+      (typeof event.composedPath === 'function' && event.composedPath().includes(host)) ||
+      (target !== null && host.contains(target));
+    if (!clickedInside) {
+      this.closeDropdown();
+    }
+  }
+
+  private closeDropdown(): void {
     this.open.set(false);
+    this.query.set('');
+  }
+
+  private focusInputWithoutReopen(): void {
     const inputEl = this.searchInput()?.nativeElement;
     if (inputEl && document.activeElement !== inputEl) {
       this.suppressNextFocusOpen = true;
@@ -280,14 +387,20 @@ export class D3MultiSelect {
     }
   }
 
-  @HostListener('document:click', ['$event'])
-  onDocumentClick(event: MouseEvent): void {
-    if (!this.open()) {
+  private getOptionCheckboxes(): HTMLInputElement[] {
+    return Array.from(
+      this.elRef.nativeElement.querySelectorAll<HTMLInputElement>(
+        '[data-ms-option] input[type="checkbox"]',
+      ),
+    );
+  }
+
+  private focusOptionCheckbox(index: number): void {
+    const checkboxes = this.getOptionCheckboxes();
+    if (checkboxes.length === 0) {
       return;
     }
-    const target = event.target as Node | null;
-    if (target && !this.elRef.nativeElement.contains(target)) {
-      this.open.set(false);
-    }
+    const target = index < 0 ? checkboxes[checkboxes.length - 1] : checkboxes[index];
+    target?.focus();
   }
 }
