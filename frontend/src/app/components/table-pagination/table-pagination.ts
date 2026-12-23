@@ -4,7 +4,7 @@ import { LucideChevronLeft, LucideChevronRight } from '@lucide/angular';
 type PageToken = number | 'ellipsis-left' | 'ellipsis-right';
 
 @Component({
-  selector: 'app-d3-pagination',
+  selector: 'app-table-pagination',
   imports: [LucideChevronLeft, LucideChevronRight],
   host: {
     class: 'block',
@@ -46,7 +46,7 @@ type PageToken = number | 'ellipsis-left' | 'ellipsis-right';
         </div>
       </div>
 
-      <!-- Desktop PG4 footer (>= 768px) -->
+      <!-- Desktop footer (>= 768px) -->
       <div class="hidden md:flex flex-wrap items-center justify-between gap-3 px-4 lg:px-5 py-2.5">
         <span class="whitespace-nowrap">
           Показано
@@ -138,7 +138,7 @@ type PageToken = number | 'ellipsis-left' | 'ellipsis-right';
     </nav>
   `,
 })
-export class D3Pagination {
+export class TablePagination {
   readonly page = input.required<number>();
   readonly pageSize = input.required<number>();
   readonly totalCount = input.required<number>();

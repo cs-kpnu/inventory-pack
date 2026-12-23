@@ -7,7 +7,7 @@ import { ExcelImportProgress } from '../../services/asset-import.service';
   imports: [LucideFile],
   styles: [
     `
-      @keyframes d3-pulse-bar {
+      @keyframes upload-pulse-bar {
         0%,
         100% {
           opacity: 0.45;
@@ -17,12 +17,12 @@ import { ExcelImportProgress } from '../../services/asset-import.service';
         }
       }
 
-      .d3-animate-bar {
-        animation: d3-pulse-bar 1.1s ease-in-out infinite;
+      .upload-animate-bar {
+        animation: upload-pulse-bar 1.1s ease-in-out infinite;
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .d3-animate-bar {
+        .upload-animate-bar {
           animation: none;
         }
       }
@@ -59,7 +59,7 @@ import { ExcelImportProgress } from '../../services/asset-import.service';
         <div
           [class.bg-[#059669]]="p.stage === 'done'"
           [class.bg-[#171717]]="p.stage !== 'done'"
-          [class.d3-animate-bar]="p.stage === 'processing'"
+          [class.upload-animate-bar]="p.stage === 'processing'"
           [style.width.%]="p.percent"
           class="h-full transition-all duration-200"
         ></div>

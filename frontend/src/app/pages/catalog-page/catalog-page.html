@@ -151,9 +151,9 @@
         ledgerService.entries().length === 0 &&
         !ledgerService.error()
       ) {
-        <app-d3-table-skeleton />
+        <app-table-skeleton />
       } @else if (ledgerService.error(); as error) {
-        <app-d3-error-state
+        <app-table-error-state
           (retry)="ledgerService.loadEntries()"
           [message]="error"
         />
@@ -260,9 +260,9 @@
         />
       }
 
-      <!-- Footer Pagination (PG4) -->
+      <!-- Footer Pagination -->
       @if (showPagination()) {
-        <app-d3-pagination
+        <app-table-pagination
           (pageChange)="ledgerService.setPage($event)"
           (pageSizeChange)="ledgerService.setPageSize($event)"
           [dimmed]="ledgerService.loading()"
@@ -275,7 +275,7 @@
       }
     </div>
 
-    <!-- Right Filter Sidebar (FS1) -->
+    <!-- Right Filter Sidebar -->
     @if (sidebarOpen()) {
       <aside
         aria-label="Фільтри каталогу"
@@ -283,12 +283,12 @@
         data-filter-sidebar
         id="catalog-filter-sidebar"
       >
-        <app-d3-filter-sidebar
+        <app-filter-sidebar
           (closePanel)="closeSidebar()"
           (resetAll)="resetFilters()"
           [activeCount]="ledgerService.activeFilterCount()"
         >
-          <!-- Status Radio Group (ST2) -->
+          <!-- Status Radio Group -->
           <div class="space-y-2">
             <div class="text-xs font-semibold uppercase tracking-wider text-[#525252]">
               Статус реєстрації
@@ -340,7 +340,7 @@
 
           <div class="border-t border-[#E5E5E5]"></div>
 
-          <app-d3-multi-select
+          <app-multi-select
             (selectedChange)="onMvosChange($event)"
             [loading]="ledgerService.mvosLoading()"
             [options]="mvoOptions()"
@@ -349,7 +349,7 @@
             placeholder="Пошук МВО…"
           />
 
-          <app-d3-multi-select
+          <app-multi-select
             (selectedChange)="onSubaccountsChange($event)"
             [loading]="ledgerService.subaccountsLoading()"
             [mono]="true"
@@ -358,12 +358,12 @@
             label="Рахунок"
             placeholder="Пошук рахунку…"
           />
-        </app-d3-filter-sidebar>
+        </app-filter-sidebar>
       </aside>
     }
   </div>
 
-  <!-- Floating Right-Click Context Menu (CM3) -->
+  <!-- Floating Right-Click Context Menu -->
   @if (clampedContextMenu(); as menuPos) {
     <div
       #floatingContextMenu

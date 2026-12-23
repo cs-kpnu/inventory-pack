@@ -36,13 +36,13 @@ import {
 } from '../../models/rejected-row.model';
 import { RejectedRowsApiService } from '../../services/rejected-rows-api.service';
 import { AssetImportService } from '../../services/asset-import.service';
-import { D3FilterSidebar } from '../../components/d3-filter-sidebar/d3-filter-sidebar';
+import { FilterSidebar } from '../../components/filter-sidebar/filter-sidebar';
 import {
-  D3MultiSelect,
-  D3MultiSelectOption,
-} from '../../components/d3-multi-select/d3-multi-select';
-import { D3Pagination } from '../../components/d3-pagination/d3-pagination';
-import { D3ErrorState, D3TableSkeleton } from '../../components/d3-table-states/d3-table-states';
+  MultiSelect,
+  MultiSelectOption,
+} from '../../components/multi-select/multi-select';
+import { TablePagination } from '../../components/table-pagination/table-pagination';
+import { TableErrorState, TableSkeleton } from '../../components/table-states/table-states';
 import { DesktopOnlyGate } from '../../components/desktop-only-gate/desktop-only-gate';
 
 interface ReasonRadioOption {
@@ -83,11 +83,11 @@ const SORT_DIR_BY_LOWER = new Map<string, RejectedRowSortDirection>([
   imports: [
     DecimalPipe,
     DesktopOnlyGate,
-    D3FilterSidebar,
-    D3MultiSelect,
-    D3Pagination,
-    D3TableSkeleton,
-    D3ErrorState,
+    FilterSidebar,
+    MultiSelect,
+    TablePagination,
+    TableSkeleton,
+    TableErrorState,
     LucideSearch,
     LucideX,
     LucideRotateCw,
@@ -192,7 +192,7 @@ export class RejectedRowsPage {
       (this.totalRejectedCount() > 0 || this.hasActiveFilters()),
   );
 
-  readonly mvoOptions = computed<D3MultiSelectOption[]>(() =>
+  readonly mvoOptions = computed<MultiSelectOption[]>(() =>
     this.mvos().map((item) => ({
       value: item.mvo,
       label: item.mvo,
@@ -200,7 +200,7 @@ export class RejectedRowsPage {
     })),
   );
 
-  readonly subaccountOptions = computed<D3MultiSelectOption[]>(() =>
+  readonly subaccountOptions = computed<MultiSelectOption[]>(() =>
     this.subaccounts().map((item) => ({
       value: item.subaccount,
       label: item.subaccount,

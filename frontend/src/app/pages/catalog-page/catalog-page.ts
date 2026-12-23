@@ -38,10 +38,10 @@ import { ToastService } from '../../services/toast.service';
 import { AssetPrintDialog } from '../../components/asset-print-dialog/asset-print-dialog';
 import { AssetRegistrationDialog } from '../../components/asset-registration-dialog/asset-registration-dialog';
 import { CatalogContextMenu } from '../../components/catalog-context-menu/catalog-context-menu';
-import { D3FilterSidebar } from '../../components/d3-filter-sidebar/d3-filter-sidebar';
-import { D3MultiSelect, D3MultiSelectOption } from '../../components/d3-multi-select/d3-multi-select';
-import { D3Pagination } from '../../components/d3-pagination/d3-pagination';
-import { D3ErrorState, D3TableSkeleton } from '../../components/d3-table-states/d3-table-states';
+import { FilterSidebar } from '../../components/filter-sidebar/filter-sidebar';
+import { MultiSelect, MultiSelectOption } from '../../components/multi-select/multi-select';
+import { TablePagination } from '../../components/table-pagination/table-pagination';
+import { TableErrorState, TableSkeleton } from '../../components/table-states/table-states';
 import { DesktopOnlyGate } from '../../components/desktop-only-gate/desktop-only-gate';
 import { LedgerTable } from '../../components/ledger-table/ledger-table';
 import { UploadProgressCard } from '../../components/upload-progress-card/upload-progress-card';
@@ -62,11 +62,11 @@ const REJECTED_ROWS_TOAST_DURATION_MS = 12000;
   imports: [
     DesktopOnlyGate,
     LedgerTable,
-    D3Pagination,
-    D3FilterSidebar,
-    D3MultiSelect,
-    D3TableSkeleton,
-    D3ErrorState,
+    TablePagination,
+    FilterSidebar,
+    MultiSelect,
+    TableSkeleton,
+    TableErrorState,
     CatalogContextMenu,
     UploadProgressCard,
     AssetRegistrationDialog,
@@ -121,7 +121,7 @@ export class CatalogPage {
   readonly registrationDialogOpen = signal(false);
   readonly printDialogOpen = signal(false);
 
-  // Inline E1 empty-state dropzone upload state
+  // Inline empty-state dropzone upload state
   readonly inlineDragActive = signal(false);
   readonly inlineUploadBusy = signal(false);
   readonly inlineUploadProgress = signal<ExcelImportProgress | null>(null);
@@ -133,7 +133,7 @@ export class CatalogPage {
   private contextMenuReturnFocus: HTMLElement | null = null;
   private wasLgViewport = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
 
-  readonly mvoOptions = computed<D3MultiSelectOption[]>(() =>
+  readonly mvoOptions = computed<MultiSelectOption[]>(() =>
     this.ledgerService.mvos().map((item) => ({
       value: item.mvo,
       label: item.mvo,
@@ -141,7 +141,7 @@ export class CatalogPage {
     })),
   );
 
-  readonly subaccountOptions = computed<D3MultiSelectOption[]>(() =>
+  readonly subaccountOptions = computed<MultiSelectOption[]>(() =>
     this.ledgerService.subaccounts().map((item) => ({
       value: item.subaccount,
       label: item.subaccount,
@@ -443,7 +443,7 @@ export class CatalogPage {
     }
   }
 
-  // Inline E1 empty-state dropzone handlers
+  // Inline empty-state dropzone handlers
   onInlineDragEnter(event: DragEvent): void {
     event.preventDefault();
     if (this.inlineUploadBusy()) {

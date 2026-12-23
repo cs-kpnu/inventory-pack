@@ -1,4 +1,4 @@
-<!-- Desktop Workspace (>= 768px — D3 Crisp Utility: IF1+MS2, TB1+Sort, IP1, IS2, S1, Report Export #40) -->
+<!-- Desktop Workspace (>= 768px) -->
 <div class="relative hidden md:flex flex-1 min-h-0 bg-white">
   <!-- Main Column -->
   <div class="flex-1 flex flex-col min-w-0 min-h-0">
@@ -96,11 +96,11 @@
       </div>
     </div>
 
-    <!-- Desktop Body (S1 Skeleton / Error / Empty / TB1 Table) -->
+    <!-- Desktop Body (Skeleton / Error / Empty / Table) -->
     @if ((loading() || !hasLoadedOnce()) && sessions().length === 0 && !loadError()) {
-      <app-d3-table-skeleton />
+      <app-table-skeleton />
     } @else if (loadError(); as error) {
-      <app-d3-error-state (retry)="loadSessions()" [message]="error" />
+      <app-table-error-state (retry)="loadSessions()" [message]="error" />
     } @else if (isCompletelyEmpty()) {
       <div
         class="flex-1 bg-white flex flex-col items-center justify-center p-8 text-center"
@@ -316,7 +316,7 @@
                 <td class="py-3 px-2.5 whitespace-nowrap">
                   @if (session.status === 'Open') {
                     <span class="inline-flex items-center gap-2 text-sm font-medium text-[#059669]">
-                      <span class="w-2 h-2 rounded-full bg-[#10B981] d3-live-dot shrink-0"></span>
+                      <span class="w-2 h-2 rounded-full bg-[#10B981] session-live-dot shrink-0"></span>
                       <span>Триває</span>
                     </span>
                   } @else {
@@ -412,7 +412,7 @@
     }
   </div>
 
-  <!-- Right Filter Sidebar (IF1 + MS2) -->
+  <!-- Right Filter Sidebar -->
   @if (sidebarOpen()) {
     <aside
       aria-label="Фільтри інвентаризації"
@@ -420,7 +420,7 @@
       data-filter-sidebar
       id="inventory-filter-sidebar"
     >
-      <app-d3-filter-sidebar
+      <app-filter-sidebar
         (closePanel)="closeSidebar()"
         (resetAll)="resetFilters()"
         [activeCount]="activeFilterCount()"
@@ -471,7 +471,7 @@
 
         <div class="border-t border-[#E5E5E5]"></div>
 
-        <app-d3-multi-select
+        <app-multi-select
           (selectedChange)="setMvoFilter($event)"
           [options]="isCompletelyEmpty() ? [] : filterMvoOptions()"
           [selected]="selectedMvos()"
@@ -480,7 +480,7 @@
           placeholder="Пошук МВО…"
         />
 
-        <app-d3-multi-select
+        <app-multi-select
           (selectedChange)="setSubaccountFilter($event)"
           [mono]="true"
           [options]="isCompletelyEmpty() ? [] : filterSubaccountOptions()"
@@ -489,7 +489,7 @@
           label="Рахунок"
           placeholder="Пошук рахунку…"
         />
-      </app-d3-filter-sidebar>
+      </app-filter-sidebar>
     </aside>
   }
 </div>
@@ -743,7 +743,7 @@
   <span>Нова сесія</span>
 </button>
 
-<!-- Create Session Modal (D3 MS2 multi-select on desktop + Bottom Sheet on mobile) -->
+<!-- Create Session Modal (Multi-select on desktop + Bottom Sheet on mobile) -->
 @if (createModalOpen()) {
   <div
     (click)="onCreateBackdropClick($event)"
@@ -801,8 +801,8 @@
         <div
           class="flex-1 min-h-0 overflow-y-auto md:overflow-visible space-y-4 px-5 py-4 bg-white no-scrollbar"
         >
-          <!-- Scope MVOs (MS2 multi-select) -->
-          <app-d3-multi-select
+          <!-- Scope MVOs -->
+          <app-multi-select
             (keydown.enter)="$event.preventDefault()"
             (selectedChange)="onModalMvosChange($event)"
             [attr.inert]="submitting() ? '' : null"
@@ -837,8 +837,8 @@
             />
           </div>
 
-          <!-- Scope Subaccounts (MS2 multi-select) -->
-          <app-d3-multi-select
+          <!-- Scope Subaccounts -->
+          <app-multi-select
             (keydown.enter)="$event.preventDefault()"
             (selectedChange)="onModalSubaccountsChange($event)"
             [attr.inert]="submitting() ? '' : null"

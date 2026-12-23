@@ -133,7 +133,7 @@ describe('AssetPrintDialog', () => {
     expect(el.textContent).toContain('2 шт');
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
     expect(el.querySelector('#print-settings-sidebar')).toBeNull();
-    expect(el.querySelector('.d3-workbench-dots')).not.toBeNull();
+    expect(el.querySelector('.print-workbench-dots')).not.toBeNull();
     expect(el.querySelector('[data-preview-list]')!.className).toContain('lg:grid-cols-2');
     expect(el.textContent).toContain('#1 · 10140001');
     expect(el.textContent).toContain('#2 · 10140002');

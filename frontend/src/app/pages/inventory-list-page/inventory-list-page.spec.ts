@@ -181,7 +181,7 @@ describe('InventoryListPage', () => {
     };
   }
 
-  it('loads and displays D3 desktop table with multi-scope pills, IP1 progress, and IS2 status', () => {
+  it('loads and displays desktop table with multi-scope pills, progress, and status', () => {
     const { fixture, spies } = setup({
       sessions: [sampleSession, multiScopeSession, completedSession],
     });
@@ -202,31 +202,31 @@ describe('InventoryListPage', () => {
     expect(text).toContain('100%');
   });
 
-  it('renders S1 skeleton while loading and S1 error state with working retry on failure', () => {
+  it('renders table skeleton while loading and error state with working retry on failure', () => {
     const pending$ = new Subject<InventorySessionSummaryDto[]>();
     const { fixture, spies } = setup({ sessions$: pending$.asObservable() });
     const el = fixture.nativeElement as HTMLElement;
 
-    expect(el.querySelector('app-d3-table-skeleton')).not.toBeNull();
+    expect(el.querySelector('app-table-skeleton')).not.toBeNull();
 
     pending$.error(new Error('Network down'));
     fixture.detectChanges();
 
-    expect(el.querySelector('app-d3-error-state')).not.toBeNull();
+    expect(el.querySelector('app-table-error-state')).not.toBeNull();
     expect(el.textContent).toContain('Не вдалося завантажити список сесій інвентаризації.');
 
     spies.getSessions.mockReturnValueOnce(of([sampleSession]));
-    const retryBtn = el.querySelector<HTMLButtonElement>('app-d3-error-state button');
+    const retryBtn = el.querySelector<HTMLButtonElement>('app-table-error-state button');
     expect(retryBtn).not.toBeNull();
     retryBtn!.click();
     fixture.detectChanges();
 
     expect(spies.getSessions).toHaveBeenCalledTimes(2);
-    expect(el.querySelector('app-d3-error-state')).toBeNull();
+    expect(el.querySelector('app-table-error-state')).toBeNull();
     expect(el.textContent).toContain('Інвентаризація — Іванчук М.І.');
   });
 
-  it('filters sessions by status, search query, multi-MVO, and multi-subaccount in IF1 sidebar', () => {
+  it('filters sessions by status, search query, multi-MVO, and multi-subaccount in filter sidebar', () => {
     const { component } = setup({
       sessions: [sampleSession, multiScopeSession, completedSession],
     });
@@ -256,7 +256,7 @@ describe('InventoryListPage', () => {
     expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-3']);
   });
 
-  it('supports TB1 column sorting across title, matched progress, and startedAt', () => {
+  it('supports column sorting across title, matched progress, and startedAt', () => {
     const { component } = setup({
       sessions: [sampleSession, multiScopeSession, completedSession],
     });
@@ -382,7 +382,7 @@ describe('InventoryListPage', () => {
     }
   });
 
-  it('renders MS2 multi-select pickers in create modal, auto-suggests title with +N, and cascades subaccounts', () => {
+  it('renders multi-select pickers in create modal, auto-suggests title with +N, and cascades subaccounts', () => {
     const { fixture, component, spies } = setup({
       mvos: [
         { mvo: 'Іванчук М.І.', ledgerEntryCount: 18 },
@@ -641,7 +641,7 @@ describe('InventoryListPage', () => {
       expect(dialog).not.toBeNull();
       expect(dialog.getAttribute('tabindex')).toBe('-1');
       expect(document.activeElement).toBe(dialog);
-      // Opening modal must not auto-open D3MultiSelect dropdowns
+      // Opening modal must not auto-open MultiSelect dropdowns
       expect(dialog.querySelector('[data-ms-panel]')).toBeNull();
 
       // Non-Escape keydown inside modal stops propagation before reaching document
@@ -716,7 +716,7 @@ describe('InventoryListPage', () => {
     }
   });
 
-  it('enforces Escape precedence across D3MultiSelect inside modal, external dialogs, and search input vs < 1024px overlay sidebar', () => {
+  it('enforces Escape precedence across MultiSelect inside modal, external dialogs, and search input vs < 1024px overlay sidebar', () => {
     const { fixture, component, router } = setup({
       windowWidth: 900,
       mvos: [{ mvo: 'Іванчук М.І.', ledgerEntryCount: 10 }],
@@ -725,7 +725,7 @@ describe('InventoryListPage', () => {
     document.body.appendChild(host);
 
     try {
-      // 1) Open Create Session modal and open D3MultiSelect dropdown inside it
+      // 1) Open Create Session modal and open MultiSelect dropdown inside it
       component.openCreateModal();
       fixture.detectChanges();
 
@@ -736,7 +736,7 @@ describe('InventoryListPage', () => {
       fixture.detectChanges();
       expect(host.querySelector('[data-modal-mvo-select] [data-ms-panel]')).not.toBeNull();
 
-      // First Escape closes ONLY the D3MultiSelect dropdown, keeping the modal open
+      // First Escape closes ONLY the MultiSelect dropdown, keeping the modal open
       mvoInput.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
       );
@@ -1075,7 +1075,7 @@ describe('InventoryListPage', () => {
     }
   });
 
-  it('hides desktop footer during initial skeleton and empty refresh, dims footer on non-empty refresh, and renders d3-live-dot on Open rows', () => {
+  it('hides desktop footer during initial skeleton and empty refresh, dims footer on non-empty refresh, and renders session-live-dot on Open rows', () => {
     const sessions$ = new Subject<InventorySessionSummaryDto[]>();
     const { fixture, component, spies } = setup({
       windowWidth: 1280,
@@ -1107,7 +1107,7 @@ describe('InventoryListPage', () => {
     expect(component.loading()).toBe(true);
     expect(findFooter()).toBeNull();
 
-    // 3. Non-empty session list -> footer visible (not dimmed) and .d3-live-dot rendered only on Open rows
+    // 3. Non-empty session list -> footer visible (not dimmed) and .session-live-dot rendered only on Open rows
     emptyRefresh$.next([sampleSession, completedSession]);
     fixture.detectChanges();
 
@@ -1118,8 +1118,8 @@ describe('InventoryListPage', () => {
     const rows = Array.from(el.querySelectorAll<HTMLTableRowElement>('tr[data-inventory-row]'));
     expect(rows.length).toBe(2);
     // Default sort is startedAt desc: sampleSession (Open) first, completedSession (Completed) second
-    expect(rows[0].querySelector('.d3-live-dot')).not.toBeNull();
-    expect(rows[1].querySelector('.d3-live-dot')).toBeNull();
+    expect(rows[0].querySelector('.session-live-dot')).not.toBeNull();
+    expect(rows[1].querySelector('.session-live-dot')).toBeNull();
 
     // 4. Refreshing non-empty session list -> footer stays mounted and dims with opacity-40
     const nonEmptyRefresh$ = new Subject<InventorySessionSummaryDto[]>();

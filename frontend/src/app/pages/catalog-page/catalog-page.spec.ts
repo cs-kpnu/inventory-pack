@@ -55,7 +55,7 @@ function makeResponse(
   };
 }
 
-describe('CatalogPage (PR 7C)', () => {
+describe('CatalogPage', () => {
   const adminUser: AuthUserDto = {
     id: '11111111-1111-1111-1111-111111111111',
     email: 'admin@kpnu.edu.ua',
@@ -136,28 +136,28 @@ describe('CatalogPage (PR 7C)', () => {
     };
   }
 
-  it('renders S1 skeleton, S1 error with retry, and preserves DesktopOnlyGate heading', () => {
+  it('renders table skeleton, error state with retry, and preserves DesktopOnlyGate heading', () => {
     const { fixture, apiMock } = setupPage();
     const gate = fixture.nativeElement.querySelector('app-desktop-only-gate') as HTMLElement;
     expect(gate).not.toBeNull();
     expect(gate.textContent).toContain('Каталог краще відкрити на комп’ютері');
-    expect(fixture.nativeElement.querySelector('app-d3-table-skeleton')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-table-skeleton')).not.toBeNull();
 
     apiMock.getEntries.mockReturnValueOnce(throwError(() => new Error('Network down')));
     fixture.componentInstance.ledgerService.loadEntries();
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('app-d3-error-state')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-table-error-state')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Network down');
 
     const retryBtn = fixture.nativeElement.querySelector(
-      'app-d3-error-state button',
+      'app-table-error-state button',
     ) as HTMLButtonElement;
     retryBtn.click();
     expect(apiMock.getEntries).toHaveBeenCalledTimes(3);
   });
 
-  it('renders E1 inline dropzone for admin and plain empty message for operator', () => {
+  it('renders inline dropzone for admin and plain empty message for operator', () => {
     const { fixture, entries$, userSignal } = setupPage(adminUser);
     entries$.next(makeResponse([], { statusCounts: { all: 0, unregistered: 0, partial: 0, registered: 0 } }));
     fixture.detectChanges();
@@ -170,7 +170,7 @@ describe('CatalogPage (PR 7C)', () => {
     expect(fixture.nativeElement.textContent).toContain('Каталог ще порожній');
   });
 
-  it('validates file extension and runs inline E1 .xlsx upload with progress and toast', () => {
+  it('validates file extension and runs inline .xlsx upload with progress and toast', () => {
     vi.useFakeTimers();
     const { fixture, entries$, importMock, toast } = setupPage(adminUser);
     entries$.next(makeResponse([], { statusCounts: { all: 0, unregistered: 0, partial: 0, registered: 0 } }));
@@ -268,7 +268,7 @@ describe('CatalogPage (PR 7C)', () => {
     expect(showSuccessSpy).not.toHaveBeenCalled();
   });
 
-  it('renders table, sidebar border & statusCounts, sorting headers, and opens/closes CM3 menus via toolbar, right-click, and Escape', () => {
+  it('renders table, sidebar border & statusCounts, sorting headers, and opens/closes context menus via toolbar, right-click, and Escape', () => {
     const { fixture, entries$, navSpy } = setupPage(adminUser);
     const entry = makeEntry();
     entries$.next(
@@ -303,7 +303,7 @@ describe('CatalogPage (PR 7C)', () => {
       queryParams: expect.objectContaining({ sortBy: 'name', sortDir: 'asc' }),
     });
 
-    // Select a row -> toolbar actions button appears and opens CM3 menu
+    // Select a row -> toolbar actions button appears and opens context menu
     const selection = TestBed.inject(LedgerSelectionService);
     selection.setRowChecked(entry, true);
     fixture.detectChanges();
@@ -320,7 +320,7 @@ describe('CatalogPage (PR 7C)', () => {
     fixture.detectChanges();
     expect(fixture.componentInstance.toolbarMenuOpen()).toBe(false);
 
-    // Right-click tbody row opens floating CM3 menu; z-index stays below z-50 modals
+    // Right-click tbody row opens floating context menu; z-index stays below z-50 modals
     const rowEl = fixture.nativeElement.querySelector('tbody tr') as HTMLElement;
     rowEl.dispatchEvent(
       new MouseEvent('contextmenu', { clientX: 120, clientY: 160, bubbles: true, cancelable: true }),
@@ -332,7 +332,7 @@ describe('CatalogPage (PR 7C)', () => {
     expect(floatingMenu).not.toBeNull();
     expect(floatingMenu.className).toContain('z-40');
 
-    // Escape closes floating CM3 menu
+    // Escape closes floating context menu
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-floating-context-menu]')).toBeNull();
@@ -911,24 +911,24 @@ describe('CatalogPage (PR 7C)', () => {
 
     // Initial skeleton load (hasLoadedOnce() === false) -> pagination absent
     expect(fixture.componentInstance.ledgerService.hasLoadedOnce()).toBe(false);
-    expect(fixture.nativeElement.querySelector('app-d3-pagination')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-table-pagination')).toBeNull();
 
     // Completely empty catalog -> pagination absent even during refresh
     entries$.next(
       makeResponse([], { statusCounts: { all: 0, unregistered: 0, partial: 0, registered: 0 } }),
     );
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('app-d3-pagination')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-table-pagination')).toBeNull();
 
     fixture.componentInstance.refreshCatalog();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('app-d3-pagination')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-table-pagination')).toBeNull();
 
     // Non-empty catalog -> pagination stays mounted and dims while refreshing
     entries$.next(makeResponse([makeEntry()], { totalCount: 1 }));
     fixture.detectChanges();
     let paginationNav = fixture.nativeElement.querySelector(
-      'app-d3-pagination nav',
+      'app-table-pagination nav',
     ) as HTMLElement | null;
     expect(paginationNav).not.toBeNull();
     expect(paginationNav!.classList.contains('opacity-40')).toBe(false);
@@ -936,7 +936,7 @@ describe('CatalogPage (PR 7C)', () => {
     fixture.componentInstance.refreshCatalog();
     fixture.detectChanges();
     paginationNav = fixture.nativeElement.querySelector(
-      'app-d3-pagination nav',
+      'app-table-pagination nav',
     ) as HTMLElement | null;
     expect(paginationNav).not.toBeNull();
     expect(paginationNav!.classList.contains('opacity-40')).toBe(true);
@@ -951,7 +951,7 @@ describe('CatalogPage (PR 7C)', () => {
     );
     fixture.detectChanges();
     paginationNav = fixture.nativeElement.querySelector(
-      'app-d3-pagination nav',
+      'app-table-pagination nav',
     ) as HTMLElement | null;
     expect(paginationNav).not.toBeNull();
     expect(paginationNav!.classList.contains('opacity-40')).toBe(false);
@@ -959,7 +959,7 @@ describe('CatalogPage (PR 7C)', () => {
     fixture.componentInstance.refreshCatalog();
     fixture.detectChanges();
     paginationNav = fixture.nativeElement.querySelector(
-      'app-d3-pagination nav',
+      'app-table-pagination nav',
     ) as HTMLElement | null;
     expect(paginationNav).not.toBeNull();
     expect(paginationNav!.classList.contains('opacity-40')).toBe(true);

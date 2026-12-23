@@ -94,9 +94,9 @@
 
       <!-- Body -->
       @if ((loading() || !hasLoadedOnce()) && items().length === 0 && !error()) {
-        <app-d3-table-skeleton />
+        <app-table-skeleton />
       } @else if (error(); as err) {
-        <app-d3-error-state (retry)="refreshAll()" [message]="err" />
+        <app-table-error-state (retry)="refreshAll()" [message]="err" />
       } @else if (isCompletelyEmpty()) {
         <div
           class="flex-1 bg-white flex flex-col items-center justify-center p-8 text-center"
@@ -143,7 +143,7 @@
           }
         </div>
       } @else {
-        <!-- Desktop TB1 Table -->
+        <!-- Desktop Table -->
         <div
           [class.opacity-60]="loading()"
           class="flex-1 min-h-0 overflow-auto bg-white transition-opacity"
@@ -413,9 +413,9 @@
         </div>
       }
 
-      <!-- Footer Pagination (PG4) -->
+      <!-- Footer Pagination -->
       @if (showPagination()) {
-        <app-d3-pagination
+        <app-table-pagination
           (pageChange)="goToPage($event)"
           (pageSizeChange)="setPageSize($event)"
           [dimmed]="loading()"
@@ -428,7 +428,7 @@
       }
     </div>
 
-    <!-- Right Filter Sidebar (RF1 + MS2) -->
+    <!-- Right Filter Sidebar -->
     @if (sidebarOpen()) {
       <aside
         aria-label="Фільтри відхилених рядків"
@@ -436,7 +436,7 @@
         data-filter-sidebar
         id="rejected-filter-sidebar"
       >
-        <app-d3-filter-sidebar
+        <app-filter-sidebar
           (closePanel)="closeSidebar()"
           (resetAll)="resetFilters()"
           [activeCount]="activeFilterCount()"
@@ -493,7 +493,7 @@
 
           <div class="border-t border-[#E5E5E5]"></div>
 
-          <app-d3-multi-select
+          <app-multi-select
             (selectedChange)="onMvosChange($event)"
             [loading]="mvosLoading()"
             [options]="mvoOptions()"
@@ -502,7 +502,7 @@
             placeholder="Пошук МВО…"
           />
 
-          <app-d3-multi-select
+          <app-multi-select
             (selectedChange)="onSubaccountsChange($event)"
             [loading]="subaccountsLoading()"
             [mono]="true"
@@ -511,7 +511,7 @@
             label="Рахунок"
             placeholder="Пошук рахунку…"
           />
-        </app-d3-filter-sidebar>
+        </app-filter-sidebar>
       </aside>
     }
   </div>

@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { LucideX } from '@lucide/angular';
 
-export interface D3MultiSelectOption {
+export interface MultiSelectOption {
   value: string;
   label: string;
   count?: number;
@@ -20,7 +20,7 @@ export interface D3MultiSelectOption {
 let nextMultiSelectId = 0;
 
 @Component({
-  selector: 'app-d3-multi-select',
+  selector: 'app-multi-select',
   imports: [LucideX],
   host: {
     class: 'block',
@@ -143,11 +143,11 @@ let nextMultiSelectId = 0;
     </div>
   `,
 })
-export class D3MultiSelect {
+export class MultiSelect {
   readonly label = input.required<string>();
   readonly optionalHint = input<string>('');
   readonly placeholder = input<string>('Пошук…');
-  readonly options = input.required<readonly D3MultiSelectOption[]>();
+  readonly options = input.required<readonly MultiSelectOption[]>();
   readonly selected = input.required<readonly string[]>();
   readonly mono = input<boolean>(false);
   readonly loading = input<boolean>(false);
@@ -155,8 +155,8 @@ export class D3MultiSelect {
 
   readonly selectedChange = output<string[]>();
 
-  readonly inputId = `d3-ms-input-${++nextMultiSelectId}`;
-  readonly panelId = `d3-ms-panel-${nextMultiSelectId}`;
+  readonly inputId = `ms-input-${++nextMultiSelectId}`;
+  readonly panelId = `ms-panel-${nextMultiSelectId}`;
   readonly open = signal(false);
   readonly query = signal('');
 

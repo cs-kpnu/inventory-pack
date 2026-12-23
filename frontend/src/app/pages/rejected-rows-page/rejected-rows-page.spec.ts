@@ -78,7 +78,7 @@ describe('RejectedRowsApiService', () => {
   });
 });
 
-describe('RejectedRowsPage (PR 8B)', () => {
+describe('RejectedRowsPage', () => {
   const sampleResponse: RejectedRowListResponse = {
     items: [
       {
@@ -170,7 +170,7 @@ describe('RejectedRowsPage (PR 8B)', () => {
     return { getRejectedRows, getMvos, getSubaccounts, imported$ };
   }
 
-  it('renders TB1 table, RB2 reasons, RF1 sidebar with border-l, DesktopOnlyGate, and updates URL on filters & sort', async () => {
+  it('renders desktop table, rejection reasons, filter sidebar with border-l, DesktopOnlyGate, and updates URL on filters & sort', async () => {
     const { getRejectedRows, getSubaccounts } = setup();
 
     const harness = await RouterTestingHarness.create();
@@ -311,7 +311,7 @@ describe('RejectedRowsPage (PR 8B)', () => {
     expect(component.search()).toBe('10140001');
   });
 
-  it('renders S1 skeleton without pagination flash, retries all endpoints on error, handles HttpErrorResponse variants, and restores focus', async () => {
+  it('renders table skeleton without pagination flash, retries all endpoints on error, handles HttpErrorResponse variants, and restores focus', async () => {
     const first$ = new Subject<RejectedRowListResponse>();
     const second$ = new Subject<RejectedRowListResponse>();
     let callIndex = 0;
@@ -324,9 +324,9 @@ describe('RejectedRowsPage (PR 8B)', () => {
     harness.detectChanges();
 
     const el = harness.fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('app-d3-table-skeleton')).not.toBeNull();
+    expect(el.querySelector('app-table-skeleton')).not.toBeNull();
     // Pagination must not flash while initial skeleton is visible
-    expect(el.querySelector('app-d3-pagination')).toBeNull();
+    expect(el.querySelector('app-table-pagination')).toBeNull();
     // Reason counts show "—" before initial load
     const initialCounts = Array.from(
       el.querySelectorAll('[data-reason-count]') as NodeListOf<HTMLElement>,
@@ -339,7 +339,7 @@ describe('RejectedRowsPage (PR 8B)', () => {
     first$.next({ ...sampleResponse, items: [], totalCount: 0, matchingWithoutReasonCount: 0 });
     harness.detectChanges();
     expect(component.items().length).toBe(1);
-    expect(el.querySelector('app-d3-pagination')).not.toBeNull();
+    expect(el.querySelector('app-table-pagination')).not.toBeNull();
 
     const loadedCounts = Array.from(
       el.querySelectorAll('[data-reason-count]') as NodeListOf<HTMLElement>,
@@ -354,7 +354,7 @@ describe('RejectedRowsPage (PR 8B)', () => {
     );
     component.loadRows();
     harness.detectChanges();
-    expect(el.querySelector('app-d3-error-state')).not.toBeNull();
+    expect(el.querySelector('app-table-error-state')).not.toBeNull();
     expect(el.textContent).toContain('Сервер не відповідає або зникло підключення до інтернету.');
     expect(
       (el.querySelector('[data-reason-count]') as HTMLElement).textContent?.trim(),
@@ -366,7 +366,7 @@ describe('RejectedRowsPage (PR 8B)', () => {
     getRejectedRows.mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 400, error: 'Invalid query.' })),
     );
-    (el.querySelector('app-d3-error-state button') as HTMLButtonElement).click();
+    (el.querySelector('app-table-error-state button') as HTMLButtonElement).click();
     harness.detectChanges();
     expect(getMvos).toHaveBeenCalledTimes(1);
     expect(getSubaccounts).toHaveBeenCalledTimes(1);
@@ -656,7 +656,7 @@ describe('RejectedRowsPage (PR 8B)', () => {
     component.loadRows();
     harness.detectChanges();
     expect(component.error()).toBeNull();
-    expect(harness.fixture.nativeElement.querySelector('app-d3-error-state')).toBeNull();
+    expect(harness.fixture.nativeElement.querySelector('app-table-error-state')).toBeNull();
 
     // Error on loadSubaccounts clears stale subaccounts to []
     getSubaccounts.mockReturnValueOnce(
@@ -785,18 +785,18 @@ describe('RejectedRowsPage (PR 8B)', () => {
       reasonCounts: {},
     });
     harness.detectChanges();
-    expect(el.querySelector('app-d3-pagination')).toBeNull();
+    expect(el.querySelector('app-table-pagination')).toBeNull();
 
     // Refresh while completely empty -> pagination stays hidden (no flash)
     component.refreshAll();
     harness.detectChanges();
     expect(component.loading()).toBe(true);
-    expect(el.querySelector('app-d3-pagination')).toBeNull();
+    expect(el.querySelector('app-table-pagination')).toBeNull();
 
     // Resolve non-empty response -> pagination renders without dimming
     rows$.next(sampleResponse);
     harness.detectChanges();
-    let paginationNav = el.querySelector<HTMLElement>('app-d3-pagination nav');
+    let paginationNav = el.querySelector<HTMLElement>('app-table-pagination nav');
     expect(paginationNav).not.toBeNull();
     expect(paginationNav!.classList.contains('opacity-40')).toBe(false);
 
@@ -804,7 +804,7 @@ describe('RejectedRowsPage (PR 8B)', () => {
     component.refreshAll();
     harness.detectChanges();
     expect(component.loading()).toBe(true);
-    paginationNav = el.querySelector<HTMLElement>('app-d3-pagination nav');
+    paginationNav = el.querySelector<HTMLElement>('app-table-pagination nav');
     expect(paginationNav).not.toBeNull();
     expect(paginationNav!.classList.contains('opacity-40')).toBe(true);
   });

@@ -43,12 +43,12 @@ import { LedgerApiService } from '../../services/ledger-api.service';
 import { ToastService } from '../../services/toast.service';
 import { AssetImportService } from '../../services/asset-import.service';
 import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
-import { D3FilterSidebar } from '../../components/d3-filter-sidebar/d3-filter-sidebar';
+import { FilterSidebar } from '../../components/filter-sidebar/filter-sidebar';
 import {
-  D3MultiSelect,
-  D3MultiSelectOption,
-} from '../../components/d3-multi-select/d3-multi-select';
-import { D3ErrorState, D3TableSkeleton } from '../../components/d3-table-states/d3-table-states';
+  MultiSelect,
+  MultiSelectOption,
+} from '../../components/multi-select/multi-select';
+import { TableErrorState, TableSkeleton } from '../../components/table-states/table-states';
 import {
   formatCardScopeMvo,
   formatCardScopeSubaccounts,
@@ -118,10 +118,10 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
     DatePipe,
     DecimalPipe,
     RouterLink,
-    D3FilterSidebar,
-    D3MultiSelect,
-    D3TableSkeleton,
-    D3ErrorState,
+    FilterSidebar,
+    MultiSelect,
+    TableSkeleton,
+    TableErrorState,
     InventoryExportDialog,
     SheetSwipeDismissDirective,
     LucidePlus,
@@ -144,7 +144,7 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
   templateUrl: './inventory-list-page.html',
   styles: [
     `
-      @keyframes d3-live-dot {
+      @keyframes session-live-dot {
         0%,
         100% {
           opacity: 1;
@@ -155,11 +155,11 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
           transform: scale(1.25);
         }
       }
-      .d3-live-dot {
-        animation: d3-live-dot 1.8s ease-in-out infinite;
+      .session-live-dot {
+        animation: session-live-dot 1.8s ease-in-out infinite;
       }
       @media (prefers-reduced-motion: reduce) {
-        .d3-live-dot {
+        .session-live-dot {
           animation: none;
         }
       }
@@ -333,7 +333,7 @@ export class InventoryListPage {
     ];
   });
 
-  readonly filterMvoOptions = computed<D3MultiSelectOption[]>(() => {
+  readonly filterMvoOptions = computed<MultiSelectOption[]>(() => {
     const counts = new Map<string, { label: string; count: number }>();
 
     for (const session of this.sessions()) {
@@ -364,7 +364,7 @@ export class InventoryListPage {
       }));
   });
 
-  readonly filterSubaccountOptions = computed<D3MultiSelectOption[]>(() => {
+  readonly filterSubaccountOptions = computed<MultiSelectOption[]>(() => {
     const counts = new Map<string, { label: string; count: number }>();
 
     for (const session of this.sessions()) {
@@ -395,7 +395,7 @@ export class InventoryListPage {
       }));
   });
 
-  readonly modalMvoOptions = computed<D3MultiSelectOption[]>(() =>
+  readonly modalMvoOptions = computed<MultiSelectOption[]>(() =>
     this.mvos().map((item) => ({
       value: item.mvo,
       label: item.mvo,
@@ -403,7 +403,7 @@ export class InventoryListPage {
     })),
   );
 
-  readonly modalSubaccountOptions = computed<D3MultiSelectOption[]>(() =>
+  readonly modalSubaccountOptions = computed<MultiSelectOption[]>(() =>
     this.subaccounts().map((item) => ({
       value: item.subaccount,
       label: item.subaccount,

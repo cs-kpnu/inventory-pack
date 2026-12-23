@@ -1,20 +1,20 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { CatalogContextMenu } from './catalog-context-menu/catalog-context-menu';
-import { D3FilterSidebar } from './d3-filter-sidebar/d3-filter-sidebar';
-import { D3MultiSelect } from './d3-multi-select/d3-multi-select';
-import { D3Pagination } from './d3-pagination/d3-pagination';
-import { D3ErrorState, D3TableSkeleton } from './d3-table-states/d3-table-states';
+import { FilterSidebar } from './filter-sidebar/filter-sidebar';
+import { MultiSelect } from './multi-select/multi-select';
+import { TablePagination } from './table-pagination/table-pagination';
+import { TableErrorState, TableSkeleton } from './table-states/table-states';
 
-describe('D3 Shared Primitives (PR #7A)', () => {
+describe('Shared Table & Filter Primitives', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  describe('D3MultiSelect', () => {
+  describe('MultiSelect', () => {
     it('filters options, toggles check/uncheck case-insensitively, removes chips, and handles backspace/clear', () => {
-      TestBed.configureTestingModule({ imports: [D3MultiSelect] });
-      const fixture = TestBed.createComponent(D3MultiSelect);
+      TestBed.configureTestingModule({ imports: [MultiSelect] });
+      const fixture = TestBed.createComponent(MultiSelect);
       fixture.componentRef.setInput('label', 'МВО');
       fixture.componentRef.setInput('options', [
         { value: 'Косінов С.В.', label: 'Косінов С.В.', count: 4 },
@@ -80,8 +80,8 @@ describe('D3 Shared Primitives (PR #7A)', () => {
     });
 
     it('displays option labels on chips, preserves focus on clear/remove while open, syncs rejected checkbox toggles, and navigates options with arrows', () => {
-      TestBed.configureTestingModule({ imports: [D3MultiSelect] });
-      const fixture = TestBed.createComponent(D3MultiSelect);
+      TestBed.configureTestingModule({ imports: [MultiSelect] });
+      const fixture = TestBed.createComponent(MultiSelect);
       document.body.appendChild(fixture.nativeElement);
       const docEscSpy = vi.fn();
       document.addEventListener('keydown', docEscSpy);
@@ -181,8 +181,8 @@ describe('D3 Shared Primitives (PR #7A)', () => {
     });
 
     it('closes on Escape from checkbox without bubbling to document, focuses input without reopening, and closes on focusout/outside click', () => {
-      TestBed.configureTestingModule({ imports: [D3MultiSelect] });
-      const fixture = TestBed.createComponent(D3MultiSelect);
+      TestBed.configureTestingModule({ imports: [MultiSelect] });
+      const fixture = TestBed.createComponent(MultiSelect);
       document.body.appendChild(fixture.nativeElement);
       const outsideBtn = document.createElement('button');
       document.body.appendChild(outsideBtn);
@@ -250,8 +250,8 @@ describe('D3 Shared Primitives (PR #7A)', () => {
     });
 
     it('deduplicates selected chips by trimmed lowercase key and shows loading/empty states', () => {
-      TestBed.configureTestingModule({ imports: [D3MultiSelect] });
-      const fixture = TestBed.createComponent(D3MultiSelect);
+      TestBed.configureTestingModule({ imports: [MultiSelect] });
+      const fixture = TestBed.createComponent(MultiSelect);
       fixture.componentRef.setInput('label', 'Рахунок');
       fixture.componentRef.setInput('options', []);
       fixture.componentRef.setInput('selected', [' 1014 ', '1014', 'Косінов', 'КОСІНОВ', '   ']);
@@ -271,10 +271,10 @@ describe('D3 Shared Primitives (PR #7A)', () => {
     });
   });
 
-  describe('D3Pagination', () => {
+  describe('TablePagination', () => {
     it('computes page tokens with ellipsis for start, middle, end, and small page counts and emits valid changes only', () => {
-      TestBed.configureTestingModule({ imports: [D3Pagination] });
-      const fixture = TestBed.createComponent(D3Pagination);
+      TestBed.configureTestingModule({ imports: [TablePagination] });
+      const fixture = TestBed.createComponent(TablePagination);
       fixture.componentRef.setInput('pageSize', 25);
       fixture.componentRef.setInput('totalCount', 300);
       fixture.componentRef.setInput('rangeStart', 1);
@@ -328,8 +328,8 @@ describe('D3 Shared Primitives (PR #7A)', () => {
     });
 
     it('clamps out-of-range page, handles totalCount=0 / pageSize<=0, and disables all buttons when dimmed', () => {
-      TestBed.configureTestingModule({ imports: [D3Pagination] });
-      const fixture = TestBed.createComponent(D3Pagination);
+      TestBed.configureTestingModule({ imports: [TablePagination] });
+      const fixture = TestBed.createComponent(TablePagination);
       fixture.componentRef.setInput('pageSize', 0);
       fixture.componentRef.setInput('totalCount', 0);
       fixture.componentRef.setInput('rangeStart', 0);
@@ -405,10 +405,10 @@ describe('D3 Shared Primitives (PR #7A)', () => {
     });
   });
 
-  describe('D3FilterSidebar', () => {
+  describe('FilterSidebar', () => {
     it('shows active filter count badge and reset button only when activeCount > 0 and omits hardcoded border-l', () => {
-      TestBed.configureTestingModule({ imports: [D3FilterSidebar] });
-      const fixture = TestBed.createComponent(D3FilterSidebar);
+      TestBed.configureTestingModule({ imports: [FilterSidebar] });
+      const fixture = TestBed.createComponent(FilterSidebar);
       fixture.componentRef.setInput('activeCount', 0);
       fixture.detectChanges();
 
@@ -436,16 +436,16 @@ describe('D3 Shared Primitives (PR #7A)', () => {
     });
   });
 
-  describe('D3TableSkeleton & D3ErrorState', () => {
+  describe('TableSkeleton & TableErrorState', () => {
     it('applies flex-1 host layout, renders skeleton rows, and supports error message fallback + retry', () => {
-      TestBed.configureTestingModule({ imports: [D3TableSkeleton, D3ErrorState] });
+      TestBed.configureTestingModule({ imports: [TableSkeleton, TableErrorState] });
 
-      const skelFixture = TestBed.createComponent(D3TableSkeleton);
+      const skelFixture = TestBed.createComponent(TableSkeleton);
       skelFixture.detectChanges();
       expect((skelFixture.nativeElement as HTMLElement).className).toContain('flex-1');
-      expect(skelFixture.nativeElement.querySelectorAll('.d3-skel').length).toBeGreaterThan(0);
+      expect(skelFixture.nativeElement.querySelectorAll('.table-skel').length).toBeGreaterThan(0);
 
-      const errFixture = TestBed.createComponent(D3ErrorState);
+      const errFixture = TestBed.createComponent(TableErrorState);
       errFixture.componentRef.setInput('message', null);
       const retrySpy = vi.fn();
       errFixture.componentInstance.retry.subscribe(retrySpy);

@@ -2,7 +2,7 @@ import { Component, input, output } from '@angular/core';
 import { LucideX } from '@lucide/angular';
 
 @Component({
-  selector: 'app-d3-filter-sidebar',
+  selector: 'app-filter-sidebar',
   imports: [LucideX],
   host: {
     class: 'block h-full',
@@ -45,7 +45,7 @@ import { LucideX } from '@lucide/angular';
     </div>
   `,
 })
-export class D3FilterSidebar {
+export class FilterSidebar {
   readonly activeCount = input<number>(0);
   readonly resetAll = output<void>();
   readonly closePanel = output<void>();

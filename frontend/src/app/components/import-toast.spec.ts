@@ -12,7 +12,7 @@ import { AuthUserDto } from '../models/auth.model';
 import { ToastContainer } from './toast-container/toast-container';
 import { ExcelImportModal } from './excel-import-modal/excel-import-modal';
 
-describe('D3 Toast & Excel Import', () => {
+describe('Toast & Excel Import', () => {
   const adminUser: AuthUserDto = {
     id: '11111111-1111-1111-1111-111111111111',
     email: 'admin@kpnu.edu.ua',
