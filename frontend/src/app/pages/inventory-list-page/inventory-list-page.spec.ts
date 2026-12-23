@@ -1074,4 +1074,62 @@ describe('InventoryListPage', () => {
       host.remove();
     }
   });
+
+  it('hides desktop footer during initial skeleton and empty refresh, dims footer on non-empty refresh, and renders d3-live-dot on Open rows', () => {
+    const sessions$ = new Subject<InventorySessionSummaryDto[]>();
+    const { fixture, component, spies } = setup({
+      windowWidth: 1280,
+      sessions$: sessions$.asObservable(),
+    });
+    const el = fixture.nativeElement as HTMLElement;
+    const findFooter = () =>
+      Array.from(el.querySelectorAll<HTMLElement>('div')).find(
+        (div) =>
+          div.className.includes('border-t') &&
+          div.className.includes('border-[#E5E5E5]') &&
+          div.textContent?.includes('Показано'),
+      ) ?? null;
+
+    // 1. Initial skeleton load -> footer hidden
+    expect(component.hasLoadedOnce()).toBe(false);
+    expect(findFooter()).toBeNull();
+
+    // 2. Empty session list -> footer hidden even while refreshing
+    sessions$.next([]);
+    fixture.detectChanges();
+    expect(component.hasLoadedOnce()).toBe(true);
+    expect(findFooter()).toBeNull();
+
+    const emptyRefresh$ = new Subject<InventorySessionSummaryDto[]>();
+    spies.getSessions.mockReturnValueOnce(emptyRefresh$.asObservable());
+    component.loadSessions();
+    fixture.detectChanges();
+    expect(component.loading()).toBe(true);
+    expect(findFooter()).toBeNull();
+
+    // 3. Non-empty session list -> footer visible (not dimmed) and .d3-live-dot rendered only on Open rows
+    emptyRefresh$.next([sampleSession, completedSession]);
+    fixture.detectChanges();
+
+    let footer = findFooter();
+    expect(footer).not.toBeNull();
+    expect(footer!.classList.contains('opacity-40')).toBe(false);
+
+    const rows = Array.from(el.querySelectorAll<HTMLTableRowElement>('tr[data-inventory-row]'));
+    expect(rows.length).toBe(2);
+    // Default sort is startedAt desc: sampleSession (Open) first, completedSession (Completed) second
+    expect(rows[0].querySelector('.d3-live-dot')).not.toBeNull();
+    expect(rows[1].querySelector('.d3-live-dot')).toBeNull();
+
+    // 4. Refreshing non-empty session list -> footer stays mounted and dims with opacity-40
+    const nonEmptyRefresh$ = new Subject<InventorySessionSummaryDto[]>();
+    spies.getSessions.mockReturnValueOnce(nonEmptyRefresh$.asObservable());
+    component.loadSessions();
+    fixture.detectChanges();
+
+    expect(component.loading()).toBe(true);
+    footer = findFooter();
+    expect(footer).not.toBeNull();
+    expect(footer!.classList.contains('opacity-40')).toBe(true);
+  });
 });

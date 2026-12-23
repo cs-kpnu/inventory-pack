@@ -166,9 +166,10 @@ export class CatalogPage {
 
   readonly showPagination = computed(
     () =>
+      this.ledgerService.hasLoadedOnce() &&
       !this.ledgerService.isCatalogEmpty() &&
       !this.ledgerService.error() &&
-      (this.ledgerService.hasLoadedOnce() || this.ledgerService.loading()),
+      (this.ledgerService.statusCounts().all > 0 || this.ledgerService.hasAnyFilterOrSearch()),
   );
 
   readonly clampedContextMenu = computed(() => {
@@ -339,20 +340,32 @@ export class CatalogPage {
     }
   }
 
+  private registrationCompletedInDialog = false;
+
   openRegistrationDialog(): void {
     this.closeMenus();
+    this.registrationCompletedInDialog = false;
     this.registrationDialogOpen.set(true);
   }
 
   closeRegistrationDialog(): void {
+    const completed = this.registrationCompletedInDialog;
+    this.registrationCompletedInDialog = false;
     this.registrationDialogOpen.set(false);
     this.toolbarActionsBtn()?.nativeElement.focus();
+    if (completed && this.authService.isAuthenticated()) {
+      this.toastService.showSuccess({ title: 'Реєстрацію завершено' });
+    }
   }
 
   handleRegistrationSuccess(data: {
     requests: RegisterAssetsRequest[];
     results: RegisteredAssetDto[][];
+    completed?: boolean;
   }): void {
+    if (data.completed !== false) {
+      this.registrationCompletedInDialog = true;
+    }
     for (const assetList of data.results) {
       this.selectionService.selectedAssetIds.update((set) => {
         const next = new Set(set);

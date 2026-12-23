@@ -833,4 +833,135 @@ describe('CatalogPage (PR 7C)', () => {
       setViewportWidth(originalWidth);
     }
   });
+
+  it('shows registration completion toast only when closing authenticated after full completion', () => {
+    const { fixture, apiMock, entries$, userSignal, toast } = setupPage(adminUser);
+    entries$.next(makeResponse([makeEntry()]));
+    fixture.detectChanges();
+
+    const showSuccessSpy = vi.spyOn(toast, 'showSuccess');
+
+    // 1. Opening and closing without registering -> no toast
+    fixture.componentInstance.openRegistrationDialog();
+    fixture.componentInstance.closeRegistrationDialog();
+    expect(showSuccessSpy).not.toHaveBeenCalled();
+
+    // 2. Partial batch failure (completed: false) -> updates selection/entries but does NOT show toast
+    apiMock.getEntries.mockClear();
+    fixture.componentInstance.openRegistrationDialog();
+    fixture.componentInstance.handleRegistrationSuccess({
+      requests: [
+        {
+          ledgerEntryId: 'entry-1',
+          codeGroupId: 'code-1',
+          requestId: 'req-partial',
+          count: 1,
+        },
+      ],
+      results: [
+        [
+          {
+            id: 'asset-partial-1',
+            payload: 'UA1:partial1',
+            allocatedAt: '2026-12-19T12:00:00Z',
+            registeredForMvo: 'Косінов С.В.',
+            printConfirmedAt: null,
+          },
+        ],
+      ],
+      completed: false,
+    });
+    expect(fixture.componentInstance.selectionService.selectedAssetIds().has('asset-partial-1')).toBe(
+      true,
+    );
+    expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
+    fixture.componentInstance.closeRegistrationDialog();
+    expect(showSuccessSpy).not.toHaveBeenCalled();
+
+    // 3. Completed registration (completed: true) -> shows toast once; re-opening + closing does NOT replay
+    fixture.componentInstance.openRegistrationDialog();
+    fixture.componentInstance.handleRegistrationSuccess({
+      requests: [],
+      results: [],
+      completed: true,
+    });
+    fixture.componentInstance.closeRegistrationDialog();
+    expect(showSuccessSpy).toHaveBeenCalledTimes(1);
+    expect(showSuccessSpy).toHaveBeenCalledWith({ title: 'Реєстрацію завершено' });
+
+    fixture.componentInstance.openRegistrationDialog();
+    fixture.componentInstance.closeRegistrationDialog();
+    expect(showSuccessSpy).toHaveBeenCalledTimes(1);
+
+    // 4. Completed registration followed by session loss before closing -> no toast
+    showSuccessSpy.mockClear();
+    fixture.componentInstance.openRegistrationDialog();
+    fixture.componentInstance.handleRegistrationSuccess({
+      requests: [],
+      results: [],
+      completed: true,
+    });
+    userSignal.set(null);
+    fixture.componentInstance.closeRegistrationDialog();
+    expect(showSuccessSpy).not.toHaveBeenCalled();
+  });
+
+  it('hides pagination during initial skeleton and empty refresh, and dims it while refreshing non-empty or out-of-range states', () => {
+    const { fixture, entries$ } = setupPage(adminUser);
+
+    // Initial skeleton load (hasLoadedOnce() === false) -> pagination absent
+    expect(fixture.componentInstance.ledgerService.hasLoadedOnce()).toBe(false);
+    expect(fixture.nativeElement.querySelector('app-d3-pagination')).toBeNull();
+
+    // Completely empty catalog -> pagination absent even during refresh
+    entries$.next(
+      makeResponse([], { statusCounts: { all: 0, unregistered: 0, partial: 0, registered: 0 } }),
+    );
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-d3-pagination')).toBeNull();
+
+    fixture.componentInstance.refreshCatalog();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-d3-pagination')).toBeNull();
+
+    // Non-empty catalog -> pagination stays mounted and dims while refreshing
+    entries$.next(makeResponse([makeEntry()], { totalCount: 1 }));
+    fixture.detectChanges();
+    let paginationNav = fixture.nativeElement.querySelector(
+      'app-d3-pagination nav',
+    ) as HTMLElement | null;
+    expect(paginationNav).not.toBeNull();
+    expect(paginationNav!.classList.contains('opacity-40')).toBe(false);
+
+    fixture.componentInstance.refreshCatalog();
+    fixture.detectChanges();
+    paginationNav = fixture.nativeElement.querySelector(
+      'app-d3-pagination nav',
+    ) as HTMLElement | null;
+    expect(paginationNav).not.toBeNull();
+    expect(paginationNav!.classList.contains('opacity-40')).toBe(true);
+
+    // Out-of-range page (items: [], totalCount > 0) -> pagination stays mounted and dims while refreshing
+    entries$.next(
+      makeResponse([], {
+        page: 5,
+        totalCount: 10,
+        statusCounts: { all: 10, unregistered: 10, partial: 0, registered: 0 },
+      }),
+    );
+    fixture.detectChanges();
+    paginationNav = fixture.nativeElement.querySelector(
+      'app-d3-pagination nav',
+    ) as HTMLElement | null;
+    expect(paginationNav).not.toBeNull();
+    expect(paginationNav!.classList.contains('opacity-40')).toBe(false);
+
+    fixture.componentInstance.refreshCatalog();
+    fixture.detectChanges();
+    paginationNav = fixture.nativeElement.querySelector(
+      'app-d3-pagination nav',
+    ) as HTMLElement | null;
+    expect(paginationNav).not.toBeNull();
+    expect(paginationNav!.classList.contains('opacity-40')).toBe(true);
+  });
 });

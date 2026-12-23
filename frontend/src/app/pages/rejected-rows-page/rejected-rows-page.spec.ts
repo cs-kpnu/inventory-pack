@@ -761,4 +761,51 @@ describe('RejectedRowsPage (PR 8B)', () => {
     expect(document.activeElement).toBe(el.querySelector(`[data-reason-option="${lastValue}"]`));
     expect(getRadios()[lastIdx].tabIndex).toBe(0);
   });
+
+  it('does not flash pagination when refreshing a completely empty list and dims pagination when refreshing a non-empty list', async () => {
+    const rows$ = new Subject<RejectedRowListResponse>();
+    const getRejectedRows = vi.fn().mockImplementation(() => rows$.asObservable());
+    setup({ getRejectedRows });
+
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/rejected', RejectedRowsPage);
+    harness.detectChanges();
+
+    const el = harness.fixture.nativeElement as HTMLElement;
+
+    // Resolve completely empty response (totalRejectedCount: 0, no active filters)
+    rows$.next({
+      items: [],
+      page: 1,
+      pageSize: 25,
+      totalCount: 0,
+      totalRejectedCount: 0,
+      totalReasonCounts: {},
+      matchingWithoutReasonCount: 0,
+      reasonCounts: {},
+    });
+    harness.detectChanges();
+    expect(el.querySelector('app-d3-pagination')).toBeNull();
+
+    // Refresh while completely empty -> pagination stays hidden (no flash)
+    component.refreshAll();
+    harness.detectChanges();
+    expect(component.loading()).toBe(true);
+    expect(el.querySelector('app-d3-pagination')).toBeNull();
+
+    // Resolve non-empty response -> pagination renders without dimming
+    rows$.next(sampleResponse);
+    harness.detectChanges();
+    let paginationNav = el.querySelector<HTMLElement>('app-d3-pagination nav');
+    expect(paginationNav).not.toBeNull();
+    expect(paginationNav!.classList.contains('opacity-40')).toBe(false);
+
+    // Refresh non-empty list -> pagination stays mounted and dimmed
+    component.refreshAll();
+    harness.detectChanges();
+    expect(component.loading()).toBe(true);
+    paginationNav = el.querySelector<HTMLElement>('app-d3-pagination nav');
+    expect(paginationNav).not.toBeNull();
+    expect(paginationNav!.classList.contains('opacity-40')).toBe(true);
+  });
 });
