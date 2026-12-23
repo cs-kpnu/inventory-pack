@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import {
   afterNextRender,
   ChangeDetectorRef,
@@ -8,20 +8,40 @@ import {
   ElementRef,
   HostListener,
   inject,
+  Injector,
   output,
   resource,
   signal,
+  viewChild,
 } from '@angular/core';
-import { LucidePrinter, LucideRotateCw, LucideX } from '@lucide/angular';
+import {
+  LucideCheck,
+  LucideFileText,
+  LucidePrinter,
+  LucideRotateCcw,
+  LucideRotateCw,
+  LucideSlidersHorizontal,
+  LucideX,
+} from '@lucide/angular';
 import { PrintableLabelItem } from '../../models/printable-label.model';
 import { AssetPrintService } from '../../services/asset-print.service';
 
 const DEFAULT_LABEL_WIDTH_MM = 72;
 const DEFAULT_LABEL_HEIGHT_MM = 40;
+const MAX_TWO_COLUMN_WIDTH_MM = 80;
 
 @Component({
   selector: 'app-asset-print-dialog',
-  imports: [CommonModule, LucidePrinter, LucideX, LucideRotateCw],
+  imports: [
+    DatePipe,
+    LucideCheck,
+    LucideFileText,
+    LucidePrinter,
+    LucideRotateCcw,
+    LucideRotateCw,
+    LucideSlidersHorizontal,
+    LucideX,
+  ],
   templateUrl: './asset-print-dialog.html',
   styleUrl: './asset-print-dialog.css',
 })
@@ -31,12 +51,17 @@ export class AssetPrintDialog {
   readonly printService = inject(AssetPrintService);
 
   private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly dialogEl = viewChild<ElementRef<HTMLElement>>('dialogEl');
+
   private readonly labelsResource = resource({
     params: () =>
       this.printService.selectionReady() ? this.printService.selectedLabels() : undefined,
     loader: ({ params }) => this.printService.generateAllQrs(params),
   });
+
   readonly loading = computed(
     () => !this.printService.selectionReady() || this.labelsResource.isLoading(),
   );
@@ -51,18 +76,24 @@ export class AssetPrintDialog {
   readonly checklistCreatedAt = new Date();
   readonly confirmation = signal<'all' | 'partial' | null>(null);
   readonly confirmationIds = signal<Set<string>>(new Set());
+  readonly sidebarOpen = signal(false);
+
   private readonly activePrint = signal<'labels' | 'checklist' | null>(null);
   readonly busy = computed(() => this.activePrint() !== null || this.printService.saving());
-  readonly canPrint = computed(() =>
-    !this.loading() && !this.preparationError() && !this.busy() && this.preparedLabels().length > 0,
+  readonly canPrint = computed(
+    () =>
+      !this.loading() && !this.preparationError() && !this.busy() && this.preparedLabels().length > 0,
   );
-  private readonly pageSizeStyle = document.createElement('style');
-  private previousTitle: string | null = null;
-  private readonly previousFocus = document.activeElement as HTMLElement | null;
-  readonly showMvo = signal(false);
+
   readonly labelWidthMm = signal(DEFAULT_LABEL_WIDTH_MM);
   readonly labelHeightMm = signal(DEFAULT_LABEL_HEIGHT_MM);
   readonly scaleContent = signal(false);
+  readonly useTwoColumnGrid = computed(
+    () =>
+      !this.sidebarOpen() &&
+      this.preparedLabels().length > 1 &&
+      this.labelWidthMm() <= MAX_TWO_COLUMN_WIDTH_MM,
+  );
   readonly contentScale = computed(() =>
     this.scaleContent()
       ? Math.min(
@@ -72,15 +103,33 @@ export class AssetPrintDialog {
       : 1,
   );
 
+  private readonly pageSizeStyle = document.createElement('style');
+  private previousTitle: string | null = null;
+  private previousFocus: HTMLElement | null = null;
+  private activePrintRunId = 0;
+  private printInvoked = false;
+
   constructor() {
+    this.previousFocus =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
     this.printService.ensureSelectedDetailsLoaded();
-    afterNextRender(() =>
-      this.element.nativeElement.querySelector<HTMLElement>('[role="dialog"]')?.focus(),
-    );
-    inject(DestroyRef).onDestroy(() => {
-      this.clearPrintLayout();
-      this.previousFocus?.focus();
+
+    afterNextRender(() => {
+      this.dialogEl()?.nativeElement.focus();
     });
+
+    this.destroyRef.onDestroy(() => {
+      this.clearPrintLayout();
+      this.restoreFocus();
+    });
+  }
+
+  toggleSidebar(): void {
+    if (this.busy()) return;
+    this.sidebarOpen.update((open) => !open);
   }
 
   retryPreparation(): void {
@@ -99,8 +148,17 @@ export class AssetPrintDialog {
   }
 
   async confirmPrinted(): Promise<void> {
-    if (await this.printService.setPrintConfirmation(Array.from(this.confirmationIds()), true))
-      this.closeConfirmation();
+    if (await this.printService.setPrintConfirmation(Array.from(this.confirmationIds()), true)) {
+      if (!this.destroyRef.destroyed) {
+        this.closeConfirmation();
+      }
+    }
+  }
+
+  openPartialConfirmation(): void {
+    if (this.printService.saving()) return;
+    this.confirmation.set('partial');
+    this.focusDialog();
   }
 
   closeConfirmation(): void {
@@ -110,21 +168,19 @@ export class AssetPrintDialog {
     this.focusDialog();
   }
 
-  toggleMvo(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    this.showMvo.set(input.checked);
-  }
-
   toggleContentScaling(event: Event): void {
+    if (this.busy()) return;
     this.scaleContent.set((event.target as HTMLInputElement).checked);
   }
 
   setLabelWidth(event: Event): void {
+    if (this.busy()) return;
     const value = this.readDimension(event);
     if (value !== null) this.labelWidthMm.set(value);
   }
 
   setLabelHeight(event: Event): void {
+    if (this.busy()) return;
     const value = this.readDimension(event);
     if (value !== null) this.labelHeightMm.set(value);
   }
@@ -138,6 +194,7 @@ export class AssetPrintDialog {
   }
 
   resetLabelDimensions(): void {
+    if (this.busy()) return;
     this.labelWidthMm.set(DEFAULT_LABEL_WIDTH_MM);
     this.labelHeightMm.set(DEFAULT_LABEL_HEIGHT_MM);
     this.scaleContent.set(false);
@@ -145,11 +202,12 @@ export class AssetPrintDialog {
 
   async print(kind: 'labels' | 'checklist' = 'labels'): Promise<void> {
     if (!this.canPrint()) return;
-    if (kind === 'labels' || !this.lastPrintLabels()) {
-      this.lastPrintLabels.set(this.preparedLabels().map((label) => ({ ...label })));
-    }
+    this.lastPrintLabels.set(this.preparedLabels().map((label) => ({ ...label })));
     this.printService.error.set(null);
     this.printService.message.set(null);
+
+    const runId = ++this.activePrintRunId;
+    this.printInvoked = false;
     this.activePrint.set(kind);
     const width = this.labelWidthMm();
     const height = this.labelHeightMm();
@@ -164,21 +222,52 @@ export class AssetPrintDialog {
         : '@page { size: A4 portrait; margin: 8mm; @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; } }';
     document.head.append(this.pageSizeStyle);
     this.previousTitle = document.title;
-    if (kind === 'checklist')
+    if (kind === 'checklist') {
       document.title = `Перелік для наклеювання етикеток ${this.checklistCreatedAt.toLocaleDateString('uk-UA')}`;
+    }
 
     try {
       // Render the frozen selection and wait for fonts and QR images before opening print preview.
       this.changeDetector.detectChanges();
-      await document.fonts.ready;
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+      if (
+        this.destroyRef.destroyed ||
+        this.activePrintRunId !== runId ||
+        this.activePrint() !== kind
+      ) {
+        return;
+      }
+
       if (kind === 'labels') {
         const images = this.element.nativeElement.querySelectorAll<HTMLImageElement>(
           '#thermal-print-output img',
         );
-        await Promise.all(Array.from(images, (image) => image.decode()));
+        await Promise.all(
+          Array.from(images, (image) =>
+            typeof image.decode === 'function' ? image.decode() : Promise.resolve(),
+          ),
+        );
       }
+      if (
+        this.destroyRef.destroyed ||
+        this.activePrintRunId !== runId ||
+        this.activePrint() !== kind
+      ) {
+        return;
+      }
+
+      this.printInvoked = true;
       window.print();
     } catch {
+      if (
+        this.destroyRef.destroyed ||
+        this.activePrintRunId !== runId ||
+        this.activePrint() !== kind
+      ) {
+        return;
+      }
       this.clearPrintLayout();
       this.printService.error.set('Не вдалося відкрити друк. Спробуйте ще раз.');
     }
@@ -187,51 +276,109 @@ export class AssetPrintDialog {
   @HostListener('window:afterprint')
   afterPrint(): void {
     const kind = this.activePrint();
+    if (!kind) return;
+    const wasPrintInvoked = this.printInvoked;
     this.clearPrintLayout();
-    if (kind === 'labels') {
+    if (wasPrintInvoked && kind === 'labels' && !this.destroyRef.destroyed) {
       this.confirmationIds.set(new Set(this.outputLabels().map((label) => label.assetId)));
       this.confirmation.set('all');
       this.focusDialog();
     }
   }
 
-  private focusDialog(): void {
-    this.changeDetector.detectChanges();
-    this.element.nativeElement.querySelector<HTMLElement>('[role="dialog"]')?.focus();
-  }
-
-  private clearPrintLayout(): void {
-    this.activePrint.set(null);
-    this.pageSizeStyle.remove();
-    document.documentElement.removeAttribute('data-print-kind');
-    document.documentElement.style.removeProperty('--thermal-label-width');
-    document.documentElement.style.removeProperty('--thermal-label-height');
-    if (this.previousTitle !== null) document.title = this.previousTitle;
-    this.previousTitle = null;
-  }
-
   onDialogKeydown(event: KeyboardEvent): void {
-    if (event.key !== 'Tab') return;
+    if (event.key !== 'Escape') {
+      event.stopPropagation();
+    }
+    if (event.key !== 'Tab') {
+      return;
+    }
+
+    const dialog = this.dialogEl()?.nativeElement;
+    if (!dialog) {
+      return;
+    }
+
     const focusable = Array.from(
-      this.element.nativeElement.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), [tabindex="0"]',
-      ),
-    ).filter((element) => element.getClientRects().length > 0);
-    const index = focusable.indexOf(document.activeElement as HTMLElement);
-    if (index === -1 || index === (event.shiftKey ? 0 : focusable.length - 1)) {
+      dialog.querySelectorAll<HTMLElement>('button, input, [tabindex="0"]'),
+    )
+      .filter(
+        (el) => !(el as HTMLButtonElement | HTMLInputElement).disabled && el.tabIndex >= 0,
+      )
+      .sort((a, b) =>
+        a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      );
+
+    if (focusable.length === 0) {
       event.preventDefault();
-      focusable[event.shiftKey ? focusable.length - 1 : 0]?.focus();
+      dialog.focus();
+      return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+
+    if (event.shiftKey) {
+      if (!active || active === first || active === dialog || !dialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || active === dialog || !dialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
     }
   }
 
-  @HostListener('window:keydown.escape')
-  closeOnEscape(): void {
+  @HostListener('document:keydown.escape', ['$event'])
+  onEscape(event: Event): void {
+    event.stopImmediatePropagation();
+    if (this.busy()) return;
+    if (this.confirmation()) {
+      this.closeConfirmation();
+      return;
+    }
     this.requestDismiss();
   }
 
   requestDismiss(): void {
     if (this.busy()) return;
+    this.restoreFocus();
     this.dismiss.emit();
+  }
+
+  private focusDialog(): void {
+    if (this.destroyRef.destroyed) return;
+    afterNextRender(
+      () => {
+        this.dialogEl()?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  private restoreFocus(): void {
+    const target = this.previousFocus;
+    this.previousFocus = null;
+    if (target && target.isConnected) {
+      target.focus();
+    }
+  }
+
+  private clearPrintLayout(): void {
+    const hadActivePrint = this.activePrint() !== null;
+    this.activePrint.set(null);
+    this.printInvoked = false;
+    this.pageSizeStyle.remove();
+    if (hadActivePrint) {
+      document.documentElement.removeAttribute('data-print-kind');
+      document.documentElement.style.removeProperty('--thermal-label-width');
+      document.documentElement.style.removeProperty('--thermal-label-height');
+    }
+    if (this.previousTitle !== null) {
+      document.title = this.previousTitle;
+      this.previousTitle = null;
+    }
   }
 
   private readDimension(event: Event): number | null {
@@ -242,6 +389,6 @@ export class AssetPrintDialog {
 
   private restoreDimensionInput(event: Event, value: number): void {
     const input = event.target as HTMLInputElement;
-    if (!input.validity.valid) input.value = String(value);
+    input.value = String(value);
   }
 }

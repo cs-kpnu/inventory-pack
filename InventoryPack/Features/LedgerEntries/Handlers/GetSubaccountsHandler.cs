@@ -6,36 +6,41 @@ namespace InventoryPack.Features.LedgerEntries.Handlers;
 public class GetSubaccountsHandler(AppDbContext db)
 {
     public async Task<IReadOnlyList<SubaccountSummaryDto>> HandleAsync(
-        string? mvo = null,
+        IReadOnlyList<string>? mvos = null,
         CancellationToken ct = default)
     {
+        var normalizedMvos = LedgerEntryFilterExtensions.NormalizeValues(mvos);
+
         var query = db.LedgerEntries
             .AsNoTracking()
-            .Where(e => e.Subaccount.Trim() != "");
+            .Where(e => e.Subaccount.Trim() != "")
+            .WhereEqualsAnyIgnoreCase(e => e.Mvo, normalizedMvos, checkNotNull: true);
 
-        var normalizedMvo = MvoNormalizer.Normalize(mvo);
-        if (normalizedMvo is not null)
-        {
-            query = query.Where(e =>
-                e.Mvo != null &&
-                SqliteCustomFunctions.EqualsIgnoreCase(e.Mvo, normalizedMvo));
-        }
-
-        var rawSubaccounts = await query
-            .Select(e => e.Subaccount)
+        var groupedRaw = await query
+            .GroupBy(e => e.Subaccount)
+            .Select(g => new
+            {
+                Value = g.Key,
+                Count = g.Count()
+            })
             .ToListAsync(ct);
 
-        return rawSubaccounts
-            .Select(sub => sub.Trim())
-            .Where(sub => sub.Length > 0)
-            .GroupBy(sub => sub, StringComparer.OrdinalIgnoreCase)
+        return groupedRaw
+            .Select(x => (Normalized: x.Value.Trim(), x.Count))
+            .Where(x => x.Normalized.Length > 0)
+            .GroupBy(x => x.Normalized, StringComparer.OrdinalIgnoreCase)
             .Select(group => new SubaccountSummaryDto(
                 Subaccount: group
-                    .GroupBy(v => v, StringComparer.Ordinal)
-                    .OrderByDescending(v => v.Count())
-                    .ThenBy(v => v.Key, StringComparer.Ordinal)
-                    .First().Key,
-                LedgerEntryCount: group.Count()))
+                    .GroupBy(v => v.Normalized, StringComparer.Ordinal)
+                    .Select(variant => new
+                    {
+                        Value = variant.Key,
+                        Count = variant.Sum(x => x.Count)
+                    })
+                    .OrderByDescending(v => v.Count)
+                    .ThenBy(v => v.Value, StringComparer.Ordinal)
+                    .First().Value,
+                LedgerEntryCount: group.Sum(x => x.Count)))
             .OrderBy(item => item.Subaccount, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.Subaccount, StringComparer.Ordinal)
             .ToList();

@@ -1,9 +1,15 @@
-import { Component, ElementRef, HostListener, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { LucideChevronRight, LucideInbox } from '@lucide/angular';
+import { Component, DestroyRef, ElementRef, inject, output } from '@angular/core';
+import { DatePipe, DecimalPipe } from '@angular/common';
+import {
+  LucideChevronDown,
+  LucideChevronRight,
+  LucideChevronsUpDown,
+  LucideChevronUp,
+} from '@lucide/angular';
 import {
   LedgerEntryCodeDto,
   LedgerEntrySummaryDto,
+  LedgerSortBy,
   RegisteredAssetDto,
 } from '../../models/ledger-entry.model';
 import { LedgerDragSelectionService } from '../../services/ledger-drag-selection.service';
@@ -13,8 +19,20 @@ import { LedgerSelectionService } from '../../services/ledger-selection.service'
 
 @Component({
   selector: 'app-ledger-table',
-  imports: [CommonModule, LucideChevronRight, LucideInbox],
+  imports: [
+    DatePipe,
+    DecimalPipe,
+    LucideChevronRight,
+    LucideChevronUp,
+    LucideChevronDown,
+    LucideChevronsUpDown,
+  ],
   templateUrl: './ledger-table.html',
+  host: {
+    '(window:pointerup)': 'endSelectionDrag()',
+    '(window:pointercancel)': 'cancelSelectionDrag()',
+    '(window:keydown)': 'handleKeyDown($event)',
+  },
 })
 export class LedgerTable {
   readonly ledgerService = inject(LedgerEntryService);
@@ -22,20 +40,61 @@ export class LedgerTable {
   readonly expansion = inject(LedgerExpansionService);
   readonly drag = inject(LedgerDragSelectionService);
 
-  private readonly elRef = inject(ElementRef);
+  readonly tableContextMenu = output<{ x: number; y: number }>();
+  readonly tableScroll = output<void>();
 
-  // Template signal accessors
-  get expandedRows() {
-    return this.expansion.expandedRows;
+  private readonly elRef = inject(ElementRef<HTMLElement>);
+  private scrollTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      if (this.scrollTimer !== null) {
+        clearTimeout(this.scrollTimer);
+        this.scrollTimer = null;
+      }
+    });
   }
-  get expandedCodes() {
-    return this.expansion.expandedCodes;
-  }
+
   get detailStates() {
     return this.expansion.detailStates;
   }
-  get selectedAssetIds() {
-    return this.selection.selectedAssetIds;
+
+  toggleSort(column: LedgerSortBy): void {
+    this.ledgerService.toggleSort(column);
+  }
+
+  ariaSortFor(column: LedgerSortBy): 'ascending' | 'descending' | 'none' {
+    if (this.ledgerService.sortBy() !== column) {
+      return 'none';
+    }
+    return this.ledgerService.sortDir() === 'asc' ? 'ascending' : 'descending';
+  }
+
+  isSortActive(column: LedgerSortBy): boolean {
+    return this.ledgerService.sortBy() === column;
+  }
+
+  onTableScroll(): void {
+    this.tableScroll.emit();
+  }
+
+  onContextMenu(event: MouseEvent): void {
+    if (window.getSelection()?.toString().trim()) {
+      return;
+    }
+    if (!(event.target instanceof Element) || !event.target.closest('tbody')) {
+      return;
+    }
+    event.preventDefault();
+    if (event.clientX === 0 && event.clientY === 0 && event.target instanceof HTMLElement) {
+      const rect = event.target.getBoundingClientRect();
+      this.tableContextMenu.emit({
+        x: Math.round(rect.left + Math.min(24, rect.width / 2)),
+        y: Math.round(rect.bottom),
+      });
+      return;
+    }
+    this.tableContextMenu.emit({ x: event.clientX, y: event.clientY });
   }
 
   isAssetChecked(assetId: string): boolean {
@@ -171,12 +230,10 @@ export class LedgerTable {
     this.drag.onRowPointerEnter(item, event);
   }
 
-  @HostListener('window:pointerup')
   endSelectionDrag(): void {
     this.drag.endDrag();
   }
 
-  @HostListener('window:pointercancel')
   cancelSelectionDrag(): void {
     this.drag.cancelDrag();
   }
@@ -271,14 +328,28 @@ export class LedgerTable {
     return this.expansion.assetsFor(entryId, codeId);
   }
 
-  @HostListener('window:keydown', ['$event'])
   handleKeyDown(event: KeyboardEvent): void {
-    const target = event.target as HTMLElement;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+
+    const target = event.target;
     if (
-      target.tagName === 'INPUT' ||
-      target.tagName === 'SELECT' ||
-      target.tagName === 'TEXTAREA' ||
-      target.tagName === 'BUTTON'
+      target instanceof HTMLElement &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'SELECT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'BUTTON' ||
+        target.tagName === 'A' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+
+    if (
+      (target instanceof Element &&
+        target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) ||
+      document.querySelector('[role="dialog"], [role="alertdialog"]')
     ) {
       return;
     }
@@ -295,7 +366,11 @@ export class LedgerTable {
   }
 
   private scrollSelectedIntoView(): void {
-    setTimeout(() => {
+    if (this.scrollTimer !== null) {
+      clearTimeout(this.scrollTimer);
+    }
+    this.scrollTimer = setTimeout(() => {
+      this.scrollTimer = null;
       const selectedEl = this.elRef.nativeElement.querySelector('tr[data-focused="true"]');
       if (selectedEl) {
         selectedEl.scrollIntoView({ block: 'nearest' });

@@ -149,6 +149,7 @@ public sealed class AppDbContext : DbContext, IDataProtectionKeyContext
             entity.HasIndex(u => u.GoogleSubject).IsUnique();
 
             entity.Property(u => u.DisplayName).HasMaxLength(150);
+            entity.Property(u => u.AvatarUrl).HasMaxLength(1000);
             entity.Property(u => u.Role).HasConversion<string>().HasMaxLength(20);
         });
 

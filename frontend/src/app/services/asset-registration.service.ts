@@ -53,6 +53,12 @@ export class AssetRegistrationService {
     }
   }
 
+  clearAll(): void {
+    this.draftQuantities.clear();
+    this.requestIds.clear();
+    this.attemptedKeys.clear();
+  }
+
   private key(ledgerEntryId: string, codeGroupId: string): string {
     return `${ledgerEntryId}:${codeGroupId}`;
   }
