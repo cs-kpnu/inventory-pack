@@ -1,11 +1,14 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter, Router } from '@angular/router';
+import { BehaviorSubject, Observable, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryListPage } from './inventory-list-page';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { LedgerApiService } from '../../services/ledger-api.service';
 import { ReportsApiService } from '../../services/reports-api.service';
+import { ToastService } from '../../services/toast.service';
+import { AssetImportResponse, AssetImportService } from '../../services/asset-import.service';
 import { InventorySessionSummaryDto } from '../../models/inventory.model';
 import { MvoSummaryDto, SubaccountSummaryDto } from '../../models/ledger-entry.model';
 
@@ -15,6 +18,8 @@ describe('InventoryListPage', () => {
     title: 'Інвентаризація — Іванчук М.І.',
     scopeMvo: 'Іванчук М.І.',
     scopeSubaccount: '1113',
+    scopeMvos: ['Іванчук М.І.'],
+    scopeSubaccounts: ['1113'],
     status: 'Open',
     createdByName: 'Адміністратор',
     startedAt: '2026-12-13T10:00:00Z',
@@ -25,11 +30,30 @@ describe('InventoryListPage', () => {
     registeredInScopeAssets: 4,
   };
 
+  const multiScopeSession: InventorySessionSummaryDto = {
+    id: 'session-3',
+    title: 'Комплексна перевірка',
+    scopeMvo: null,
+    scopeSubaccount: null,
+    scopeMvos: ['Косінов С.В.', 'Шафранський А.М.'],
+    scopeSubaccounts: ['1014', '1016'],
+    status: 'Open',
+    createdByName: 'Аудитор',
+    startedAt: '2026-12-14T11:30:00Z',
+    completedAt: null,
+    totalScans: 5,
+    matchedScans: 5,
+    outOfScopeScans: 0,
+    registeredInScopeAssets: 10,
+  };
+
   const completedSession: InventorySessionSummaryDto = {
     id: 'session-2',
     title: 'Загальна перевірка',
     scopeMvo: null,
     scopeSubaccount: null,
+    scopeMvos: [],
+    scopeSubaccounts: [],
     status: 'Completed',
     createdByName: 'Оператор',
     startedAt: '2026-12-12T09:00:00Z',
@@ -40,18 +64,45 @@ describe('InventoryListPage', () => {
     registeredInScopeAssets: 10,
   };
 
+  const originalInnerWidth = window.innerWidth;
+
+  function setWindowWidth(width: number): void {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: width,
+    });
+  }
+
+  afterEach(() => {
+    setWindowWidth(originalInnerWidth);
+    vi.restoreAllMocks();
+  });
+
   function setup(options?: {
     sessions?: InventorySessionSummaryDto[];
+    sessions$?: Observable<InventorySessionSummaryDto[]>;
     mvos?: MvoSummaryDto[];
-    subaccountsByMvo?: Record<string, SubaccountSummaryDto[]>;
+    subaccountsByKey?: Record<string, SubaccountSummaryDto[]>;
+    initialQueryParams?: Record<string, string | string[]>;
+    imported$?: Subject<AssetImportResponse>;
+    windowWidth?: number;
   }) {
+    if (options?.windowWidth !== undefined) {
+      setWindowWidth(options.windowWidth);
+    }
+
+    const queryParamMap$ = new BehaviorSubject<ParamMap>(
+      convertToParamMap(options?.initialQueryParams ?? {}),
+    );
+    const imported$ = options?.imported$ ?? new Subject<AssetImportResponse>();
     const getSessions = vi
       .fn()
-      .mockReturnValue(of(options?.sessions ?? [sampleSession, completedSession]));
+      .mockReturnValue(options?.sessions$ ?? of(options?.sessions ?? [sampleSession, completedSession]));
     const getMvos = vi.fn().mockReturnValue(of(options?.mvos ?? []));
-    const getSubaccounts = vi.fn().mockImplementation((mvo?: string) => {
-      const map = options?.subaccountsByMvo ?? {};
-      const key = mvo ?? '';
+    const getSubaccounts = vi.fn().mockImplementation((mvo?: string | readonly string[]) => {
+      const map = options?.subaccountsByKey ?? {};
+      const key = typeof mvo === 'string' ? mvo : mvo ? mvo.join('|') : '';
       return of(map[key] ?? []);
     });
     const createSession = vi.fn().mockReturnValue(
@@ -63,11 +114,18 @@ describe('InventoryListPage', () => {
     );
 
     const downloadSessionReport = vi.fn().mockReturnValue(of('inventory-report-session1.xlsx'));
+    const showSuccess = vi.fn();
 
     TestBed.configureTestingModule({
       imports: [InventoryListPage],
       providers: [
         provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            queryParamMap: queryParamMap$.asObservable(),
+          },
+        },
         {
           provide: InventoryApiService,
           useValue: {
@@ -88,6 +146,18 @@ describe('InventoryListPage', () => {
             downloadSessionReport,
           },
         },
+        {
+          provide: ToastService,
+          useValue: {
+            showSuccess,
+          },
+        },
+        {
+          provide: AssetImportService,
+          useValue: {
+            imported$: imported$.asObservable(),
+          },
+        },
       ],
     });
 
@@ -98,92 +168,289 @@ describe('InventoryListPage', () => {
       fixture,
       component: fixture.componentInstance,
       router: TestBed.inject(Router),
-      spies: { getSessions, getMvos, getSubaccounts, createSession, downloadSessionReport },
+      queryParamMap$,
+      imported$,
+      spies: {
+        getSessions,
+        getMvos,
+        getSubaccounts,
+        createSession,
+        downloadSessionReport,
+        showSuccess,
+      },
     };
   }
 
-  it('loads and displays inventory sessions in spreadsheet table', () => {
-    const { fixture, spies } = setup();
+  it('loads and displays D3 desktop table with multi-scope pills, IP1 progress, and IS2 status', () => {
+    const { fixture, spies } = setup({
+      sessions: [sampleSession, multiScopeSession, completedSession],
+    });
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
 
     expect(spies.getSessions).toHaveBeenCalledTimes(1);
     expect(text).toContain('Інвентаризація — Іванчук М.І.');
     expect(text).toContain('Іванчук М.І.');
     expect(text).toContain('1113');
-    expect(text).toContain('Триває');
-    expect(text).toContain('3');
-    expect(text).toContain('/ 4');
+    expect(text).toContain('75%');
+    expect(text).toContain('Косінов С.В.');
+    expect(text).toContain('+1');
+    expect(text).toContain('1014');
+    expect(text).toContain('50%');
     expect(text).toContain('Загальна перевірка');
     expect(text).toContain('Усі МВО');
     expect(text).toContain('Завершено');
-    expect(text).toContain('/ 10');
+    expect(text).toContain('100%');
   });
 
-  it('filters sessions by status and search query', () => {
-    const { component } = setup();
+  it('renders S1 skeleton while loading and S1 error state with working retry on failure', () => {
+    const pending$ = new Subject<InventorySessionSummaryDto[]>();
+    const { fixture, spies } = setup({ sessions$: pending$.asObservable() });
+    const el = fixture.nativeElement as HTMLElement;
 
-    expect(component.filteredSessions().length).toBe(2);
+    expect(el.querySelector('app-d3-table-skeleton')).not.toBeNull();
+
+    pending$.error(new Error('Network down'));
+    fixture.detectChanges();
+
+    expect(el.querySelector('app-d3-error-state')).not.toBeNull();
+    expect(el.textContent).toContain('Не вдалося завантажити список сесій інвентаризації.');
+
+    spies.getSessions.mockReturnValueOnce(of([sampleSession]));
+    const retryBtn = el.querySelector<HTMLButtonElement>('app-d3-error-state button');
+    expect(retryBtn).not.toBeNull();
+    retryBtn!.click();
+    fixture.detectChanges();
+
+    expect(spies.getSessions).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('app-d3-error-state')).toBeNull();
+    expect(el.textContent).toContain('Інвентаризація — Іванчук М.І.');
+  });
+
+  it('filters sessions by status, search query, multi-MVO, and multi-subaccount in IF1 sidebar', () => {
+    const { component } = setup({
+      sessions: [sampleSession, multiScopeSession, completedSession],
+    });
+
+    expect(component.filteredSessions().length).toBe(3);
 
     component.setStatusFilter('Completed');
     expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-2']);
 
     component.setStatusFilter('all');
-    component.setSearchQuery('1113');
-    expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-1']);
+    component.setMvoFilter(['Шафранський А.М.']);
+    expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-3']);
+    expect(component.activeFilterCount()).toBe(1);
+
+    component.setMvoFilter(['Іванчук М.І.', 'Косінов С.В.']);
+    expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-3', 'session-1']);
+
+    component.setSubaccountFilter(['1016']);
+    expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-3']);
+    expect(component.activeFilterCount()).toBe(3);
 
     component.resetFilters();
-    expect(component.filteredSessions().length).toBe(2);
+    expect(component.filteredSessions().length).toBe(3);
+    expect(component.activeFilterCount()).toBe(0);
+
+    component.setSearchQuery('1016');
+    expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-3']);
   });
 
-  it('renders searchable MVO and subaccount comboboxes, auto-suggests title, and cascades subaccounts', () => {
+  it('supports TB1 column sorting across title, matched progress, and startedAt', () => {
+    const { component } = setup({
+      sessions: [sampleSession, multiScopeSession, completedSession],
+    });
+
+    // Default: startedAt desc (newest first)
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'session-3',
+      'session-1',
+      'session-2',
+    ]);
+    expect(component.ariaSortFor('startedAt')).toBe('descending');
+
+    component.toggleSort('startedAt');
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'session-2',
+      'session-1',
+      'session-3',
+    ]);
+    expect(component.ariaSortFor('startedAt')).toBe('ascending');
+
+    // Sort by progress ratio: 50% (session-3), 75% (session-1), 100% (session-2)
+    component.toggleSort('matched');
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'session-3',
+      'session-1',
+      'session-2',
+    ]);
+    expect(component.ariaSortFor('matched')).toBe('ascending');
+
+    component.toggleSort('matched');
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'session-2',
+      'session-1',
+      'session-3',
+    ]);
+    expect(component.ariaSortFor('matched')).toBe('descending');
+
+    // Third click resets back to default startedAt desc
+    component.toggleSort('matched');
+    expect(component.sortBy()).toBe('startedAt');
+    expect(component.sortDir()).toBe('desc');
+
+    // Sort by title asc -> desc -> default
+    component.toggleSort('title');
+    expect(component.ariaSortFor('title')).toBe('ascending');
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'session-2', // Загальна перевірка
+      'session-1', // Інвентаризація — Іванчук М.І.
+      'session-3', // Комплексна перевірка
+    ]);
+
+    component.toggleSort('title');
+    expect(component.ariaSortFor('title')).toBe('descending');
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'session-3',
+      'session-1',
+      'session-2',
+    ]);
+  });
+
+  it('hydrates filters and sort from URL query params and syncs changes without eating trailing spaces', () => {
+    vi.useFakeTimers();
+    try {
+      const { component, router, queryParamMap$ } = setup({
+        sessions: [sampleSession, multiScopeSession, completedSession],
+        initialQueryParams: {
+          search: 'Комплексна',
+          status: 'open',
+          mvo: ['Косінов С.В.', 'Шафранський А.М.'],
+          subaccount: ['1014'],
+          sortBy: 'title',
+          sortDir: 'asc',
+        },
+      });
+
+      expect(component.searchQuery()).toBe('Комплексна');
+      expect(component.statusFilter()).toBe('Open');
+      expect(component.selectedMvos()).toEqual(['Косінов С.В.', 'Шафранський А.М.']);
+      expect(component.selectedSubaccounts()).toEqual(['1014']);
+      expect(component.sortBy()).toBe('title');
+      expect(component.sortDir()).toBe('asc');
+      expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-3']);
+
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+      // Typing with trailing space preserves raw input after debounce & URL echo
+      component.resetFilters();
+      component.toggleSort('startedAt'); // back to default startedAt desc
+      navSpy.mockClear();
+
+      component.setSearchQuery('Іванчук ');
+      expect(navSpy).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(200);
+      expect(navSpy).toHaveBeenCalledWith(
+        [],
+        expect.objectContaining({
+          queryParams: { search: 'Іванчук' },
+          replaceUrl: true,
+        }),
+      );
+
+      // Simulate router echoing trimmed URL back via queryParamMap
+      queryParamMap$.next(convertToParamMap({ search: 'Іванчук' }));
+      expect(component.searchQuery()).toBe('Іванчук ');
+
+      // Changing filter cancels pending search debounce and omits default sort params
+      navSpy.mockClear();
+      component.setSearchQuery('Комплексна');
+      component.setStatusFilter('Completed');
+      expect(navSpy).toHaveBeenCalledTimes(1);
+      expect(navSpy).toHaveBeenCalledWith(
+        [],
+        expect.objectContaining({
+          queryParams: { search: 'Комплексна', status: 'Completed' },
+          replaceUrl: true,
+        }),
+      );
+      vi.advanceTimersByTime(250);
+      expect(navSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('renders MS2 multi-select pickers in create modal, auto-suggests title with +N, and cascades subaccounts', () => {
     const { fixture, component, spies } = setup({
-      mvos: [{ mvo: 'Іванчук М.І.', ledgerEntryCount: 18 }],
-      subaccountsByMvo: {
+      mvos: [
+        { mvo: 'Іванчук М.І.', ledgerEntryCount: 18 },
+        { mvo: 'Косінов С.В.', ledgerEntryCount: 12 },
+      ],
+      subaccountsByKey: {
         '': [
           { subaccount: '1014', ledgerEntryCount: 120 },
           { subaccount: '1113', ledgerEntryCount: 45 },
         ],
         'Іванчук М.І.': [{ subaccount: '1113', ledgerEntryCount: 18 }],
+        'Іванчук М.І.|Косінов С.В.': [
+          { subaccount: '1014', ledgerEntryCount: 12 },
+          { subaccount: '1113', ledgerEntryCount: 18 },
+        ],
       },
     });
     component.openCreateModal();
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('input#session-scope-mvo[role="combobox"]')).not.toBeNull();
-    expect(el.querySelector('input#session-scope-subaccount[role="combobox"]')).not.toBeNull();
+    expect(el.querySelector('[data-modal-mvo-select]')).not.toBeNull();
+    expect(el.querySelector('[data-modal-subaccount-select]')).not.toBeNull();
     expect(spies.getMvos).toHaveBeenCalledTimes(1);
     expect(spies.getSubaccounts).toHaveBeenCalledWith(undefined);
 
-    component.onSubaccountChange('1014');
-    expect(component.scopeSubaccountInput()).toBe('1014');
+    component.onModalSubaccountsChange(['1014', '1113']);
+    expect(component.modalSelectedSubaccounts()).toEqual(['1014', '1113']);
 
-    component.onMvoChange('Іванчук М.І.');
-    expect(spies.getSubaccounts).toHaveBeenCalledWith('Іванчук М.І.');
+    component.onModalMvosChange(['Іванчук М.І.']);
+    expect(spies.getSubaccounts).toHaveBeenCalledWith(['Іванчук М.І.']);
     expect(component.titleInput()).toContain('Інвентаризація — Іванчук М.І.');
-    // Subaccount 1014 is not owned by Іванчук М.І., so it resets automatically
-    expect(component.scopeSubaccountInput()).toBe('');
+    // Subaccount 1014 is not owned by Іванчук М.І., so only 1113 remains
+    expect(component.modalSelectedSubaccounts()).toEqual(['1113']);
+
+    component.onModalMvosChange(['Іванчук М.І.', 'Косінов С.В.']);
+    expect(spies.getSubaccounts).toHaveBeenCalledWith(['Іванчук М.І.', 'Косінов С.В.']);
+    expect(component.titleInput()).toContain('Інвентаризація — Іванчук М.І. (+1)');
   });
 
-  it('creates a session and navigates to /inventory/:id', () => {
+  it('creates a multi-scope session, shows toast, and navigates to /inventory/:id', () => {
     const { component, router, spies } = setup({
-      subaccountsByMvo: {
-        'Іванчук М.І.': [{ subaccount: '1014', ledgerEntryCount: 5 }],
+      subaccountsByKey: {
+        'Іванчук М.І.|Косінов С.В.': [
+          { subaccount: '1014', ledgerEntryCount: 5 },
+          { subaccount: '1016', ledgerEntryCount: 3 },
+        ],
       },
     });
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
     component.openCreateModal();
     component.onTitleChange('Нова перевірка');
-    component.onMvoChange('Іванчук М.І.');
-    component.onSubaccountChange('1014');
+    component.onModalMvosChange(['Іванчук М.І.', 'Косінов С.В.']);
+    component.onModalSubaccountsChange(['1014', '1016']);
 
     component.submitCreateSession(new Event('submit'));
 
     expect(spies.createSession).toHaveBeenCalledWith({
       title: 'Нова перевірка',
-      scopeMvo: 'Іванчук М.І.',
-      scopeSubaccount: '1014',
+      scopeMvo: null,
+      scopeSubaccount: null,
+      scopeMvos: ['Іванчук М.І.', 'Косінов С.В.'],
+      scopeSubaccounts: ['1014', '1016'],
+    });
+    expect(spies.showSuccess).toHaveBeenCalledWith({
+      title: 'Сесію створено',
+      detail: 'Нова перевірка',
     });
     expect(navSpy).toHaveBeenCalledWith(['/inventory', 'new-session-42']);
   });
@@ -191,17 +458,17 @@ describe('InventoryListPage', () => {
   it('blocks session submission while cascading subaccounts are still loading', () => {
     const pendingSubaccounts$ = new Subject<SubaccountSummaryDto[]>();
     const { component, spies } = setup({
-      subaccountsByMvo: {
+      subaccountsByKey: {
         '': [{ subaccount: '1014', ledgerEntryCount: 5 }],
       },
     });
 
     component.openCreateModal();
     component.onTitleChange('Нова перевірка');
-    component.onSubaccountChange('1014');
+    component.onModalSubaccountsChange(['1014']);
 
     spies.getSubaccounts.mockReturnValueOnce(pendingSubaccounts$.asObservable());
-    component.onMvoChange('Свідрук О.О.');
+    component.onModalMvosChange(['Свідрук О.О.']);
 
     expect(component.subaccountsLoading()).toBe(true);
     expect(component.canSubmit()).toBe(false);
@@ -213,11 +480,65 @@ describe('InventoryListPage', () => {
     pendingSubaccounts$.complete();
 
     expect(component.subaccountsLoading()).toBe(false);
-    expect(component.scopeSubaccountInput()).toBe('');
+    expect(component.modalSelectedSubaccounts()).toEqual([]);
     expect(component.canSubmit()).toBe(true);
   });
 
-  it('opens and dismisses export dialog from table row without navigating for both Open and Completed sessions', () => {
+  it('prevents Enter inside modal multi-selects from submitting, clears stale subaccounts on cascade error, and aborts modal loads on close', () => {
+    const pendingMvos$ = new Subject<MvoSummaryDto[]>();
+    const pendingSubs$ = new Subject<SubaccountSummaryDto[]>();
+    const pendingSubmit$ = new Subject<InventorySessionSummaryDto>();
+    const { fixture, component, spies } = setup({
+      subaccountsByKey: {
+        '': [{ subaccount: '1014', ledgerEntryCount: 5 }],
+      },
+    });
+
+    component.openCreateModal();
+    fixture.detectChanges();
+    component.onTitleChange('Нова перевірка');
+    component.onModalSubaccountsChange(['1014']);
+
+    // Pressing Enter inside modal multi-select search input must not submit the form
+    const modalMvoInput = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+      '[data-modal-mvo-select] input[type="text"]',
+    );
+    expect(modalMvoInput).not.toBeNull();
+    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    modalMvoInput!.dispatchEvent(enterEvent);
+    expect(enterEvent.defaultPrevented).toBe(true);
+    expect(spies.createSession).not.toHaveBeenCalled();
+
+    // Cascade failure clears previously selected subaccounts so stale scope cannot be submitted
+    spies.getSubaccounts.mockReturnValueOnce(throwError(() => new Error('Failed')));
+    component.onModalMvosChange(['Іванчук М.І.']);
+    expect(component.modalSelectedSubaccounts()).toEqual([]);
+
+    // Closing modal cancels in-flight MVO and subaccount requests
+    spies.getMvos.mockReturnValueOnce(pendingMvos$.asObservable());
+    spies.getSubaccounts.mockReturnValueOnce(pendingSubs$.asObservable());
+    component.openCreateModal();
+    expect(component.mvosLoading()).toBe(true);
+    expect(component.subaccountsLoading()).toBe(true);
+    component.closeCreateModal();
+    expect(component.mvosLoading()).toBe(false);
+    expect(component.subaccountsLoading()).toBe(false);
+    expect(pendingMvos$.observed).toBe(false);
+    expect(pendingSubs$.observed).toBe(false);
+
+    // Guards ignore modal scope edits while submitting
+    component.openCreateModal();
+    component.onTitleChange('Сесія в роботі');
+    spies.createSession.mockReturnValueOnce(pendingSubmit$.asObservable());
+    component.submitCreateSession(new Event('submit'));
+    expect(component.submitting()).toBe(true);
+    component.onModalMvosChange(['Косінов С.В.']);
+    component.onModalSubaccountsChange(['1014']);
+    expect(component.modalSelectedMvos()).toEqual([]);
+    expect(component.modalSelectedSubaccounts()).toEqual([]);
+  });
+
+  it('opens and dismisses export dialog (#40) from table row without navigating', () => {
     const { fixture, component, router } = setup();
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     const el = fixture.nativeElement as HTMLElement;
@@ -236,9 +557,6 @@ describe('InventoryListPage', () => {
       title: 'Інвентаризація — Іванчук М.І.',
     });
     expect(el.querySelector('app-inventory-export-dialog')).not.toBeNull();
-    expect(el.querySelector('app-inventory-export-dialog')?.textContent).toContain(
-      'Інвентаризація — Іванчук М.І.',
-    );
 
     const closeBtn = el.querySelector<HTMLButtonElement>(
       'app-inventory-export-dialog button[aria-label="Закрити"]',
@@ -262,54 +580,498 @@ describe('InventoryListPage', () => {
       id: 'session-2',
       title: 'Загальна перевірка',
     });
-    expect(el.querySelector('app-inventory-export-dialog')?.textContent).toContain(
-      'Загальна перевірка',
+
+    // Also verify mobile card export button (#40) opens dialog without navigating
+    component.closeExportDialog();
+    fixture.detectChanges();
+    const mobileExportBtn = el.querySelector<HTMLButtonElement>(
+      '[data-mobile-session-list] button[aria-label="Експорт звіту: Інвентаризація — Іванчук М.І."]',
     );
+    expect(mobileExportBtn).not.toBeNull();
+    mobileExportBtn!.click();
+    fixture.detectChanges();
+
+    expect(navSpy).not.toHaveBeenCalled();
+    expect(component.exportSession()).toEqual({
+      id: 'session-1',
+      title: 'Інвентаризація — Іванчук М.І.',
+    });
   });
 
-  it('sorts Open sessions before Completed sessions while preserving relative order within each status group', () => {
-    const completedFirst: InventorySessionSummaryDto = {
-      ...completedSession,
-      id: 'completed-1',
-      title: 'Завершена 1',
-    };
-    const openFirst: InventorySessionSummaryDto = {
+  it('preserves mobile session cards, counts, and out-of-scope badge', () => {
+    const zeroRegisteredSession: InventorySessionSummaryDto = {
       ...sampleSession,
-      id: 'open-1',
-      title: 'Активна 1',
-    };
-    const completedSecond: InventorySessionSummaryDto = {
-      ...completedSession,
-      id: 'completed-2',
-      title: 'Завершена 2',
-    };
-    const openSecond: InventorySessionSummaryDto = {
-      ...sampleSession,
-      id: 'open-2',
-      title: 'Активна 2',
+      id: 'open-empty',
+      title: 'Активна без міток',
       registeredInScopeAssets: 0,
       matchedScans: 0,
       outOfScopeScans: 0,
     };
 
-    const { fixture, component } = setup({
-      sessions: [completedFirst, openFirst, completedSecond, openSecond],
+    const { fixture } = setup({
+      sessions: [sampleSession, zeroRegisteredSession, completedSession],
     });
-
-    expect(component.filteredSessions().map((s) => s.id)).toEqual([
-      'open-1',
-      'open-2',
-      'completed-1',
-      'completed-2',
-    ]);
 
     const el = fixture.nativeElement as HTMLElement;
     const mobileList = el.querySelector('[data-mobile-session-list]') as HTMLElement;
     expect(mobileList).not.toBeNull();
     expect(mobileList.textContent).toContain('1 поза межами');
     expect(mobileList.textContent).toContain('Немає зареєстрованих QR-міток у межах');
-    expect(el.textContent).toContain('Усі (4)');
+    expect(el.textContent).toContain('Усі (3)');
     expect(el.textContent).toContain('Тривають (2)');
-    expect(el.textContent).toContain('Завершені (2)');
+    expect(el.textContent).toContain('Завершені (1)');
+  });
+
+  it('manages Create Session modal initial focus, Tab/Shift+Tab trap, non-Escape keydown isolation, and focus restoration (plus Export dialog)', async () => {
+    const { fixture, component } = setup();
+    const host = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(host);
+
+    try {
+      const createBtn = host.querySelector<HTMLButtonElement>('[data-create-session-btn]')!;
+      expect(createBtn).not.toBeNull();
+      createBtn.focus();
+      expect(document.activeElement).toBe(createBtn);
+
+      createBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const dialog = host.querySelector<HTMLElement>('section[role="dialog"]')!;
+      expect(dialog).not.toBeNull();
+      expect(dialog.getAttribute('tabindex')).toBe('-1');
+      expect(document.activeElement).toBe(dialog);
+      // Opening modal must not auto-open D3MultiSelect dropdowns
+      expect(dialog.querySelector('[data-ms-panel]')).toBeNull();
+
+      // Non-Escape keydown inside modal stops propagation before reaching document
+      const documentKeydownSpy = vi.fn();
+      document.addEventListener('keydown', documentKeydownSpy);
+      try {
+        dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+        expect(documentKeydownSpy).not.toHaveBeenCalled();
+      } finally {
+        document.removeEventListener('keydown', documentKeydownSpy);
+      }
+
+      // Focusable order: closeBtn is first, submitBtn is disabled until title is set so cancelBtn is last
+      const closeBtn = dialog.querySelector<HTMLButtonElement>('header button[aria-label="Закрити"]')!;
+      const cancelBtn = dialog.querySelector<HTMLButtonElement>('footer button[type="button"]')!;
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('[data-submit-session-btn]')!;
+      expect(submitBtn.disabled).toBe(true);
+
+      // Shift+Tab from dialog itself wraps to last enabled focusable control (cancelBtn)
+      dialog.focus();
+      dialog.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
+      );
+      expect(document.activeElement).toBe(cancelBtn);
+
+      // Tab from last enabled control wraps to first (closeBtn)
+      cancelBtn.focus();
+      dialog.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+      );
+      expect(document.activeElement).toBe(closeBtn);
+
+      // Shift+Tab from first wraps to last (now submitBtn after entering a title)
+      component.onTitleChange('Тестова назва');
+      fixture.detectChanges();
+      expect(submitBtn.disabled).toBe(false);
+
+      closeBtn.focus();
+      dialog.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
+      );
+      expect(document.activeElement).toBe(submitBtn);
+
+      // Tab from submitBtn wraps back to closeBtn
+      submitBtn.focus();
+      dialog.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+      );
+      expect(document.activeElement).toBe(closeBtn);
+
+      // Closing modal restores focus to the trigger button
+      component.closeCreateModal();
+      fixture.detectChanges();
+      expect(component.createModalOpen()).toBe(false);
+      expect(document.activeElement).toBe(createBtn);
+
+      // Export dialog also restores focus to its trigger button on close
+      const exportBtn = host.querySelector<HTMLButtonElement>(
+        'table button[aria-label="Експорт звіту: Інвентаризація — Іванчук М.І."]',
+      )!;
+      exportBtn.focus();
+      exportBtn.click();
+      fixture.detectChanges();
+      expect(component.exportSession()).not.toBeNull();
+
+      component.closeExportDialog();
+      fixture.detectChanges();
+      expect(component.exportSession()).toBeNull();
+      expect(document.activeElement).toBe(exportBtn);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it('enforces Escape precedence across D3MultiSelect inside modal, external dialogs, and search input vs < 1024px overlay sidebar', () => {
+    const { fixture, component, router } = setup({
+      windowWidth: 900,
+      mvos: [{ mvo: 'Іванчук М.І.', ledgerEntryCount: 10 }],
+    });
+    const host = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(host);
+
+    try {
+      // 1) Open Create Session modal and open D3MultiSelect dropdown inside it
+      component.openCreateModal();
+      fixture.detectChanges();
+
+      const mvoInput = host.querySelector<HTMLInputElement>(
+        '[data-modal-mvo-select] input[type="text"]',
+      )!;
+      mvoInput.focus();
+      fixture.detectChanges();
+      expect(host.querySelector('[data-modal-mvo-select] [data-ms-panel]')).not.toBeNull();
+
+      // First Escape closes ONLY the D3MultiSelect dropdown, keeping the modal open
+      mvoInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(host.querySelector('[data-modal-mvo-select] [data-ms-panel]')).toBeNull();
+      expect(component.createModalOpen()).toBe(true);
+
+      // External [role="dialog"] / [role="alertdialog"] blocks Escape from closing Create Session modal
+      const externalDialog = document.createElement('div');
+      externalDialog.setAttribute('role', 'alertdialog');
+      document.body.appendChild(externalDialog);
+      try {
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        );
+        fixture.detectChanges();
+        expect(component.createModalOpen()).toBe(true);
+      } finally {
+        externalDialog.remove();
+      }
+
+      // Second Escape (now with no dropdown and no external dialog) closes the Create Session modal
+      mvoInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.createModalOpen()).toBe(false);
+
+      // 2) Export dialog open blocks Escape from closing < 1024px overlay sidebar behind it
+      component.sidebarOpen.set(true);
+      fixture.detectChanges();
+      component.openExportDialog(sampleSession);
+      fixture.detectChanges();
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.sidebarOpen()).toBe(true);
+      component.closeExportDialog();
+      fixture.detectChanges();
+
+      // 3) Search input Escape coordination with < 1024px overlay sidebar
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const searchInput = host.querySelector<HTMLInputElement>('[data-inventory-search]')!;
+      component.setSearchQuery('Іванчук');
+      fixture.detectChanges();
+      navSpy.mockClear();
+
+      // Non-empty search: Escape clears search, stops propagation, keeps < 1024px sidebar open
+      searchInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.searchQuery()).toBe('');
+      expect(component.sidebarOpen()).toBe(true);
+      expect(navSpy).toHaveBeenCalledTimes(1);
+
+      // Empty search: Escape does NOT navigate and bubbles to dismiss < 1024px overlay sidebar
+      navSpy.mockClear();
+      searchInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(navSpy).not.toHaveBeenCalled();
+      expect(component.sidebarOpen()).toBe(false);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it('supports 768..1023px overlay sidebar classes, aria-controls, resize auto-collapse, and Escape viewport bounds', () => {
+    const { fixture, component } = setup({ windowWidth: 1280 });
+    const host = fixture.nativeElement as HTMLElement;
+
+    expect(component.sidebarOpen()).toBe(true);
+
+    const toggleBtn = host.querySelector<HTMLButtonElement>('[data-toggle-filters]')!;
+    expect(toggleBtn.getAttribute('aria-controls')).toBe('inventory-filter-sidebar');
+
+    const aside = host.querySelector<HTMLElement>('[data-filter-sidebar]')!;
+    expect(aside).not.toBeNull();
+    expect(aside.id).toBe('inventory-filter-sidebar');
+    expect(aside.className).toContain('absolute');
+    expect(aside.className).toContain('lg:static');
+
+    // Escape does NOT close sidebar at >= 1024px
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(component.sidebarOpen()).toBe(true);
+
+    // Resizing from >= 1024px to < 1024px auto-collapses the sidebar
+    setWindowWidth(900);
+    window.dispatchEvent(new Event('resize'));
+    fixture.detectChanges();
+    expect(component.sidebarOpen()).toBe(false);
+    expect(toggleBtn.getAttribute('aria-controls')).toBeNull();
+
+    // Re-opening at 900px and resizing within < 1024px keeps it open; Escape dismisses at 900px
+    component.toggleSidebar();
+    fixture.detectChanges();
+    expect(component.sidebarOpen()).toBe(true);
+
+    setWindowWidth(820);
+    window.dispatchEvent(new Event('resize'));
+    fixture.detectChanges();
+    expect(component.sidebarOpen()).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(component.sidebarOpen()).toBe(false);
+
+    // Escape does NOT dismiss sidebarOpen at mobile viewport (< 768px)
+    setWindowWidth(390);
+    component.sidebarOpen.set(true);
+    fixture.detectChanges();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(component.sidebarOpen()).toBe(true);
+  });
+
+  it('caps mvo/subaccount filters at 100 values and canonicalizes dirty or default URL query params with replaceUrl', async () => {
+    const { component, router, queryParamMap$ } = setup();
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const manyMvos = Array.from({ length: 120 }, (_, i) => `МВО ${i + 1}`);
+    const manySubs = Array.from({ length: 115 }, (_, i) => String(1000 + i));
+
+    queryParamMap$.next(
+      convertToParamMap({
+        search: '  Комплексна  ',
+        status: 'all',
+        mvo: ['', '  МВО 1  ', ...manyMvos],
+        subaccount: ['1000', ...manySubs],
+        sortBy: 'startedAt',
+        sortDir: 'desc',
+      }),
+    );
+
+    expect(component.searchQuery()).toBe('Комплексна');
+    expect(component.statusFilter()).toBe('all');
+    expect(component.selectedMvos().length).toBe(100);
+    expect(component.selectedSubaccounts().length).toBe(100);
+    expect(component.sortBy()).toBe('startedAt');
+    expect(component.sortDir()).toBe('desc');
+
+    expect(navSpy).toHaveBeenCalledTimes(1);
+    expect(navSpy).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: {
+          search: 'Комплексна',
+          mvo: manyMvos.slice(0, 100),
+          subaccount: manySubs.slice(0, 100),
+        },
+        replaceUrl: true,
+      }),
+    );
+
+    // Flush pendingUrlSyncs microtask and verify lone sortBy canonicalizes with sortDir
+    await Promise.resolve();
+    navSpy.mockClear();
+
+    queryParamMap$.next(convertToParamMap({ sortBy: 'title' }));
+    expect(component.sortBy()).toBe('title');
+    expect(component.sortDir()).toBe('asc');
+    expect(navSpy).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: { sortBy: 'title', sortDir: 'asc' },
+        replaceUrl: true,
+      }),
+    );
+
+    // Modal scope setters also enforce the 100-item cap
+    component.openCreateModal();
+    component.onModalMvosChange(manyMvos);
+    component.onModalSubaccountsChange(manySubs);
+    expect(component.modalSelectedMvos().length).toBe(100);
+    expect(component.modalSelectedSubaccounts().length).toBe(100);
+  });
+
+  it('suppresses 401 UI errors, guards offline/5xx/HTML error responses, and surfaces modal facet load errors', () => {
+    const { component, spies } = setup();
+
+    // 401 on loadSessions does not populate loadError
+    spies.getSessions.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 401, error: { error: 'Unauthorized' } })),
+    );
+    component.loadSessions();
+    expect(component.loading()).toBe(false);
+    expect(component.loadError()).toBeNull();
+
+    // Offline (status 0) returns network message
+    spies.getSessions.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
+    component.loadSessions();
+    expect(component.loadError()).toBe(
+      'Сервер не відповідає або зникло підключення до інтернету.',
+    );
+
+    // 502 HTML proxy page falls back to safe Ukrainian message
+    spies.getSessions.mockReturnValueOnce(
+      throwError(
+        () => new HttpErrorResponse({ status: 502, error: '<html><body>502 Bad Gateway</body></html>' }),
+      ),
+    );
+    component.loadSessions();
+    expect(component.loadError()).toBe('Не вдалося завантажити список сесій інвентаризації.');
+
+    // 500 internal JSON error falls back instead of leaking internal message
+    spies.getSessions.mockReturnValueOnce(
+      throwError(
+        () => new HttpErrorResponse({ status: 500, error: { detail: 'NullReferenceException at line 42' } }),
+      ),
+    );
+    component.loadSessions();
+    expect(component.loadError()).toBe('Не вдалося завантажити список сесій інвентаризації.');
+
+    // 400 plain/JSON error message is shown
+    spies.getSessions.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 400, error: { detail: 'Некоректний запит.' } })),
+    );
+    component.loadSessions();
+    expect(component.loadError()).toBe('Некоректний запит.');
+
+    // 401 on submitCreateSession does not populate formError
+    component.openCreateModal();
+    component.onTitleChange('Перевірка');
+    spies.createSession.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 401, error: { error: 'Expired' } })),
+    );
+    component.submitCreateSession(new Event('submit'));
+    expect(component.submitting()).toBe(false);
+    expect(component.formError()).toBeNull();
+
+    // Modal facet load failures surface formError (unless 401)
+    spies.getMvos.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 500, error: { detail: 'DB down' } })),
+    );
+    spies.getSubaccounts.mockReturnValueOnce(of([]));
+    component.openCreateModal();
+    expect(component.formError()).toBe('Не вдалося завантажити список МВО.');
+
+    spies.getSubaccounts.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 503, error: '<html>Service Unavailable</html>' })),
+    );
+    component.onModalMvosChange(['Іванчук М.І.']);
+    expect(component.formError()).toBe('Не вдалося завантажити список субрахунків.');
+
+    // 401 on modal facet load does NOT set formError
+    component.formError.set(null);
+    spies.getSubaccounts.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 401 })),
+    );
+    component.onModalMvosChange(['Косінов С.В.']);
+    expect(component.formError()).toBeNull();
+  });
+
+  it('implements roving tabindex and keyboard cycling on status radiogroup and refreshes on AssetImportService.imported$', () => {
+    const { fixture, component, imported$, spies } = setup({
+      windowWidth: 1280,
+      sessions: [sampleSession, completedSession],
+    });
+    const host = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(host);
+
+    try {
+      const getRadio = (val: string) =>
+        host.querySelector<HTMLButtonElement>(`[data-status-filter="${val}"]`)!;
+
+      const allRadio = getRadio('all');
+      const openRadio = getRadio('Open');
+      const completedRadio = getRadio('Completed');
+
+      expect(allRadio.tabIndex).toBe(0);
+      expect(openRadio.tabIndex).toBe(-1);
+      expect(completedRadio.tabIndex).toBe(-1);
+
+      // ArrowDown moves from all -> Open and transfers focus
+      allRadio.focus();
+      allRadio.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.statusFilter()).toBe('Open');
+      expect(document.activeElement).toBe(openRadio);
+      expect(allRadio.tabIndex).toBe(-1);
+      expect(openRadio.tabIndex).toBe(0);
+
+      // End jumps to Completed
+      openRadio.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.statusFilter()).toBe('Completed');
+      expect(document.activeElement).toBe(completedRadio);
+      expect(completedRadio.tabIndex).toBe(0);
+
+      // ArrowUp moves back to Open
+      completedRadio.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.statusFilter()).toBe('Open');
+      expect(document.activeElement).toBe(openRadio);
+
+      // Home jumps to all
+      openRadio.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.statusFilter()).toBe('all');
+      expect(document.activeElement).toBe(allRadio);
+
+      // AssetImportService.imported$ refreshes sessions (and open modal facets when modal is open)
+      spies.getSessions.mockClear();
+      spies.getMvos.mockClear();
+      spies.getSubaccounts.mockClear();
+
+      imported$.next({ importedLedgerEntries: 50, rejectedRows: 2 });
+      expect(spies.getSessions).toHaveBeenCalledTimes(1);
+      expect(spies.getMvos).not.toHaveBeenCalled();
+      expect(spies.getSubaccounts).not.toHaveBeenCalled();
+
+      component.openCreateModal();
+      component.onModalMvosChange(['Іванчук М.І.']);
+      spies.getSessions.mockClear();
+      spies.getMvos.mockClear();
+      spies.getSubaccounts.mockClear();
+
+      imported$.next({ importedLedgerEntries: 20, rejectedRows: 0 });
+      expect(spies.getSessions).toHaveBeenCalledTimes(1);
+      expect(spies.getMvos).toHaveBeenCalledTimes(1);
+      expect(spies.getSubaccounts).toHaveBeenCalledWith(['Іванчук М.І.']);
+    } finally {
+      host.remove();
+    }
   });
 });
