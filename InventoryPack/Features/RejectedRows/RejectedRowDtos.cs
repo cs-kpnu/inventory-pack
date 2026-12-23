@@ -26,5 +26,17 @@ public record RejectedRowListResponse(
     int PageSize,
     int TotalCount,
     int TotalRejectedCount,
-    IReadOnlyDictionary<string, int> TotalReasonCounts
+    IReadOnlyDictionary<string, int> TotalReasonCounts,
+    int MatchingWithoutReasonCount,
+    IReadOnlyDictionary<string, int> ReasonCounts
+);
+
+public record RejectedRowMvoSummaryDto(
+    string Mvo,
+    int RejectedRowCount
+);
+
+public record RejectedRowSubaccountSummaryDto(
+    string Subaccount,
+    int RejectedRowCount
 );
