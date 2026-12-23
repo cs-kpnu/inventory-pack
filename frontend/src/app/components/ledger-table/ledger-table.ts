@@ -41,6 +41,7 @@ export class LedgerTable {
   readonly drag = inject(LedgerDragSelectionService);
 
   readonly tableContextMenu = output<{ x: number; y: number }>();
+  readonly tableScroll = output<void>();
 
   private readonly elRef = inject(ElementRef<HTMLElement>);
   private scrollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -73,8 +74,26 @@ export class LedgerTable {
     return this.ledgerService.sortBy() === column;
   }
 
+  onTableScroll(): void {
+    this.tableScroll.emit();
+  }
+
   onContextMenu(event: MouseEvent): void {
+    if (window.getSelection()?.toString().trim()) {
+      return;
+    }
+    if (!(event.target instanceof Element) || !event.target.closest('tbody')) {
+      return;
+    }
     event.preventDefault();
+    if (event.clientX === 0 && event.clientY === 0 && event.target instanceof HTMLElement) {
+      const rect = event.target.getBoundingClientRect();
+      this.tableContextMenu.emit({
+        x: Math.round(rect.left + Math.min(24, rect.width / 2)),
+        y: Math.round(rect.bottom),
+      });
+      return;
+    }
     this.tableContextMenu.emit({ x: event.clientX, y: event.clientY });
   }
 
@@ -310,6 +329,10 @@ export class LedgerTable {
   }
 
   handleKeyDown(event: KeyboardEvent): void {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+
     const target = event.target;
     if (
       target instanceof HTMLElement &&
@@ -325,8 +348,8 @@ export class LedgerTable {
 
     if (
       (target instanceof Element &&
-        target.closest('[role="dialog"], [role="menu"], [role="listbox"]')) ||
-      document.querySelector('[role="dialog"]')
+        target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) ||
+      document.querySelector('[role="dialog"], [role="alertdialog"]')
     ) {
       return;
     }

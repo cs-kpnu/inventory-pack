@@ -1,6 +1,6 @@
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
@@ -104,6 +104,7 @@ describe('CatalogPage (PR 7C)', () => {
     const importMock = {
       importExcelWithProgress: vi.fn(),
       getImportErrorMessage: vi.fn().mockReturnValue('Помилка імпорту'),
+      closeUploadModal: vi.fn(),
     };
 
     TestBed.configureTestingModule({
@@ -135,9 +136,11 @@ describe('CatalogPage (PR 7C)', () => {
     };
   }
 
-  it('renders S1 skeleton, S1 error with retry, and preserves DesktopOnlyGate', () => {
+  it('renders S1 skeleton, S1 error with retry, and preserves DesktopOnlyGate heading', () => {
     const { fixture, apiMock } = setupPage();
-    expect(fixture.nativeElement.querySelector('app-desktop-only-gate')).not.toBeNull();
+    const gate = fixture.nativeElement.querySelector('app-desktop-only-gate') as HTMLElement;
+    expect(gate).not.toBeNull();
+    expect(gate.textContent).toContain('Каталог краще відкрити на комп’ютері');
     expect(fixture.nativeElement.querySelector('app-d3-table-skeleton')).not.toBeNull();
 
     apiMock.getEntries.mockReturnValueOnce(throwError(() => new Error('Network down')));
@@ -204,13 +207,65 @@ describe('CatalogPage (PR 7C)', () => {
     expect(fixture.nativeElement.querySelector('app-upload-progress-card')).not.toBeNull();
 
     vi.advanceTimersByTime(350);
+    expect(importMock.closeUploadModal).toHaveBeenCalledTimes(1);
     expect(resetSpy).toHaveBeenCalledTimes(1);
     expect(showSuccessSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Імпорт Excel завершено',
         actionRoute: '/rejected',
+        durationMs: 12000,
       }),
     );
+  });
+
+  it('rejects empty .xlsx files, suppresses duplicate toast on 401, and suppresses finalization when logged out during doneTimer', () => {
+    vi.useFakeTimers();
+    const { fixture, entries$, importMock, toast, userSignal } = setupPage(adminUser);
+    entries$.next(
+      makeResponse([], { statusCounts: { all: 0, unregistered: 0, partial: 0, registered: 0 } }),
+    );
+    fixture.detectChanges();
+
+    const showErrorSpy = vi.spyOn(toast, 'showError');
+    const showSuccessSpy = vi.spyOn(toast, 'showSuccess');
+    const resetSpy = vi
+      .spyOn(fixture.componentInstance.ledgerService, 'resetAfterImport')
+      .mockImplementation(() => {});
+
+    // Empty file rejected before calling API
+    fixture.componentInstance.handleInlineFile(new File([], 'empty.xlsx'));
+    expect(showErrorSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Файл порожній' }),
+    );
+    expect(importMock.importExcelWithProgress).not.toHaveBeenCalled();
+
+    // 401 suppresses duplicate error toast while resetting busy/progress
+    showErrorSpy.mockClear();
+    importMock.importExcelWithProgress.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 401, statusText: 'Unauthorized' })),
+    );
+    fixture.componentInstance.handleInlineFile(new File(['xlsx'], '  padded.xlsx  '));
+    expect(fixture.componentInstance.inlineUploadBusy()).toBe(false);
+    expect(fixture.componentInstance.inlineUploadProgress()).toBeNull();
+    expect(showErrorSpy).not.toHaveBeenCalled();
+
+    // Logging out during 350ms doneTimer suppresses resetAfterImport and success toast on destroy
+    const progress$ = new Subject<ExcelImportProgress>();
+    importMock.importExcelWithProgress.mockReturnValueOnce(progress$.asObservable());
+    fixture.componentInstance.handleInlineFile(new File(['xlsx'], 'inventory.xlsx'));
+    progress$.next({
+      stage: 'done',
+      percent: 100,
+      loadedKb: 8,
+      totalKb: 8,
+      fileName: 'inventory.xlsx',
+      response: { importedLedgerEntries: 4, rejectedRows: 0 },
+    });
+
+    userSignal.set(null);
+    fixture.destroy();
+    expect(resetSpy).not.toHaveBeenCalled();
+    expect(showSuccessSpy).not.toHaveBeenCalled();
   });
 
   it('renders table, sidebar border & statusCounts, sorting headers, and opens/closes CM3 menus via toolbar, right-click, and Escape', () => {
@@ -265,15 +320,17 @@ describe('CatalogPage (PR 7C)', () => {
     fixture.detectChanges();
     expect(fixture.componentInstance.toolbarMenuOpen()).toBe(false);
 
-    // Right-click table area opens floating CM3 menu
-    const tableArea = fixture.nativeElement.querySelector(
-      '[data-catalog-table-area]',
-    ) as HTMLElement;
-    tableArea.dispatchEvent(
-      new MouseEvent('contextmenu', { clientX: 120, clientY: 160, bubbles: true }),
+    // Right-click tbody row opens floating CM3 menu; z-index stays below z-50 modals
+    const rowEl = fixture.nativeElement.querySelector('tbody tr') as HTMLElement;
+    rowEl.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 120, clientY: 160, bubbles: true, cancelable: true }),
     );
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[data-floating-context-menu]')).not.toBeNull();
+    const floatingMenu = fixture.nativeElement.querySelector(
+      '[data-floating-context-menu]',
+    ) as HTMLElement;
+    expect(floatingMenu).not.toBeNull();
+    expect(floatingMenu.className).toContain('z-40');
 
     // Escape closes floating CM3 menu
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -382,6 +439,31 @@ describe('CatalogPage (PR 7C)', () => {
     });
   });
 
+  it('handles out-of-range page WITH active filter via "На першу сторінку" while preserving filter params', () => {
+    const { fixture, entries$, queryParams$, navSpy } = setupPage(adminUser);
+    queryParams$.next({ page: '99', status: 'registered' });
+    entries$.next(
+      makeResponse([], {
+        page: 99,
+        totalCount: 8,
+        statusCounts: { all: 20, unregistered: 10, partial: 2, registered: 8 },
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('На цій сторінці записів немає');
+    const goFirstBtn = fixture.nativeElement.querySelector(
+      '[data-go-first-page]',
+    ) as HTMLButtonElement;
+    expect(goFirstBtn).not.toBeNull();
+
+    navSpy.mockClear();
+    goFirstBtn.click();
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: expect.objectContaining({ page: null, status: 'registered' }),
+    });
+  });
+
   it('resets searchDraft and closes floating context menu when queryParams change mid-debounce, and clamps menu position', () => {
     vi.useFakeTimers();
     const { fixture, entries$, queryParams$ } = setupPage(adminUser);
@@ -425,7 +507,7 @@ describe('CatalogPage (PR 7C)', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     expect(fixture.componentInstance.ledgerService.selectedId()).toBe('e-2');
 
-    // Dialog open blocks ArrowUp/ArrowDown from moving table selection behind the modal
+    // Dialog or alertdialog open blocks ArrowUp/ArrowDown from moving table selection behind the modal
     const fakeDialog = document.createElement('div');
     fakeDialog.setAttribute('role', 'dialog');
     document.body.appendChild(fakeDialog);
@@ -435,6 +517,25 @@ describe('CatalogPage (PR 7C)', () => {
     } finally {
       fakeDialog.remove();
     }
+
+    const fakeAlertDialog = document.createElement('div');
+    fakeAlertDialog.setAttribute('role', 'alertdialog');
+    document.body.appendChild(fakeAlertDialog);
+    try {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      expect(fixture.componentInstance.ledgerService.selectedId()).toBe('e-2');
+    } finally {
+      fakeAlertDialog.remove();
+    }
+
+    // Modified arrow keys (Ctrl/Shift/Alt/Meta) do not move table selection
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowUp', ctrlKey: true, bubbles: true }),
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true }),
+    );
+    expect(fixture.componentInstance.ledgerService.selectedId()).toBe('e-2');
 
     // updatePrintMarks -> success toast and error toast
     const printService = TestBed.inject(AssetPrintService);
@@ -465,5 +566,271 @@ describe('CatalogPage (PR 7C)', () => {
         detail: 'Сервер повернув 500',
       }),
     );
+  });
+
+  it('guards Escape behind open dialogs, uses stopImmediatePropagation, restores focus, and dismisses menus on scroll/resize/focusout', () => {
+    const { fixture, entries$ } = setupPage(adminUser);
+    const entry = makeEntry();
+    entries$.next(makeResponse([entry], { totalCount: 1 }));
+    fixture.detectChanges();
+
+    const searchInput = fixture.nativeElement.querySelector(
+      '[data-catalog-search]',
+    ) as HTMLInputElement;
+    searchInput.focus();
+
+    // Opening context menu captures trigger focus; Escape restores it and calls stopImmediatePropagation
+    fixture.componentInstance.openContextMenu({ x: 100, y: 120 });
+    fixture.detectChanges();
+
+    // Open alertdialog prevents Escape from closing catalog menu
+    const alertDialog = document.createElement('div');
+    alertDialog.setAttribute('role', 'alertdialog');
+    document.body.appendChild(alertDialog);
+    try {
+      const blockedEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+      const stopSpy = vi.spyOn(blockedEsc, 'stopImmediatePropagation');
+      document.dispatchEvent(blockedEsc);
+      expect(fixture.componentInstance.contextMenuPos()).not.toBeNull();
+      expect(stopSpy).not.toHaveBeenCalled();
+    } finally {
+      alertDialog.remove();
+    }
+
+    const escEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+    const stopImmediateSpy = vi.spyOn(escEvent, 'stopImmediatePropagation');
+    document.dispatchEvent(escEvent);
+    fixture.detectChanges();
+    expect(stopImmediateSpy).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.contextMenuPos()).toBeNull();
+    expect(document.activeElement).toBe(searchInput);
+
+    // Table scroll closes floating context menu
+    fixture.componentInstance.openContextMenu({ x: 80, y: 90 });
+    fixture.detectChanges();
+    const tableArea = fixture.nativeElement.querySelector(
+      '[data-catalog-table-area]',
+    ) as HTMLElement;
+    tableArea.dispatchEvent(new Event('scroll'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.contextMenuPos()).toBeNull();
+
+    // Window resize closes floating context menu
+    fixture.componentInstance.openContextMenu({ x: 80, y: 90 });
+    fixture.detectChanges();
+    window.dispatchEvent(new Event('resize'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.contextMenuPos()).toBeNull();
+
+    // Focusout leaving floating context menu closes it
+    fixture.componentInstance.openContextMenu({ x: 80, y: 90 });
+    fixture.detectChanges();
+    const floatingEl = fixture.nativeElement.querySelector(
+      '[data-floating-context-menu]',
+    ) as HTMLElement;
+    floatingEl.dispatchEvent(new FocusEvent('focusout', { relatedTarget: searchInput, bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.contextMenuPos()).toBeNull();
+
+    // Clicking toolbar menu lets click bubble to document while keeping toolbar menu open, and closes on focusout
+    const selection = TestBed.inject(LedgerSelectionService);
+    selection.setRowChecked(entry, true);
+    fixture.detectChanges();
+    let docClicked = false;
+    const docClickListener = () => {
+      docClicked = true;
+    };
+    document.addEventListener('click', docClickListener);
+    try {
+      const toolbarBtn = fixture.nativeElement.querySelector(
+        '[data-toolbar-actions]',
+      ) as HTMLButtonElement;
+      toolbarBtn.click();
+      fixture.detectChanges();
+      expect(docClicked).toBe(true);
+      expect(fixture.componentInstance.toolbarMenuOpen()).toBe(true);
+
+      const toolbarRoot = fixture.nativeElement.querySelector(
+        '[data-toolbar-menu-root]',
+      ) as HTMLElement;
+      toolbarRoot.dispatchEvent(
+        new FocusEvent('focusout', { relatedTarget: searchInput, bubbles: true }),
+      );
+      fixture.detectChanges();
+      expect(fixture.componentInstance.toolbarMenuOpen()).toBe(false);
+    } finally {
+      document.removeEventListener('click', docClickListener);
+    }
+  });
+
+  it('scopes right-click context menu to tbody without text selection and anchors keyboard contextmenu to target rect', () => {
+    const { fixture, entries$ } = setupPage(adminUser);
+    entries$.next(makeResponse([makeEntry()], { totalCount: 1 }));
+    fixture.detectChanges();
+
+    // Right-clicking thead does NOT open custom menu or preventDefault
+    const theadEl = fixture.nativeElement.querySelector('thead th') as HTMLElement;
+    const theadEvent = new MouseEvent('contextmenu', {
+      clientX: 40,
+      clientY: 20,
+      bubbles: true,
+      cancelable: true,
+    });
+    theadEl.dispatchEvent(theadEvent);
+    fixture.detectChanges();
+    expect(theadEvent.defaultPrevented).toBe(false);
+    expect(fixture.componentInstance.contextMenuPos()).toBeNull();
+
+    // Right-clicking tbody while text is selected preserves native menu
+    const rowEl = fixture.nativeElement.querySelector('tbody tr') as HTMLElement;
+    const getSelectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      toString: () => 'Ноутбук',
+    } as Selection);
+    const selectedEvent = new MouseEvent('contextmenu', {
+      clientX: 100,
+      clientY: 140,
+      bubbles: true,
+      cancelable: true,
+    });
+    rowEl.dispatchEvent(selectedEvent);
+    fixture.detectChanges();
+    expect(selectedEvent.defaultPrevented).toBe(false);
+    expect(fixture.componentInstance.contextMenuPos()).toBeNull();
+    getSelectionSpy.mockRestore();
+
+    // Keyboard contextmenu (clientX: 0, clientY: 0) anchors to target getBoundingClientRect
+    vi.spyOn(rowEl, 'getBoundingClientRect').mockReturnValue({
+      left: 50,
+      top: 100,
+      right: 350,
+      bottom: 140,
+      width: 300,
+      height: 40,
+      x: 50,
+      y: 100,
+      toJSON: () => ({}),
+    });
+    const kbEvent = new MouseEvent('contextmenu', {
+      clientX: 0,
+      clientY: 0,
+      bubbles: true,
+      cancelable: true,
+    });
+    rowEl.dispatchEvent(kbEvent);
+    fixture.detectChanges();
+    expect(kbEvent.defaultPrevented).toBe(true);
+    expect(fixture.componentInstance.contextMenuPos()).toEqual({ x: 74, y: 140 });
+  });
+
+  it('implements roving tabindex and keyboard cycling on status radiogroup and accessible ARIA attributes', () => {
+    const { fixture, entries$, queryParams$, navSpy } = setupPage(adminUser);
+    entries$.next(makeResponse([makeEntry()], { totalCount: 1 }));
+    fixture.componentInstance.sidebarOpen.set(true);
+    fixture.detectChanges();
+
+    // aria-controls on sidebar toggle button and aria-label on rowNumber sort button
+    const toggleBtn = fixture.nativeElement.querySelector(
+      '[data-toggle-filters]',
+    ) as HTMLButtonElement;
+    expect(toggleBtn.getAttribute('aria-controls')).toBe('catalog-filter-sidebar');
+    expect(fixture.nativeElement.querySelector('#catalog-filter-sidebar')).not.toBeNull();
+
+    const rowSortBtn = fixture.nativeElement.querySelector(
+      'button[data-sort="rowNumber"]',
+    ) as HTMLButtonElement;
+    expect(rowSortBtn.getAttribute('aria-label')).toBe('Сортувати за номером рядка');
+
+    // Roving tabindex: active radio = 0, others = -1
+    const allRadio = fixture.nativeElement.querySelector(
+      '[data-status-option="all"]',
+    ) as HTMLButtonElement;
+    const unregRadio = fixture.nativeElement.querySelector(
+      '[data-status-option="unregistered"]',
+    ) as HTMLButtonElement;
+    const regRadio = fixture.nativeElement.querySelector(
+      '[data-status-option="registered"]',
+    ) as HTMLButtonElement;
+    expect(allRadio.tabIndex).toBe(0);
+    expect(unregRadio.tabIndex).toBe(-1);
+    expect(regRadio.tabIndex).toBe(-1);
+
+    // ArrowDown cycles from all -> unregistered and moves focus
+    navSpy.mockClear();
+    allRadio.focus();
+    allRadio.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: expect.objectContaining({ status: 'unregistered' }),
+    });
+    expect(document.activeElement).toBe(unregRadio);
+
+    // ArrowUp from all wraps to registered
+    navSpy.mockClear();
+    allRadio.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: expect.objectContaining({ status: 'registered' }),
+    });
+    expect(document.activeElement).toBe(regRadio);
+
+    // Syncing status to registered updates roving tabindex
+    queryParams$.next({ status: 'registered' });
+    fixture.detectChanges();
+    expect(allRadio.tabIndex).toBe(-1);
+    expect(regRadio.tabIndex).toBe(0);
+
+    // Closing sidebar clears aria-controls
+    fixture.componentInstance.sidebarOpen.set(false);
+    fixture.detectChanges();
+    expect(toggleBtn.getAttribute('aria-controls')).toBeNull();
+  });
+
+  it('auto-collapses filter sidebar when resizing below 1024px and dismisses mobile overlay sidebar on Escape', () => {
+    const originalWidth = window.innerWidth;
+    const setViewportWidth = (width: number) => {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: width,
+      });
+    };
+
+    try {
+      setViewportWidth(1280);
+      const { fixture, entries$ } = setupPage(adminUser);
+      entries$.next(makeResponse([makeEntry()], { totalCount: 1 }));
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.sidebarOpen()).toBe(true);
+
+      // Resizing from >= 1024px down to 390px auto-collapses the sidebar
+      setViewportWidth(390);
+      window.dispatchEvent(new Event('resize'));
+      fixture.detectChanges();
+      expect(fixture.componentInstance.sidebarOpen()).toBe(false);
+
+      // Opening sidebar at < 1024px renders overlay classes and Escape dismisses it + restores focus
+      const toggleBtn = fixture.nativeElement.querySelector(
+        '[data-toggle-filters]',
+      ) as HTMLButtonElement;
+      toggleBtn.click();
+      fixture.detectChanges();
+      expect(fixture.componentInstance.sidebarOpen()).toBe(true);
+
+      const sidebarAside = fixture.nativeElement.querySelector(
+        '#catalog-filter-sidebar',
+      ) as HTMLElement;
+      expect(sidebarAside.className).toContain('absolute');
+      expect(sidebarAside.className).toContain('lg:static');
+
+      const escEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+      const stopSpy = vi.spyOn(escEvent, 'stopImmediatePropagation');
+      document.dispatchEvent(escEvent);
+      fixture.detectChanges();
+
+      expect(stopSpy).toHaveBeenCalledTimes(1);
+      expect(fixture.componentInstance.sidebarOpen()).toBe(false);
+      expect(document.activeElement).toBe(toggleBtn);
+    } finally {
+      setViewportWidth(originalWidth);
+    }
   });
 });

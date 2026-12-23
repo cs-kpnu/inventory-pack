@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   computed,
@@ -54,6 +55,7 @@ const STATUS_OPTIONS: readonly { value: StatusFilter; label: string }[] = [
 
 const CONTEXT_MENU_WIDTH = 275;
 const CONTEXT_MENU_HEIGHT = 288;
+const REJECTED_ROWS_TOAST_DURATION_MS = 12000;
 
 @Component({
   selector: 'app-catalog-page',
@@ -79,8 +81,9 @@ const CONTEXT_MENU_HEIGHT = 288;
   templateUrl: './catalog-page.html',
   host: {
     class: 'flex-1 flex flex-col min-h-0',
-    '(document:click)': 'onDocumentClick()',
+    '(document:click)': 'onDocumentClick($event)',
     '(document:keydown.escape)': 'onEscape($event)',
+    '(window:resize)': 'onWindowResize()',
   },
 })
 export class CatalogPage {
@@ -93,7 +96,10 @@ export class CatalogPage {
   private readonly toastService = inject(ToastService);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
 
+  private readonly searchInput =
+    viewChild<ElementRef<HTMLInputElement>>('searchInput');
   private readonly toggleSidebarBtn =
     viewChild<ElementRef<HTMLButtonElement>>('toggleSidebarBtn');
   private readonly toolbarActionsBtn =
@@ -108,7 +114,10 @@ export class CatalogPage {
     source: () => this.selectionService.hasSelection() && !this.ledgerService.isCatalogEmpty(),
     computation: () => false,
   });
-  readonly contextMenuPos = signal<{ x: number; y: number } | null>(null);
+  readonly contextMenuPos = linkedSignal<boolean, { x: number; y: number } | null>({
+    source: () => this.ledgerService.isCatalogEmpty() || this.ledgerService.error() !== null,
+    computation: () => null,
+  });
   readonly registrationDialogOpen = signal(false);
   readonly printDialogOpen = signal(false);
 
@@ -121,6 +130,8 @@ export class CatalogPage {
   private dragDepth = 0;
   private doneTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingImportResult: AssetImportResponse | null = null;
+  private contextMenuReturnFocus: HTMLElement | null = null;
+  private wasLgViewport = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
 
   readonly mvoOptions = computed<D3MultiSelectOption[]>(() =>
     this.ledgerService.mvos().map((item) => ({
@@ -197,6 +208,30 @@ export class CatalogPage {
     return this.ledgerService.statusCounts()[status];
   }
 
+  onStatusRadioKeydown(event: KeyboardEvent, index: number): void {
+    const count = this.statusOptions.length;
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % count;
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + count) % count;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = count - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const nextOption = this.statusOptions[nextIndex];
+    this.ledgerService.setStatus(nextOption.value);
+    this.hostEl.nativeElement
+      .querySelector<HTMLButtonElement>(`[data-status-option="${nextOption.value}"]`)
+      ?.focus();
+  }
+
   onSearchInput(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
     this.searchDraft.set(value);
@@ -237,6 +272,7 @@ export class CatalogPage {
   }
 
   refreshCatalog(): void {
+    this.closeMenus();
     this.ledgerService.loadMvos();
     this.ledgerService.loadSubaccounts();
     this.ledgerService.loadEntries();
@@ -250,20 +286,57 @@ export class CatalogPage {
     this.ledgerService.setSubaccounts(subaccounts);
   }
 
-  toggleToolbarMenu(event: MouseEvent): void {
-    event.stopPropagation();
+  toggleToolbarMenu(): void {
     this.contextMenuPos.set(null);
+    this.contextMenuReturnFocus = null;
     this.toolbarMenuOpen.update((open) => !open);
   }
 
   openContextMenu(pos: { x: number; y: number }): void {
     this.toolbarMenuOpen.set(false);
+    if (this.contextMenuPos() === null) {
+      this.contextMenuReturnFocus =
+        typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
     this.contextMenuPos.set(pos);
   }
 
   closeMenus(): void {
     this.toolbarMenuOpen.set(false);
     this.contextMenuPos.set(null);
+    this.contextMenuReturnFocus = null;
+  }
+
+  onWindowResize(): void {
+    const isLg = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+    if (this.wasLgViewport && !isLg && this.sidebarOpen()) {
+      this.sidebarOpen.set(false);
+    }
+    this.wasLgViewport = isLg;
+    if (this.toolbarMenuOpen() || this.contextMenuPos() !== null) {
+      this.closeMenus();
+    }
+  }
+
+  onToolbarMenuFocusOut(event: FocusEvent, root: HTMLElement): void {
+    if (!this.toolbarMenuOpen()) {
+      return;
+    }
+    if (event.relatedTarget instanceof Node && !root.contains(event.relatedTarget)) {
+      this.toolbarMenuOpen.set(false);
+    }
+  }
+
+  onFloatingContextMenuFocusOut(event: FocusEvent, floatingEl: HTMLElement): void {
+    if (this.contextMenuPos() === null) {
+      return;
+    }
+    if (event.relatedTarget instanceof Node && !floatingEl.contains(event.relatedTarget)) {
+      this.contextMenuPos.set(null);
+      this.contextMenuReturnFocus = null;
+    }
   }
 
   openRegistrationDialog(): void {
@@ -335,8 +408,26 @@ export class CatalogPage {
   }
 
   clearSelection(): void {
+    const active =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const wasInSelectionUi = Boolean(
+      active?.closest('[data-toolbar-selection-controls], [data-floating-context-menu]'),
+    );
+    const returnFocus = this.contextMenuReturnFocus;
     this.closeMenus();
     this.selectionService.clearSelection();
+    if (wasInSelectionUi) {
+      if (
+        returnFocus?.isConnected &&
+        !returnFocus.closest('[data-toolbar-selection-controls]')
+      ) {
+        returnFocus.focus();
+      } else {
+        this.searchInput()?.nativeElement.focus();
+      }
+    }
   }
 
   // Inline E1 empty-state dropzone handlers
@@ -385,7 +476,8 @@ export class CatalogPage {
       return;
     }
 
-    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+    const normalizedName = file.name.trim().toLowerCase();
+    if (!normalizedName.endsWith('.xlsx')) {
       this.toastService.showError({
         title: 'Непідтримуваний формат файлу',
         detail: `Обрано «${file.name}». Потрібен файл Excel у форматі .xlsx.`,
@@ -393,6 +485,15 @@ export class CatalogPage {
       return;
     }
 
+    if (file.size === 0) {
+      this.toastService.showError({
+        title: 'Файл порожній',
+        detail: `Обрано порожній файл «${file.name}». Оберіть непорожній файл .xlsx.`,
+      });
+      return;
+    }
+
+    this.importService.closeUploadModal();
     this.inlineUploadBusy.set(true);
     if (this.doneTimer !== null) {
       clearTimeout(this.doneTimer);
@@ -418,6 +519,9 @@ export class CatalogPage {
         error: (error: unknown) => {
           this.inlineUploadBusy.set(false);
           this.inlineUploadProgress.set(null);
+          if (error instanceof HttpErrorResponse && error.status === 401) {
+            return;
+          }
           this.toastService.showError({
             title: 'Помилка імпорту Excel',
             detail: this.importService.getImportErrorMessage(error),
@@ -426,22 +530,54 @@ export class CatalogPage {
       });
   }
 
-  onDocumentClick(): void {
-    if (this.toolbarMenuOpen() || this.contextMenuPos() !== null) {
-      this.closeMenus();
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.toolbarMenuOpen() && this.contextMenuPos() === null) {
+      return;
+    }
+    const targetEl =
+      event.target instanceof Element
+        ? event.target
+        : event.target instanceof Node
+          ? event.target.parentElement
+          : null;
+
+    if (this.toolbarMenuOpen() && !targetEl?.closest('[data-toolbar-menu-root]')) {
+      this.toolbarMenuOpen.set(false);
+    }
+    if (this.contextMenuPos() !== null && !targetEl?.closest('[data-floating-context-menu]')) {
+      this.contextMenuPos.set(null);
+      this.contextMenuReturnFocus = null;
     }
   }
 
   onEscape(event: Event): void {
+    if (
+      this.registrationDialogOpen() ||
+      this.printDialogOpen() ||
+      (typeof document !== 'undefined' &&
+        document.querySelector('[role="dialog"], [role="alertdialog"]') !== null)
+    ) {
+      return;
+    }
     if (this.toolbarMenuOpen()) {
-      event.stopPropagation();
+      event.stopImmediatePropagation();
       this.toolbarMenuOpen.set(false);
       this.toolbarActionsBtn()?.nativeElement.focus();
       return;
     }
     if (this.contextMenuPos() !== null) {
-      event.stopPropagation();
+      event.stopImmediatePropagation();
       this.contextMenuPos.set(null);
+      const returnFocus = this.contextMenuReturnFocus;
+      this.contextMenuReturnFocus = null;
+      if (returnFocus?.isConnected) {
+        returnFocus.focus();
+      }
+      return;
+    }
+    if (this.sidebarOpen() && typeof window !== 'undefined' && window.innerWidth < 1024) {
+      event.stopImmediatePropagation();
+      this.closeSidebar();
     }
   }
 
@@ -451,14 +587,19 @@ export class CatalogPage {
       return;
     }
     this.pendingImportResult = null;
+    if (!this.authService.isAdmin()) {
+      return;
+    }
     this.ledgerService.resetAfterImport();
 
+    const hasRejected = result.rejectedRows > 0;
     const detail = `Імпортовано рядків: ${result.importedLedgerEntries}. Відхилено: ${result.rejectedRows}.`;
     this.toastService.showSuccess({
       title: 'Імпорт Excel завершено',
       detail,
-      actionLabel: result.rejectedRows > 0 ? 'Переглянути відхилені →' : undefined,
-      actionRoute: result.rejectedRows > 0 ? '/rejected' : undefined,
+      actionLabel: hasRejected ? 'Переглянути відхилені →' : undefined,
+      actionRoute: hasRejected ? '/rejected' : undefined,
+      durationMs: hasRejected ? REJECTED_ROWS_TOAST_DURATION_MS : undefined,
     });
   }
 

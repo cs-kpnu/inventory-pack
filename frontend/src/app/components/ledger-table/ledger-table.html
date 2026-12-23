@@ -1,5 +1,6 @@
 <div
   (contextmenu)="onContextMenu($event)"
+  (scroll)="onTableScroll()"
   [class.opacity-60]="ledgerService.loading()"
   class="flex-1 min-h-0 overflow-auto bg-white focus:outline-none transition-opacity"
   data-catalog-table-area
@@ -56,6 +57,7 @@
                   ? 'text-[#171717]'
                   : 'text-[#525252] hover:text-[#171717]'
               "
+              aria-label="Сортувати за номером рядка"
               class="group inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider whitespace-nowrap cursor-pointer"
               data-sort="rowNumber"
               type="button"

@@ -4,7 +4,7 @@
   description="Таблиця обліку, імпорт Excel, реєстрація та друк QR-міток оптимізовані для великого екрана. На телефоні головний сценарій — сканування інвентаризації."
   heading="Каталог краще відкрити на комп’ютері"
 >
-  <div class="flex-1 flex min-h-0 bg-white print:hidden">
+  <div class="relative flex-1 flex min-h-0 bg-white print:hidden">
     <!-- Left Main Column -->
     <div class="flex-1 flex flex-col min-w-0 min-h-0">
       <!-- Desktop Toolbar -->
@@ -20,6 +20,7 @@
               <svg [size]="16" lucideSearch></svg>
             </span>
             <input
+              #searchInput
               (input)="onSearchInput($event)"
               [value]="searchDraft()"
               aria-label="Пошук у каталозі"
@@ -41,24 +42,47 @@
           </div>
 
           @if (selectionService.hasSelection() && !ledgerService.isCatalogEmpty()) {
-            <div class="relative flex items-center gap-1.5">
-              <button
-                #toolbarActionsBtn
-                (click)="toggleToolbarMenu($event)"
-                [attr.aria-expanded]="toolbarMenuOpen()"
-                aria-haspopup="menu"
-                class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border bg-[#F5F5F5] hover:bg-[#EBEBEB] text-[#171717] border-[#D4D4D4] text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
-                data-toolbar-actions
-                type="button"
+            <div class="flex items-center gap-1.5" data-toolbar-selection-controls>
+              <div
+                #toolbarMenuRoot
+                (focusout)="onToolbarMenuFocusOut($event, toolbarMenuRoot)"
+                class="relative"
+                data-toolbar-menu-root
               >
-                <span>
-                  Вибрано:
-                  <strong class="font-mono text-[13px]">{{ selectionSummary() }}</strong>
-                </span>
-                <span class="opacity-70 inline-flex">
-                  <svg [size]="14" lucideChevronDown></svg>
-                </span>
-              </button>
+                <button
+                  #toolbarActionsBtn
+                  (click)="toggleToolbarMenu()"
+                  [attr.aria-expanded]="toolbarMenuOpen()"
+                  aria-haspopup="menu"
+                  class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border bg-[#F5F5F5] hover:bg-[#EBEBEB] text-[#171717] border-[#D4D4D4] text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
+                  data-toolbar-actions
+                  type="button"
+                >
+                  <span>
+                    Вибрано:
+                    <strong class="font-mono text-[13px]">{{ selectionSummary() }}</strong>
+                  </span>
+                  <span class="opacity-70 inline-flex">
+                    <svg [size]="14" lucideChevronDown></svg>
+                  </span>
+                </button>
+
+                @if (toolbarMenuOpen()) {
+                  <div class="absolute left-0 top-full mt-1.5 z-40">
+                    <app-catalog-context-menu
+                      (clearSelection)="clearSelection()"
+                      (markPrinted)="updatePrintMarks($event)"
+                      (printLabels)="openPrintDialog()"
+                      (register)="openRegistrationDialog()"
+                      [printSaving]="printService.saving()"
+                      [printSelectionReady]="printService.selectionReady()"
+                      [selectedAssetCount]="selectionService.selectedAssetCount()"
+                      [selectedCodeCount]="selectionService.selectedCodeCount()"
+                    />
+                  </div>
+                }
+              </div>
+
               <button
                 (click)="clearSelection()"
                 aria-label="Скинути вибір"
@@ -68,21 +92,6 @@
               >
                 <svg [size]="16" lucideX></svg>
               </button>
-
-              @if (toolbarMenuOpen()) {
-                <div class="absolute left-0 top-full mt-1.5 z-40">
-                  <app-catalog-context-menu
-                    (clearSelection)="clearSelection()"
-                    (markPrinted)="updatePrintMarks($event)"
-                    (printLabels)="openPrintDialog()"
-                    (register)="openRegistrationDialog()"
-                    [printSaving]="printService.saving()"
-                    [printSelectionReady]="printService.selectionReady()"
-                    [selectedAssetCount]="selectionService.selectedAssetCount()"
-                    [selectedCodeCount]="selectionService.selectedCodeCount()"
-                  />
-                </div>
-              }
             </div>
           }
         </div>
@@ -115,6 +124,7 @@
           <button
             #toggleSidebarBtn
             (click)="toggleSidebar()"
+            [attr.aria-controls]="sidebarOpen() ? 'catalog-filter-sidebar' : null"
             [attr.aria-expanded]="sidebarOpen()"
             [class]="
               sidebarOpen()
@@ -193,7 +203,8 @@
                 <div class="mt-5">
                   <button
                     (click)="inlineFileInput.click(); $event.stopPropagation()"
-                    class="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer transition-colors"
+                    [disabled]="inlineUploadBusy()"
+                    class="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     type="button"
                   >
                     <svg [size]="16" lucideUpload></svg>
@@ -216,18 +227,7 @@
           class="flex-1 bg-white flex flex-col items-center justify-center p-8 text-center"
           data-filtered-empty
         >
-          @if (ledgerService.hasAnyFilterOrSearch()) {
-            <div class="text-base font-semibold text-[#171717]">
-              За обраними фільтрами записів не знайдено
-            </div>
-            <button
-              (click)="resetFilters()"
-              class="mt-4 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer transition-colors"
-              type="button"
-            >
-              Скинути фільтри
-            </button>
-          } @else {
+          @if (ledgerService.totalCount() > 0) {
             <div class="text-base font-semibold text-[#171717]">
               На цій сторінці записів немає
             </div>
@@ -239,11 +239,23 @@
             >
               На першу сторінку
             </button>
+          } @else {
+            <div class="text-base font-semibold text-[#171717]">
+              За обраними фільтрами записів не знайдено
+            </div>
+            <button
+              (click)="resetFilters()"
+              class="mt-4 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer transition-colors"
+              type="button"
+            >
+              Скинути фільтри
+            </button>
           }
         </div>
       } @else {
         <app-ledger-table
           (tableContextMenu)="openContextMenu($event)"
+          (tableScroll)="closeMenus()"
           class="flex-1 min-h-0 flex flex-col"
         />
       }
@@ -267,8 +279,9 @@
     @if (sidebarOpen()) {
       <aside
         aria-label="Фільтри каталогу"
-        class="w-72 shrink-0 h-full border-l border-[#E5E5E5]"
+        class="absolute inset-y-0 right-0 z-20 w-72 max-w-full shrink-0 h-full border-l border-[#E5E5E5] bg-[#FAFAFA] shadow-xl lg:static lg:z-auto lg:shadow-none"
         data-filter-sidebar
+        id="catalog-filter-sidebar"
       >
         <app-d3-filter-sidebar
           (closePanel)="closeSidebar()"
@@ -285,8 +298,10 @@
                 @let active = ledgerService.status() === opt.value;
                 <button
                   (click)="ledgerService.setStatus(opt.value)"
+                  (keydown)="onStatusRadioKeydown($event, $index)"
                   [attr.aria-checked]="active"
                   [attr.data-status-option]="opt.value"
+                  [tabindex]="active ? 0 : -1"
                   class="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded text-sm cursor-pointer hover:bg-black/[0.03] transition-colors"
                   role="radio"
                   type="button"
@@ -351,9 +366,11 @@
   <!-- Floating Right-Click Context Menu (CM3) -->
   @if (clampedContextMenu(); as menuPos) {
     <div
+      #floatingContextMenu
+      (focusout)="onFloatingContextMenuFocusOut($event, floatingContextMenu)"
       [style.left.px]="menuPos.left"
       [style.top.px]="menuPos.top"
-      class="fixed z-[70] print:hidden"
+      class="fixed z-40 print:hidden"
       data-floating-context-menu
     >
       <app-catalog-context-menu

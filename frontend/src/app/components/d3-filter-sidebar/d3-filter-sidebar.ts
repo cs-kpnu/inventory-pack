@@ -9,7 +9,7 @@ import { LucideX } from '@lucide/angular';
   },
   template: `
     <div class="flex flex-col h-full bg-[#FAFAFA]">
-      <div class="px-4 py-3.5 border-b border-[#E5E5E5] flex items-center justify-between gap-2 bg-white shrink-0">
+      <div class="min-h-[59px] px-4 py-3 border-b border-[#E5E5E5] flex items-center justify-between gap-2 bg-white shrink-0">
         <div class="flex items-center gap-2 min-w-0">
           <span class="text-sm font-semibold text-[#171717]">Фільтри</span>
           @if (activeCount() > 0) {
