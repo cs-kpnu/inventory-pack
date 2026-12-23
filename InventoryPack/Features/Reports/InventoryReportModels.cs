@@ -77,6 +77,8 @@ public sealed record InventoryReportSessionInfo(
     string Title,
     string? ScopeMvo,
     string? ScopeSubaccount,
+    IReadOnlyList<string> ScopeMvos,
+    IReadOnlyList<string> ScopeSubaccounts,
     InventorySessionStatus Status,
     string CreatedByName,
     DateTime StartedAt,

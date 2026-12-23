@@ -16,7 +16,9 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
                 s.Id,
                 s.Title,
                 s.ScopeMvo,
+                s.ScopeMvosJson,
                 s.ScopeSubaccount,
+                s.ScopeSubaccountsJson,
                 s.Status,
                 CreatedByDisplayName = s.CreatedByUser.DisplayName,
                 CreatedByEmail = s.CreatedByUser.Email,
@@ -30,17 +32,21 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
             return null;
         }
 
+        var scope = InventoryScope.FromStorage(
+            session.ScopeMvo,
+            session.ScopeMvosJson,
+            session.ScopeSubaccount,
+            session.ScopeSubaccountsJson);
+
         var inScopeLedgerEntries = InventoryScopeEvaluator.ApplyLedgerEntryScope(
             db.LedgerEntries.AsNoTracking(),
-            session.ScopeMvo,
-            session.ScopeSubaccount);
+            scope);
 
         var expectedLedgerRows = await inScopeLedgerEntries.CountAsync(ct);
 
         var registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
             db,
-            session.ScopeMvo,
-            session.ScopeSubaccount,
+            scope,
             ct);
 
         var rawScans = await db.InventoryScans
@@ -85,8 +91,7 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
             var outcome = InventoryScopeEvaluator.EvaluateScanOutcome(
                 scan.RegisteredForMvo,
                 linkedEntries,
-                session.ScopeMvo,
-                session.ScopeSubaccount);
+                scope);
 
             if (outcome == ScanOutcome.Matched)
             {
@@ -99,8 +104,7 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
 
             var itemName = InventoryScopeEvaluator.ResolveDisplayName(
                 linkedEntries,
-                session.ScopeMvo,
-                session.ScopeSubaccount,
+                scope,
                 scan.RegisteredFromLedgerEntryId,
                 scan.RegisteredForMvo);
 
@@ -119,8 +123,10 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
         return new InventorySessionDetailDto(
             session.Id,
             session.Title,
-            session.ScopeMvo,
-            session.ScopeSubaccount,
+            scope.SingleMvo,
+            scope.SingleSubaccount,
+            scope.Mvos,
+            scope.Subaccounts,
             session.Status.ToString(),
             InventoryScopeEvaluator.FormatUserName(session.CreatedByDisplayName, session.CreatedByEmail),
             InventoryScopeEvaluator.SpecifyUtc(session.StartedAt),

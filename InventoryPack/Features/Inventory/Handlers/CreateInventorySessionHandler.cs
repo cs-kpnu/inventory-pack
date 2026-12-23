@@ -33,18 +33,77 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
                 $"Назва сесії не може перевищувати {MaxTitleLength} символів.");
         }
 
-        var scopeMvo = MvoNormalizer.Normalize(request.ScopeMvo);
-        if (scopeMvo is { Length: > MvoNormalizer.MaxLength })
+        if (request.ScopeMvos is { Count: > InventoryScope.MaxItemsPerDimension })
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Кількість обраних МВО не може перевищувати {InventoryScope.MaxItemsPerDimension}.");
+        }
+
+        if (request.ScopeSubaccounts is { Count: > InventoryScope.MaxItemsPerDimension })
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Кількість обраних субрахунків не може перевищувати {InventoryScope.MaxItemsPerDimension}.");
+        }
+
+        var normalizedLegacyMvo = MvoNormalizer.Normalize(request.ScopeMvo);
+        if (normalizedLegacyMvo is { Length: > MvoNormalizer.MaxLength })
         {
             return new CreateInventorySessionResult.BadRequest(
                 $"Поле МВО не може перевищувати {MvoNormalizer.MaxLength} символів.");
         }
 
-        var scopeSubaccount = string.IsNullOrWhiteSpace(request.ScopeSubaccount)
-            ? null
-            : request.ScopeSubaccount.Trim();
+        var normalizedLegacySubaccount = MvoNormalizer.Normalize(request.ScopeSubaccount);
+        if (normalizedLegacySubaccount is { Length: > MaxSubaccountLength })
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Поле субрахунку не може перевищувати {MaxSubaccountLength} символів.");
+        }
 
-        if (scopeSubaccount is { Length: > MaxSubaccountLength })
+        if (normalizedLegacyMvo is not null && request.ScopeMvos is { Count: > 0 })
+        {
+            var normalizedArrayMvos = InventoryScope.NormalizeList(request.ScopeMvos);
+            if (normalizedArrayMvos.Count != 1 || !MvoNormalizer.Equals(normalizedArrayMvos[0], normalizedLegacyMvo))
+            {
+                return new CreateInventorySessionResult.BadRequest(
+                    "Поля scopeMvo та scopeMvos не можуть суперечити одне одному.");
+            }
+        }
+
+        if (normalizedLegacySubaccount is not null && request.ScopeSubaccounts is { Count: > 0 })
+        {
+            var normalizedArraySubaccounts = InventoryScope.NormalizeList(request.ScopeSubaccounts);
+            if (normalizedArraySubaccounts.Count != 1 || !MvoNormalizer.Equals(normalizedArraySubaccounts[0], normalizedLegacySubaccount))
+            {
+                return new CreateInventorySessionResult.BadRequest(
+                    "Поля scopeSubaccount та scopeSubaccounts не можуть суперечити одне одному.");
+            }
+        }
+
+        var scope = InventoryScope.Create(
+            request.ScopeMvos,
+            request.ScopeSubaccounts,
+            request.ScopeMvo,
+            request.ScopeSubaccount);
+
+        if (scope.Mvos.Count > InventoryScope.MaxItemsPerDimension)
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Кількість обраних МВО не може перевищувати {InventoryScope.MaxItemsPerDimension}.");
+        }
+
+        if (scope.Mvos.Any(m => m.Length > MvoNormalizer.MaxLength))
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Поле МВО не може перевищувати {MvoNormalizer.MaxLength} символів.");
+        }
+
+        if (scope.Subaccounts.Count > InventoryScope.MaxItemsPerDimension)
+        {
+            return new CreateInventorySessionResult.BadRequest(
+                $"Кількість обраних субрахунків не може перевищувати {InventoryScope.MaxItemsPerDimension}.");
+        }
+
+        if (scope.Subaccounts.Any(s => s.Length > MaxSubaccountLength))
         {
             return new CreateInventorySessionResult.BadRequest(
                 $"Поле субрахунку не може перевищувати {MaxSubaccountLength} символів.");
@@ -64,8 +123,10 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
         var session = new InventorySession
         {
             Title = title,
-            ScopeMvo = scopeMvo,
-            ScopeSubaccount = scopeSubaccount,
+            ScopeMvo = scope.SingleMvo,
+            ScopeSubaccount = scope.SingleSubaccount,
+            ScopeMvosJson = scope.SerializeMvos(),
+            ScopeSubaccountsJson = scope.SerializeSubaccounts(),
             Status = InventorySessionStatus.Open,
             CreatedByUserId = createdByUserId,
             StartedAt = DateTime.UtcNow
@@ -76,15 +137,16 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
 
         var registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
             db,
-            session.ScopeMvo,
-            session.ScopeSubaccount,
+            scope,
             ct);
 
         var dto = new InventorySessionSummaryDto(
             session.Id,
             session.Title,
-            session.ScopeMvo,
-            session.ScopeSubaccount,
+            scope.SingleMvo,
+            scope.SingleSubaccount,
+            scope.Mvos,
+            scope.Subaccounts,
             session.Status.ToString(),
             InventoryScopeEvaluator.FormatUserName(creator.DisplayName, creator.Email),
             InventoryScopeEvaluator.SpecifyUtc(session.StartedAt),

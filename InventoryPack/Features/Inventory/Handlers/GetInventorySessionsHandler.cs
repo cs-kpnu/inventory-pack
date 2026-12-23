@@ -15,7 +15,9 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
                 s.Id,
                 s.Title,
                 s.ScopeMvo,
+                s.ScopeMvosJson,
                 s.ScopeSubaccount,
+                s.ScopeSubaccountsJson,
                 s.Status,
                 CreatedByDisplayName = s.CreatedByUser.DisplayName,
                 CreatedByEmail = s.CreatedByUser.Email,
@@ -45,20 +47,23 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
             codeGroupIds,
             ct);
 
-        Dictionary<(string MvoKey, string SubaccountKey), int> registeredCountsByScope = [];
+        Dictionary<string, int> registeredCountsByScope = new(StringComparer.Ordinal);
         List<InventorySessionSummaryDto> result = new(sessions.Count);
         foreach (var session in sessions)
         {
-            var scopeKey = (
-                session.ScopeMvo?.ToUpperInvariant() ?? string.Empty,
-                session.ScopeSubaccount?.ToUpperInvariant() ?? string.Empty);
+            var scope = InventoryScope.FromStorage(
+                session.ScopeMvo,
+                session.ScopeMvosJson,
+                session.ScopeSubaccount,
+                session.ScopeSubaccountsJson);
+
+            var scopeKey = scope.GetCacheKey();
 
             if (!registeredCountsByScope.TryGetValue(scopeKey, out var registeredInScopeAssets))
             {
                 registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
                     db,
-                    session.ScopeMvo,
-                    session.ScopeSubaccount,
+                    scope,
                     ct);
                 registeredCountsByScope[scopeKey] = registeredInScopeAssets;
             }
@@ -75,8 +80,7 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
                 var outcome = InventoryScopeEvaluator.EvaluateScanOutcome(
                     scan.RegisteredForMvo,
                     linkedEntries,
-                    session.ScopeMvo,
-                    session.ScopeSubaccount);
+                    scope);
 
                 if (outcome == ScanOutcome.Matched)
                 {
@@ -91,8 +95,10 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
             result.Add(new InventorySessionSummaryDto(
                 session.Id,
                 session.Title,
-                session.ScopeMvo,
-                session.ScopeSubaccount,
+                scope.SingleMvo,
+                scope.SingleSubaccount,
+                scope.Mvos,
+                scope.Subaccounts,
                 session.Status.ToString(),
                 InventoryScopeEvaluator.FormatUserName(session.CreatedByDisplayName, session.CreatedByEmail),
                 InventoryScopeEvaluator.SpecifyUtc(session.StartedAt),

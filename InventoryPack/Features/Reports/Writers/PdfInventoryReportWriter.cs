@@ -193,8 +193,14 @@ public sealed class PdfInventoryReportWriter
                     row.RelativeItem().Column(left =>
                     {
                         left.Spacing(2.5f);
-                        MetaLine(left, "МВО:", s.ScopeMvo ?? "Усі МВО");
-                        MetaLine(left, "Субрахунок:", s.ScopeSubaccount ?? "Усі субрахунки");
+                        MetaLine(
+                            left,
+                            "МВО:",
+                            FormatScopeSummary(s.ScopeMvos, "Усі МВО", maxVisible: 6));
+                        MetaLine(
+                            left,
+                            s.ScopeSubaccounts.Count > 1 ? "Субрахунки:" : "Субрахунок:",
+                            FormatScopeSummary(s.ScopeSubaccounts, "Усі субрахунки", maxVisible: 8));
                         MetaLine(left, "Параметри:", string.Join(" · ", paramParts));
                     });
                     row.RelativeItem().Column(right =>
@@ -206,6 +212,25 @@ public sealed class PdfInventoryReportWriter
                     });
                 });
             });
+    }
+
+    private static string FormatScopeSummary(
+        IReadOnlyList<string> values,
+        string emptyLabel,
+        int maxVisible)
+    {
+        if (values.Count == 0)
+        {
+            return emptyLabel;
+        }
+
+        if (values.Count <= maxVisible)
+        {
+            return string.Join(", ", values);
+        }
+
+        var remaining = values.Count - maxVisible;
+        return $"{string.Join(", ", values.Take(maxVisible))} та ще {remaining}";
     }
 
     private static void MetaLine(ColumnDescriptor col, string label, string value)
@@ -436,7 +461,7 @@ public sealed class PdfInventoryReportWriter
 
     private static void ComposeOutOfScope(IContainer container, InventoryReconciliationReport report)
     {
-        var showReason = report.Session.ScopeSubaccount is not null;
+        var showReason = report.Session.ScopeSubaccounts.Count > 0;
         var columnCount = (uint)(showReason ? 6 : 5);
 
         container.Table(table =>
