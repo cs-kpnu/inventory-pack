@@ -1,5 +1,5 @@
 <!-- Desktop Workspace (>= 768px — D3 Crisp Utility: IF1+MS2, TB1+Sort, IP1, IS2, S1, Report Export #40) -->
-<div class="hidden md:flex flex-1 min-h-0 bg-white">
+<div class="relative hidden md:flex flex-1 min-h-0 bg-white">
   <!-- Main Column -->
   <div class="flex-1 flex flex-col min-w-0 min-h-0">
     <!-- Desktop Toolbar -->
@@ -16,7 +16,7 @@
         <input
           #searchInput
           (input)="setSearchQuery($any($event.target).value)"
-          (keydown.escape)="clearSearch()"
+          (keydown.escape)="onSearchEscape($event)"
           [value]="searchQuery()"
           aria-label="Пошук сесій інвентаризації"
           class="w-full pl-9 pr-8 py-1.5 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors"
@@ -75,6 +75,7 @@
         <button
           #toggleSidebarBtn
           (click)="toggleSidebar()"
+          [attr.aria-controls]="sidebarOpen() ? 'inventory-filter-sidebar' : null"
           [attr.aria-expanded]="sidebarOpen()"
           [class]="
             sidebarOpen()
@@ -413,7 +414,12 @@
 
   <!-- Right Filter Sidebar (IF1 + MS2) -->
   @if (sidebarOpen()) {
-    <aside aria-label="Фільтри інвентаризації" class="w-72 shrink-0 border-l border-[#E5E5E5]">
+    <aside
+      aria-label="Фільтри інвентаризації"
+      class="absolute inset-y-0 right-0 z-20 w-72 max-w-full shrink-0 h-full border-l border-[#E5E5E5] bg-[#FAFAFA] shadow-xl lg:static lg:z-auto lg:shadow-none"
+      data-filter-sidebar
+      id="inventory-filter-sidebar"
+    >
       <app-d3-filter-sidebar
         (closePanel)="closeSidebar()"
         (resetAll)="resetFilters()"
@@ -428,8 +434,10 @@
               @let active = statusFilter() === opt.value;
               <button
                 (click)="setStatusFilter(opt.value)"
+                (keydown)="onStatusRadioKeydown($event, $index)"
                 [attr.aria-checked]="active"
                 [attr.data-status-filter]="opt.value"
+                [tabindex]="active ? 0 : -1"
                 class="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded text-sm cursor-pointer hover:bg-black/[0.03] transition-colors"
                 role="radio"
                 type="button"
@@ -495,7 +503,7 @@
 
     <input
       (input)="setSearchQuery($any($event.target).value)"
-      (keydown.escape)="clearSearch()"
+      (keydown.escape)="onSearchEscape($event)"
       [value]="searchQuery()"
       aria-label="Пошук сесій"
       class="w-full pl-9 pr-8 py-2 bg-[#F2F4F7] focus:bg-[#E9EDF2]/80 rounded-xl text-base md:text-xs text-[#20262E] placeholder-[#7C8796] outline-none transition-colors"
@@ -742,13 +750,16 @@
     class="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/50 p-0 md:p-4 animate-fade-in"
   >
     <section
+      #createDialogEl
+      (keydown)="onCreateDialogKeydown($event)"
       (sheetDismiss)="closeCreateModal()"
       [sheetSwipeDisabled]="submitting()"
       appSheetSwipeDismiss
       aria-labelledby="create-inventory-session-title"
       aria-modal="true"
-      class="flex w-full md:max-w-md max-h-[88dvh] flex-col overflow-hidden md:overflow-visible rounded-t-2xl md:rounded-md md:border md:border-[#E5E5E5] bg-white shadow-2xl animate-sheet-up md:animate-none"
+      class="flex w-full md:max-w-md max-h-[88dvh] flex-col overflow-hidden md:overflow-visible rounded-t-2xl md:rounded-md md:border md:border-[#E5E5E5] bg-white shadow-2xl outline-none animate-sheet-up md:animate-none"
       role="dialog"
+      tabindex="-1"
     >
       <!-- Mobile Sheet Drag Handle -->
       <div class="md:hidden pt-2.5 pb-1 bg-white shrink-0 touch-none" data-sheet-drag-handle>
