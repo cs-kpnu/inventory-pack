@@ -19,18 +19,15 @@ import {
   LucideArrowLeft,
   LucideCamera,
   LucideCameraOff,
-  LucideCheck,
   LucideChevronDown,
   LucideCircleCheck,
   LucideDownload,
   LucideEllipsis,
-  LucideInbox,
   LucideKeyboard,
   LucideQrCode,
   LucideRotateCw,
   LucideTriangleAlert,
   LucideWifiOff,
-  LucideX,
 } from '@lucide/angular';
 import {
   InventoryScanItemDto,
@@ -54,6 +51,7 @@ import {
 import { InventoryMobileScanFeed } from '../../components/inventory-mobile-scan-feed/inventory-mobile-scan-feed';
 import { InventoryMobileScanToast } from '../../components/inventory-mobile-scan-toast/inventory-mobile-scan-toast';
 import { InventoryMobileSheets } from '../../components/inventory-mobile-sheets/inventory-mobile-sheets';
+import { InventoryDesktopWorkspace } from '../../components/inventory-desktop-workspace/inventory-desktop-workspace';
 
 const POLL_INTERVAL_MS = 3000;
 const MOBILE_TOAST_DURATION_MS = 5000;
@@ -73,6 +71,7 @@ export type { MobileScanSheet, ScanFeedbackBanner };
     InventoryMobileScanFeed,
     InventoryMobileScanToast,
     InventoryMobileSheets,
+    InventoryDesktopWorkspace,
     LucideArrowLeft,
     LucideCamera,
     LucideCameraOff,
@@ -80,15 +79,12 @@ export type { MobileScanSheet, ScanFeedbackBanner };
     LucideEllipsis,
     LucideKeyboard,
     LucideRotateCw,
-    LucideCheck,
     LucideCircleCheck,
     LucideDownload,
     LucideTriangleAlert,
     LucideAlertCircle,
-    LucideInbox,
     LucideQrCode,
     LucideWifiOff,
-    LucideX,
   ],
   templateUrl: './inventory-scan-page.html',
   host: {
@@ -227,7 +223,11 @@ export class InventoryScanPage {
         return;
       }
 
-      this.fetchSession(id, 'initial');
+      if (this.isMobileViewport()) {
+        this.fetchSession(id, 'initial');
+      } else {
+        this.loading.set(false);
+      }
     });
 
     timer(POLL_INTERVAL_MS, POLL_INTERVAL_MS)
@@ -259,6 +259,9 @@ export class InventoryScanPage {
   }
 
   refreshNow(): void {
+    if (!this.isMobileViewport()) {
+      return;
+    }
     const id = this.sessionId();
     if (!id || this.refreshInFlight) {
       return;
@@ -505,6 +508,14 @@ export class InventoryScanPage {
 
     const onChange = (event: MediaQueryListEvent) => {
       this.isMobileViewport.set(event.matches);
+      if (event.matches) {
+        const id = this.sessionId();
+        if (id && !this.session() && !this.refreshInFlight) {
+          this.fetchSession(id, 'initial');
+        }
+      } else {
+        this.cancelInFlightFetch();
+      }
     };
 
     if (typeof mql.addEventListener === 'function') {
@@ -635,6 +646,9 @@ export class InventoryScanPage {
   }
 
   private pollIfActive(): void {
+    if (!this.isMobileViewport()) {
+      return;
+    }
     const id = this.sessionId();
     if (
       !id ||
