@@ -69,6 +69,317 @@ internal static class InventoryScopeEvaluator
         return BuildRegisteredInScopeAssetsQuery(db, scope).CountAsync(ct);
     }
 
+    public static async Task<Dictionary<string, int>> CountRegisteredInScopeAssetsByScopeAsync(
+        AppDbContext db,
+        IReadOnlyList<InventoryScope> scopes,
+        CancellationToken ct)
+    {
+        Dictionary<string, InventoryScope> distinctScopes = new(StringComparer.Ordinal);
+        foreach (var scope in scopes)
+        {
+            distinctScopes.TryAdd(scope.GetCacheKey(), scope);
+        }
+
+        if (distinctScopes.Count == 0)
+        {
+            return new Dictionary<string, int>(StringComparer.Ordinal);
+        }
+
+        if (distinctScopes.Count == 1)
+        {
+            var single = distinctScopes.First();
+            var count = await CountRegisteredInScopeAssetsAsync(db, single.Value, ct);
+            return new Dictionary<string, int>(1, StringComparer.Ordinal)
+            {
+                [single.Key] = count
+            };
+        }
+
+        return await CountRegisteredInScopeAssetsBatchedAsync(db, distinctScopes, ct);
+    }
+
+    internal static async Task<Dictionary<string, int>> CountRegisteredInScopeAssetsBatchedAsync(
+        AppDbContext db,
+        IReadOnlyDictionary<string, InventoryScope> distinctScopes,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<string, int>(distinctScopes.Count, StringComparer.Ordinal);
+        if (distinctScopes.Count == 0)
+        {
+            return result;
+        }
+
+        var rawAssetGroups = await BuildGroupedAssetCountsQuery(db).ToListAsync(ct);
+        if (rawAssetGroups.Count == 0)
+        {
+            foreach (var key in distinctScopes.Keys)
+            {
+                result[key] = 0;
+            }
+
+            return result;
+        }
+
+        var rawLedgerLinks = await BuildDistinctLedgerScopeLinksQuery(db).ToListAsync(ct);
+        if (rawLedgerLinks.Count == 0)
+        {
+            foreach (var key in distinctScopes.Keys)
+            {
+                result[key] = 0;
+            }
+
+            return result;
+        }
+
+        var mergedAssetBuckets = new Dictionary<AssetMvoKey, int>(AssetMvoKeyComparer.Instance);
+        foreach (var group in rawAssetGroups)
+        {
+            var key = new AssetMvoKey(group.CodeGroupId, MvoNormalizer.Normalize(group.RegisteredForMvo));
+            mergedAssetBuckets[key] = mergedAssetBuckets.GetValueOrDefault(key) + group.Count;
+        }
+
+        var linkedCodeGroups = new HashSet<Guid>();
+        var subaccountsByAssetKey = new Dictionary<AssetMvoKey, HashSet<string>>(AssetMvoKeyComparer.Instance);
+        foreach (var link in rawLedgerLinks)
+        {
+            linkedCodeGroups.Add(link.CodeGroupId);
+
+            var key = new AssetMvoKey(link.CodeGroupId, MvoNormalizer.Normalize(link.Mvo));
+            if (!subaccountsByAssetKey.TryGetValue(key, out var subaccounts))
+            {
+                subaccounts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                subaccountsByAssetKey[key] = subaccounts;
+            }
+
+            var normalizedSubaccount = string.IsNullOrWhiteSpace(link.Subaccount)
+                ? null
+                : link.Subaccount.Trim();
+            if (normalizedSubaccount is not null)
+            {
+                subaccounts.Add(normalizedSubaccount);
+            }
+        }
+
+        var globalCount = 0;
+        var totalByMvo = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var bucketsByMvo = new Dictionary<string, List<LinkedAssetBucket>>(StringComparer.OrdinalIgnoreCase);
+        var totalBySubaccount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var singleSubaccountTotal = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        List<LinkedAssetBucket> multiSubaccountBuckets = [];
+
+        foreach (var (assetKey, count) in mergedAssetBuckets)
+        {
+            if (linkedCodeGroups.Contains(assetKey.CodeGroupId))
+            {
+                globalCount += count;
+            }
+
+            if (!subaccountsByAssetKey.TryGetValue(assetKey, out var subaccounts))
+            {
+                continue;
+            }
+
+            var bucket = new LinkedAssetBucket(count, subaccounts);
+
+            if (assetKey.NormalizedMvo is not null)
+            {
+                totalByMvo[assetKey.NormalizedMvo] = totalByMvo.GetValueOrDefault(assetKey.NormalizedMvo) + count;
+
+                if (subaccounts.Count > 0)
+                {
+                    if (!bucketsByMvo.TryGetValue(assetKey.NormalizedMvo, out var mvoBuckets))
+                    {
+                        mvoBuckets = [];
+                        bucketsByMvo[assetKey.NormalizedMvo] = mvoBuckets;
+                    }
+
+                    mvoBuckets.Add(bucket);
+                }
+            }
+
+            if (subaccounts.Count == 1)
+            {
+                foreach (var onlySubaccount in subaccounts)
+                {
+                    totalBySubaccount[onlySubaccount] = totalBySubaccount.GetValueOrDefault(onlySubaccount) + count;
+                    singleSubaccountTotal[onlySubaccount] = singleSubaccountTotal.GetValueOrDefault(onlySubaccount) + count;
+                }
+            }
+            else if (subaccounts.Count > 1)
+            {
+                multiSubaccountBuckets.Add(bucket);
+                foreach (var subaccount in subaccounts)
+                {
+                    totalBySubaccount[subaccount] = totalBySubaccount.GetValueOrDefault(subaccount) + count;
+                }
+            }
+        }
+
+        foreach (var (scopeKey, scope) in distinctScopes)
+        {
+            result[scopeKey] = ResolveBatchedScopeCount(
+                scope,
+                globalCount,
+                totalByMvo,
+                bucketsByMvo,
+                totalBySubaccount,
+                singleSubaccountTotal,
+                multiSubaccountBuckets);
+        }
+
+        return result;
+    }
+
+    internal static IQueryable<GroupedAssetCountProjection> BuildGroupedAssetCountsQuery(AppDbContext db)
+    {
+        return db.Assets
+            .AsNoTracking()
+            .GroupBy(a => new { a.CodeGroupId, a.RegisteredForMvo })
+            .Select(g => new GroupedAssetCountProjection(
+                g.Key.CodeGroupId,
+                g.Key.RegisteredForMvo,
+                g.Count()));
+    }
+
+    internal static IQueryable<DistinctLedgerScopeLinkProjection> BuildDistinctLedgerScopeLinksQuery(AppDbContext db)
+    {
+        return db.LedgerEntryCodes
+            .AsNoTracking()
+            .Select(lec => new DistinctLedgerScopeLinkProjection(
+                lec.CodeGroupId,
+                lec.LedgerEntry.Mvo,
+                lec.LedgerEntry.Subaccount))
+            .Distinct();
+    }
+
+    private static int ResolveBatchedScopeCount(
+        InventoryScope scope,
+        int globalCount,
+        Dictionary<string, int> totalByMvo,
+        Dictionary<string, List<LinkedAssetBucket>> bucketsByMvo,
+        Dictionary<string, int> totalBySubaccount,
+        Dictionary<string, int> singleSubaccountTotal,
+        List<LinkedAssetBucket> multiSubaccountBuckets)
+    {
+        if (scope.IsGlobal)
+        {
+            return globalCount;
+        }
+
+        if (scope.HasMvos && !scope.HasSubaccounts)
+        {
+            var sum = 0;
+            foreach (var mvo in scope.Mvos)
+            {
+                sum += totalByMvo.GetValueOrDefault(mvo);
+            }
+
+            return sum;
+        }
+
+        if (scope.HasMvos && scope.HasSubaccounts)
+        {
+            var sum = 0;
+            foreach (var mvo in scope.Mvos)
+            {
+                if (!bucketsByMvo.TryGetValue(mvo, out var mvoBuckets))
+                {
+                    continue;
+                }
+
+                foreach (var bucket in mvoBuckets)
+                {
+                    if (MatchesAnySubaccount(bucket.Subaccounts, scope))
+                    {
+                        sum += bucket.Count;
+                    }
+                }
+            }
+
+            return sum;
+        }
+
+        if (scope.Subaccounts.Count == 1)
+        {
+            return totalBySubaccount.GetValueOrDefault(scope.Subaccounts[0]);
+        }
+
+        var subaccountSum = 0;
+        foreach (var subaccount in scope.Subaccounts)
+        {
+            subaccountSum += singleSubaccountTotal.GetValueOrDefault(subaccount);
+        }
+
+        foreach (var bucket in multiSubaccountBuckets)
+        {
+            if (MatchesAnySubaccount(bucket.Subaccounts, scope))
+            {
+                subaccountSum += bucket.Count;
+            }
+        }
+
+        return subaccountSum;
+    }
+
+    private static bool MatchesAnySubaccount(HashSet<string> bucketSubaccounts, InventoryScope scope)
+    {
+        if (bucketSubaccounts.Count <= scope.Subaccounts.Count)
+        {
+            foreach (var bucketSub in bucketSubaccounts)
+            {
+                if (scope.ContainsSubaccount(bucketSub))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        for (var i = 0; i < scope.Subaccounts.Count; i++)
+        {
+            if (bucketSubaccounts.Contains(scope.Subaccounts[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal sealed record GroupedAssetCountProjection(
+        Guid CodeGroupId,
+        string? RegisteredForMvo,
+        int Count);
+
+    internal sealed record DistinctLedgerScopeLinkProjection(
+        Guid CodeGroupId,
+        string? Mvo,
+        string Subaccount);
+
+    private readonly record struct AssetMvoKey(Guid CodeGroupId, string? NormalizedMvo);
+
+    private readonly record struct LinkedAssetBucket(int Count, HashSet<string> Subaccounts);
+
+    private sealed class AssetMvoKeyComparer : IEqualityComparer<AssetMvoKey>
+    {
+        public static readonly AssetMvoKeyComparer Instance = new();
+
+        public bool Equals(AssetMvoKey x, AssetMvoKey y)
+        {
+            return x.CodeGroupId == y.CodeGroupId
+                && StringComparer.OrdinalIgnoreCase.Equals(x.NormalizedMvo, y.NormalizedMvo);
+        }
+
+        public int GetHashCode(AssetMvoKey obj)
+        {
+            var mvoHash = obj.NormalizedMvo is null
+                ? 0
+                : StringComparer.OrdinalIgnoreCase.GetHashCode(obj.NormalizedMvo);
+            return HashCode.Combine(obj.CodeGroupId, mvoHash);
+        }
+    }
+
     internal static IQueryable<Asset> BuildRegisteredInScopeAssetsQuery(
         AppDbContext db,
         string? scopeMvo,

@@ -47,26 +47,25 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
             codeGroupIds,
             ct);
 
-        Dictionary<string, int> registeredCountsByScope = new(StringComparer.Ordinal);
+        var sessionScopes = sessions
+            .Select(s => InventoryScope.FromStorage(
+                s.ScopeMvo,
+                s.ScopeMvosJson,
+                s.ScopeSubaccount,
+                s.ScopeSubaccountsJson))
+            .ToList();
+
+        var registeredCountsByScope = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsByScopeAsync(
+            db,
+            sessionScopes,
+            ct);
+
         List<InventorySessionSummaryDto> result = new(sessions.Count);
-        foreach (var session in sessions)
+        for (var i = 0; i < sessions.Count; i++)
         {
-            var scope = InventoryScope.FromStorage(
-                session.ScopeMvo,
-                session.ScopeMvosJson,
-                session.ScopeSubaccount,
-                session.ScopeSubaccountsJson);
-
-            var scopeKey = scope.GetCacheKey();
-
-            if (!registeredCountsByScope.TryGetValue(scopeKey, out var registeredInScopeAssets))
-            {
-                registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
-                    db,
-                    scope,
-                    ct);
-                registeredCountsByScope[scopeKey] = registeredInScopeAssets;
-            }
+            var session = sessions[i];
+            var scope = sessionScopes[i];
+            var registeredInScopeAssets = registeredCountsByScope.GetValueOrDefault(scope.GetCacheKey());
 
             var matched = 0;
             var outOfScope = 0;
