@@ -32,10 +32,12 @@ const baseSession: InventorySessionSummaryDto = {
   imports: [InventoryCompleteDialog],
   template: `
     <button data-trigger type="button">Відкрити</button>
+    <button data-custom-return type="button">Повернути фокус</button>
     @if (open()) {
       <app-inventory-complete-dialog
         (closed)="onClosed()"
         (completed)="onCompleted($event)"
+        [returnFocusTo]="returnFocusTo()"
         [session]="session()"
       />
     }
@@ -44,6 +46,7 @@ const baseSession: InventorySessionSummaryDto = {
 class TestHost {
   readonly open = signal(true);
   readonly session = signal<InventoryCompleteDialogSession>(baseSession);
+  readonly returnFocusTo = signal<HTMLElement | null>(null);
   closedCount = 0;
   completedEvents: InventorySessionSummaryDto[] = [];
 
@@ -161,6 +164,19 @@ describe('InventoryCompleteDialog', () => {
     summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
     expect(summary).toContain('Без зареєстрованих QR-міток');
     expect(summary).not.toContain('Позицій в обліку');
+
+    host.session.set({
+      id: 'session-no-expected',
+      title: 'Без поля expectedLedgerRows',
+      matchedScans: 0,
+      registeredInScopeAssets: 0,
+      expectedLedgerRows: undefined,
+    });
+    fixture.detectChanges();
+
+    summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
+    expect(summary).toContain('Без зареєстрованих QR-міток');
+    expect(summary).not.toContain('Позицій в обліку');
   });
 
   it('calls InventoryApiService.completeSession, blocks dismiss while submitting, and emits completed on success', () => {
@@ -235,6 +251,72 @@ describe('InventoryCompleteDialog', () => {
     confirmBtn.click();
     fixture.detectChanges();
     expect(el.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('maps 403, 404, 409, 500, offline (status 0), and HTML error responses safely', () => {
+    const { fixture, el, completeSession } = setup();
+    const confirmBtn = el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
+
+    const cases: Array<{ err: HttpErrorResponse; expected: string }> = [
+      {
+        err: new HttpErrorResponse({ status: 409, error: { error: 'Конфлікт стану сесії.' } }),
+        expected: 'Конфлікт стану сесії.',
+      },
+      {
+        err: new HttpErrorResponse({ status: 403 }),
+        expected: 'У вас немає прав для завершення цієї сесії.',
+      },
+      {
+        err: new HttpErrorResponse({ status: 404 }),
+        expected: 'Сесію інвентаризації не знайдено.',
+      },
+      {
+        err: new HttpErrorResponse({ status: 0 }),
+        expected: 'Сервер не відповідає або зникло підключення до інтернету.',
+      },
+      {
+        err: new HttpErrorResponse({ status: 500, error: { detail: 'Internal stack trace' } }),
+        expected: 'Не вдалося завершити інвентаризацію. Спробуйте ще раз.',
+      },
+      {
+        err: new HttpErrorResponse({ status: 400, error: '<html><body>Bad Request</body></html>' }),
+        expected: 'Не вдалося завершити інвентаризацію. Спробуйте ще раз.',
+      },
+    ];
+
+    for (const testCase of cases) {
+      completeSession.mockReturnValueOnce(throwError(() => testCase.err));
+      confirmBtn.click();
+      fixture.detectChanges();
+      expect(el.querySelector('[role="alert"]')?.textContent).toContain(testCase.expected);
+    }
+  });
+
+  it('restores focus to explicit returnFocusTo input on unmount when provided', async () => {
+    const { fixture, host, el } = setup({ open: false });
+    document.body.appendChild(el);
+
+    try {
+      const trigger = el.querySelector<HTMLButtonElement>('[data-trigger]')!;
+      const customReturn = el.querySelector<HTMLButtonElement>('[data-custom-return]')!;
+      trigger.focus();
+      expect(document.activeElement).toBe(trigger);
+
+      host.returnFocusTo.set(customReturn);
+      host.open.set(true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+
+      expect(host.open()).toBe(false);
+      expect(document.activeElement).toBe(customReturn);
+    } finally {
+      el.remove();
+    }
   });
 
   it('manages initial focus, Tab/Shift+Tab focus trap, Escape/backdrop close, and focus restoration', async () => {

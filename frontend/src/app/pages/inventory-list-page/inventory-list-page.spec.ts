@@ -1464,4 +1464,181 @@ describe('InventoryListPage', () => {
       host.remove();
     }
   });
+
+  it('closes open row menu on route.queryParamMap change, loadSessions, and actions-cell padding click, and updates returnFocus across rows', () => {
+    const { fixture, component, queryParamMap$, router, spies } = setup({
+      windowWidth: 1280,
+      sessions: [sampleSession, completedSession],
+    });
+    const host = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(host);
+
+    try {
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const rows = Array.from(host.querySelectorAll<HTMLTableRowElement>('tr[data-inventory-row]'));
+      const row1 = rows[0];
+      const row2 = rows[1];
+      const row1Btn = row1.querySelector<HTMLButtonElement>('[data-row-menu-btn]')!;
+      const row2Btn = row2.querySelector<HTMLButtonElement>('[data-row-menu-btn]')!;
+
+      // R6: Автор <td> itself carries [title] attribute
+      const authorTd = row1.querySelectorAll('td')[6];
+      expect(authorTd.getAttribute('title')).toBe('Адміністратор');
+
+      // R3: Opening Row 1's ⋯ menu, then right-clicking Row 2 updates returnFocus to Row 2's ⋯ button
+      row1Btn.focus();
+      row1Btn.click();
+      fixture.detectChanges();
+      expect(component.resolvedRowMenu()?.session.id).toBe('session-1');
+
+      row2.dispatchEvent(
+        new MouseEvent('contextmenu', { clientX: 250, clientY: 260, bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.resolvedRowMenu()?.session.id).toBe('session-2');
+
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.resolvedRowMenu()).toBeNull();
+      expect(document.activeElement).toBe(row2Btn);
+
+      // F3: Clicking actions <td> padding closes open menu without navigating
+      row1Btn.click();
+      fixture.detectChanges();
+      expect(component.resolvedRowMenu()).not.toBeNull();
+      const actionsTd = row1.querySelectorAll('td')[7];
+      actionsTd.click();
+      fixture.detectChanges();
+      expect(component.resolvedRowMenu()).toBeNull();
+      expect(navSpy).not.toHaveBeenCalled();
+
+      // R1: route.queryParamMap change closes open row menu so navigating back does not spontaneously reopen it
+      row1Btn.click();
+      fixture.detectChanges();
+      expect(component.activeRowMenu()).not.toBeNull();
+
+      queryParamMap$.next(convertToParamMap({ status: 'Completed' }));
+      fixture.detectChanges();
+      expect(component.activeRowMenu()).toBeNull();
+
+      queryParamMap$.next(convertToParamMap({}));
+      fixture.detectChanges();
+      expect(component.activeRowMenu()).toBeNull();
+      expect(host.querySelector('[data-inventory-session-menu]')).toBeNull();
+
+      // loadSessions() also closes an open row menu
+      const refreshedRow1Btn = host.querySelector<HTMLButtonElement>('[data-row-menu-btn]')!;
+      refreshedRow1Btn.click();
+      fixture.detectChanges();
+      expect(component.activeRowMenu()).not.toBeNull();
+
+      spies.getSessions.mockReturnValueOnce(of([sampleSession, completedSession]));
+      component.loadSessions();
+      fixture.detectChanges();
+      expect(component.activeRowMenu()).toBeNull();
+    } finally {
+      host.remove();
+    }
+  });
+
+  it('moves focus to remaining row or empty-state reset button when completing a session filtered out by statusFilter === Open', async () => {
+    const { fixture, component, spies } = setup({
+      windowWidth: 1280,
+      sessions: [sampleSession, multiScopeSession],
+    });
+    const host = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(host);
+
+    try {
+      component.setStatusFilter('Open');
+      fixture.detectChanges();
+
+      // Complete first Open session (multiScopeSession, session-3): focus moves to remaining row's ⋯ button
+      const firstRowBtn = host.querySelector<HTMLButtonElement>('tr[data-inventory-row] [data-row-menu-btn]')!;
+      firstRowBtn.focus();
+      firstRowBtn.click();
+      fixture.detectChanges();
+      host.querySelector<HTMLButtonElement>('[data-menu-complete]')!.click();
+      fixture.detectChanges();
+
+      spies.completeSession.mockReturnValueOnce(
+        of({ ...multiScopeSession, status: 'Completed', completedAt: '2026-12-26T17:00:00Z' }),
+      );
+      host.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const remainingRowBtn = host.querySelector<HTMLButtonElement>(
+        'tr[data-inventory-row] [data-row-menu-btn]',
+      )!;
+      expect(remainingRowBtn).not.toBeNull();
+      expect(document.activeElement).toBe(remainingRowBtn);
+
+      // Complete last remaining Open session (sampleSession, session-1): focus moves to [data-reset-filters-empty]
+      remainingRowBtn.click();
+      fixture.detectChanges();
+      host.querySelector<HTMLButtonElement>('[data-menu-complete]')!.click();
+      fixture.detectChanges();
+
+      spies.completeSession.mockReturnValueOnce(
+        of({ ...sampleSession, status: 'Completed', completedAt: '2026-12-26T17:05:00Z' }),
+      );
+      host.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const resetBtn = host.querySelector<HTMLButtonElement>('[data-reset-filters-empty]')!;
+      expect(resetBtn).not.toBeNull();
+      expect(document.activeElement).toBe(resetBtn);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it('handles matchedScans > registeredInScopeAssets, undefined expectedLedgerRows, and matched sorting across unlabeled & >100% rows', () => {
+    const overScannedSession: InventorySessionSummaryDto = {
+      ...sampleSession,
+      id: 'session-over',
+      title: 'Надлишкові скани',
+      startedAt: '2026-12-15T10:00:00Z',
+      matchedScans: 6,
+      registeredInScopeAssets: 5,
+    };
+    const undefinedExpectedSession: InventorySessionSummaryDto = {
+      ...completedSession,
+      id: 'session-unlabeled',
+      title: 'Без expectedLedgerRows',
+      startedAt: '2026-12-11T10:00:00Z',
+      matchedScans: 0,
+      registeredInScopeAssets: 0,
+      expectedLedgerRows: undefined,
+    };
+
+    const { fixture, component } = setup({
+      sessions: [sampleSession, overScannedSession, completedSession, undefinedExpectedSession],
+    });
+    const host = fixture.nativeElement as HTMLElement;
+
+    // Sort ascending by matched: unlabeled (-1) -> 3/4 (0.75) -> 10/10 (1.0) -> 6/5 (1.2)
+    component.toggleSort('matched');
+    fixture.detectChanges();
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'session-unlabeled',
+      'session-1',
+      'session-2',
+      'session-over',
+    ]);
+
+    const progressCells = Array.from(host.querySelectorAll<HTMLElement>('[data-progress-cell]'));
+    expect(progressCells[0].textContent?.trim()).toBe('Без міток');
+    expect(progressCells[0].getAttribute('title')).toBe('Без зареєстрованих QR-міток');
+
+    expect(progressCells[3].textContent?.replace(/\s+/g, ' ').trim()).toBe('6/5');
+    expect(progressCells[3].querySelector('.text-\\[\\#059669\\].font-semibold')).not.toBeNull();
+    expect(progressCells[3].getAttribute('title')).toBe(
+      'Знайдено 6 із 5 зареєстрованих QR-міток',
+    );
+  });
 });

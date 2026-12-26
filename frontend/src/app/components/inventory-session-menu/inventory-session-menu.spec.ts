@@ -1,11 +1,14 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { vi } from 'vitest';
 import {
   InventorySessionMenu,
   InventorySessionMenuSession,
 } from './inventory-session-menu';
+
+@Component({ template: '' })
+class DummySessionRoute {}
 
 const openSession: InventorySessionMenuSession = {
   id: 'session-open',
@@ -96,7 +99,7 @@ describe('InventorySessionMenu', () => {
 
     TestBed.configureTestingModule({
       imports: [TestHost],
-      providers: [provideRouter([])],
+      providers: [provideRouter([{ path: 'inventory/:id', component: DummySessionRoute }])],
     });
 
     const fixture = TestBed.createComponent(TestHost);
@@ -330,6 +333,134 @@ describe('InventorySessionMenu', () => {
       );
       fixture.detectChanges();
       expect(host.open()).toBe(false);
+    } finally {
+      el.remove();
+    }
+  });
+
+  it('emits closed once on Escape in pointer mode and on Tab while restoring focus to return target', () => {
+    const { fixture, host, el } = setup({ open: false });
+    document.body.appendChild(el);
+
+    try {
+      const trigger = el.querySelector<HTMLButtonElement>('[data-trigger]')!;
+      trigger.focus();
+      expect(document.activeElement).toBe(trigger);
+
+      // 1) Pointer mode (anchor = null): Escape must restore focus and emit closed exactly once (F1)
+      host.anchor.set(null);
+      host.position.set({ x: 140, y: 160 });
+      host.open.set(true);
+      fixture.detectChanges();
+
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+
+      expect(host.closedCount).toBe(1);
+      expect(host.open()).toBe(false);
+      expect(document.activeElement).toBe(trigger);
+
+      // 2) Tab restores focus near trigger without preventDefault and emits closed exactly once (R4 + F1)
+      host.anchor.set(trigger);
+      host.position.set(null);
+      host.open.set(true);
+      fixture.detectChanges();
+
+      const menu = el.querySelector<HTMLElement>('[role="menu"]')!;
+      const tabEvent = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        bubbles: true,
+        cancelable: true,
+      });
+      menu.dispatchEvent(tabEvent);
+      fixture.detectChanges();
+
+      expect(tabEvent.defaultPrevented).toBe(false);
+      expect(host.closedCount).toBe(2);
+      expect(host.open()).toBe(false);
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      el.remove();
+    }
+  });
+
+  it('supports Відкрити click/auxclick/Space activation, internal focusout retention, Escape dialog yield, live status updates, and detached anchor fallback', async () => {
+    const { fixture, host, el } = setup({ open: false });
+    const router = TestBed.inject(Router);
+    document.body.appendChild(el);
+
+    try {
+      const trigger = el.querySelector<HTMLButtonElement>('[data-trigger]')!;
+      host.anchor.set(trigger);
+      host.position.set(null);
+      host.open.set(true);
+      fixture.detectChanges();
+
+      const menu = el.querySelector<HTMLElement>('[role="menu"]')!;
+      const openLink = el.querySelector<HTMLAnchorElement>('[data-menu-open-session]')!;
+      const exportBtn = el.querySelector<HTMLButtonElement>('[data-menu-export]')!;
+
+      // focusout staying inside menu or moving to anchorElement keeps menu open
+      menu.dispatchEvent(new FocusEvent('focusout', { relatedTarget: exportBtn, bubbles: true }));
+      menu.dispatchEvent(new FocusEvent('focusout', { relatedTarget: trigger, bubbles: true }));
+      fixture.detectChanges();
+      expect(host.open()).toBe(true);
+
+      // External [role="dialog"] blocks Escape from closing menu
+      const extDialog = document.createElement('div');
+      extDialog.setAttribute('role', 'dialog');
+      document.body.appendChild(extDialog);
+      try {
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        );
+        fixture.detectChanges();
+        expect(host.open()).toBe(true);
+      } finally {
+        extDialog.remove();
+      }
+
+      // Live Open -> Completed update on same instance removes divider & complete action
+      expect(el.querySelector('[data-menu-complete]')).not.toBeNull();
+      host.session.set(completedSession);
+      fixture.detectChanges();
+      expect(el.querySelector('[role="separator"]')).toBeNull();
+      expect(el.querySelector('[data-menu-complete]')).toBeNull();
+
+      // Space key on Відкрити link prevents default and activates click (navigating and closing menu)
+      const clickSpy = vi.spyOn(openLink, 'click');
+      const spaceEvent = new KeyboardEvent('keydown', {
+        key: ' ',
+        bubbles: true,
+        cancelable: true,
+      });
+      openLink.dispatchEvent(spaceEvent);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(spaceEvent.defaultPrevented).toBe(true);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(host.open()).toBe(false);
+      expect(router.url).toBe('/inventory/session-done');
+
+      // Middle-click (auxclick) on Відкрити also closes menu
+      host.open.set(true);
+      fixture.detectChanges();
+      const reopenedLink = el.querySelector<HTMLAnchorElement>('[data-menu-open-session]')!;
+      reopenedLink.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
+      fixture.detectChanges();
+      expect(host.open()).toBe(false);
+
+      // Detached anchorElement falls back to pointer position instead of (0,0,0,0) rect
+      const detachedAnchor = document.createElement('button');
+      host.anchor.set(detachedAnchor);
+      host.position.set({ x: 180, y: 210 });
+      host.open.set(true);
+      fixture.detectChanges();
+      const positionedMenu = el.querySelector<HTMLElement>('[role="menu"]')!;
+      expect(parseFloat(positionedMenu.style.left)).toBe(180);
+      expect(parseFloat(positionedMenu.style.top)).toBe(210);
     } finally {
       el.remove();
     }
