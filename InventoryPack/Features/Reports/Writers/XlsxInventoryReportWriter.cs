@@ -8,19 +8,28 @@ public sealed class XlsxInventoryReportWriter
 {
     public const string ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-    private const string ComparisonSheetName = "Порівняльна відомість";
-    private const string DiscrepanciesSheetName = "Розбіжності та чужі мітки";
+    internal const string SummarySheetName = "Зведення";
+    internal const string ComparisonSheetName = "Порівняльна відомість";
+    internal const string DiscrepanciesSheetName = "Розбіжності та чужі мітки";
+
+    internal const int MaxExcelCellLength = 32_767;
+
+    private const string SummarySectionColumn = "Розділ";
+    private const string SummaryMetricColumn = "Показник";
+    private const string SummaryValueColumn = "Значення";
 
     public byte[] Write(InventoryReconciliationReport report)
     {
+        var summaryRows = BuildSummaryRows(report);
+
         var comparisonRows = report.Rows
             .Select(row => new ComparisonSheetRow
             {
-                Mvo = ReportFormatting.SanitizeSpreadsheetText(row.Mvo ?? "Не вказано"),
-                Subaccount = ReportFormatting.SanitizeSpreadsheetText(row.Subaccount),
-                Code = ReportFormatting.SanitizeSpreadsheetText(row.Code),
-                Name = ReportFormatting.SanitizeSpreadsheetText(row.Name),
-                Unit = ReportFormatting.SanitizeSpreadsheetText(row.Unit ?? string.Empty),
+                Mvo = SanitizeCellText(row.Mvo ?? "Не вказано"),
+                Subaccount = SanitizeCellText(row.Subaccount),
+                Code = SanitizeCellText(row.Code),
+                Name = SanitizeCellText(row.Name),
+                Unit = SanitizeCellText(row.Unit ?? string.Empty),
                 ExpectedQuantity = row.ExpectedQuantity,
                 RegisteredCount = row.RegisteredCount,
                 ScannedCount = row.ScannedCount,
@@ -36,13 +45,13 @@ public sealed class XlsxInventoryReportWriter
             discrepancyRows.Add(new DiscrepancySheetRow
             {
                 Type = "Відсутня мітка",
-                Payload = ReportFormatting.SanitizeSpreadsheetText(missing.Payload),
-                Code = ReportFormatting.SanitizeSpreadsheetText(missing.Code),
-                Name = ReportFormatting.SanitizeSpreadsheetText(missing.Name),
-                RegisteredForMvo = ReportFormatting.SanitizeSpreadsheetText(missing.RegisteredForMvo ?? "Не вказано"),
+                Payload = SanitizeCellText(missing.Payload),
+                Code = SanitizeCellText(missing.Code),
+                Name = SanitizeCellText(missing.Name),
+                RegisteredForMvo = SanitizeCellText(missing.RegisteredForMvo ?? "Не вказано"),
                 EventTimestamp = ReportFormatting.FormatTimestamp(missing.AllocatedAt),
                 Auditor = string.Empty,
-                Detail = $"Субрахунок {ReportFormatting.SanitizeSpreadsheetText(missing.Subaccount)}"
+                Detail = SanitizeCellText($"Субрахунок {missing.Subaccount}")
             });
         }
 
@@ -51,18 +60,19 @@ public sealed class XlsxInventoryReportWriter
             discrepancyRows.Add(new DiscrepancySheetRow
             {
                 Type = "Поза межами",
-                Payload = ReportFormatting.SanitizeSpreadsheetText(scan.Payload),
-                Code = ReportFormatting.SanitizeSpreadsheetText(scan.Code),
-                Name = ReportFormatting.SanitizeSpreadsheetText(scan.Name),
-                RegisteredForMvo = ReportFormatting.SanitizeSpreadsheetText(scan.RegisteredForMvo ?? "Не вказано"),
+                Payload = SanitizeCellText(scan.Payload),
+                Code = SanitizeCellText(scan.Code),
+                Name = SanitizeCellText(scan.Name),
+                RegisteredForMvo = SanitizeCellText(scan.RegisteredForMvo ?? "Не вказано"),
                 EventTimestamp = ReportFormatting.FormatTimestamp(scan.ScannedAt),
-                Auditor = ReportFormatting.SanitizeSpreadsheetText(scan.ScannedByName),
+                Auditor = SanitizeCellText(scan.ScannedByName),
                 Detail = scan.Outcome.ToUkrainian()
             });
         }
 
         var sheets = new Dictionary<string, object>
         {
+            [SummarySheetName] = summaryRows,
             [ComparisonSheetName] = comparisonRows
         };
 
@@ -74,12 +84,73 @@ public sealed class XlsxInventoryReportWriter
         var config = new OpenXmlConfiguration
         {
             AutoFilter = true,
-            FreezeRowCount = 1
+            FreezeRowCount = 1,
+            DynamicColumns =
+            [
+                new DynamicExcelColumn(SummarySectionColumn) { Width = 22 },
+                new DynamicExcelColumn(SummaryMetricColumn) { Width = 34 },
+                new DynamicExcelColumn(SummaryValueColumn) { Width = 56 }
+            ]
         };
 
         using var stream = new MemoryStream();
         stream.SaveAs(sheets, configuration: config);
         return stream.ToArray();
+    }
+
+    private static List<Dictionary<string, object>> BuildSummaryRows(InventoryReconciliationReport report)
+    {
+        var session = report.Session;
+        var summary = report.Summary;
+
+        return
+        [
+            SummaryRow("Сесія", "Назва сесії", SanitizeCellText(session.Title)),
+            SummaryRow("Сесія", "Статус", session.Status.ToUkrainian()),
+            SummaryRow(
+                "Сесія",
+                "МВО",
+                SanitizeCellText(ReportFormatting.FormatScopeSummary(session.ScopeMvos, "Усі МВО"))),
+            SummaryRow(
+                "Сесія",
+                session.ScopeSubaccounts.Count > 1 ? "Субрахунки" : "Субрахунок",
+                SanitizeCellText(ReportFormatting.FormatScopeSummary(session.ScopeSubaccounts, "Усі субрахунки"))),
+            SummaryRow("Сесія", "Період", ReportFormatting.FormatSessionPeriod(session.StartedAt, session.CompletedAt)),
+            SummaryRow("Сесія", "Відповідальний", SanitizeCellText(session.CreatedByName)),
+            SummaryRow("Сесія", "Сформовано", ReportFormatting.FormatTimestamp(session.GeneratedAt)),
+            SummaryRow("Параметри експорту", "Фільтри та сортування", ReportFormatting.FormatOptionsSummary(report.Options)),
+            SummaryRow("Параметри експорту", "Показано рядків у відомості", report.Rows.Count),
+            SummaryRow("Підсумки", "Усього позицій в області", summary.TotalInScopeItems),
+            SummaryRow("Підсумки", "Промаркованих позицій", summary.LabeledItems),
+            SummaryRow("Підсумки", "Позицій без міток", summary.UnlabeledItems),
+            SummaryRow("Підсумки", "Збігається", summary.MatchedItems),
+            SummaryRow("Підсумки", "Розбіжностей", summary.DiscrepancyItems),
+            SummaryRow("Підсумки", "Зареєстровано міток", summary.TotalRegisteredTags),
+            SummaryRow("Підсумки", "Відскановано міток (в області)", summary.TotalMatchedScans),
+            SummaryRow("Підсумки", "Відсутніх міток", summary.MissingTagsCount),
+            SummaryRow("Підсумки", "Сканувань поза межами", summary.OutOfScopeScansCount)
+        ];
+    }
+
+    private static Dictionary<string, object> SummaryRow(string section, string metric, object value)
+    {
+        return new Dictionary<string, object>
+        {
+            [SummarySectionColumn] = section,
+            [SummaryMetricColumn] = metric,
+            [SummaryValueColumn] = value
+        };
+    }
+
+    private static string SanitizeCellText(string? value)
+    {
+        var sanitized = ReportFormatting.SanitizeSpreadsheetText(value);
+        if (sanitized.Length <= MaxExcelCellLength)
+        {
+            return sanitized;
+        }
+
+        return string.Concat(sanitized.AsSpan(0, MaxExcelCellLength - 1), "…");
     }
 
     private sealed class ComparisonSheetRow

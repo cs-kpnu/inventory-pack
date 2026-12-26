@@ -55,22 +55,22 @@ public sealed class ExportInventoryReportHandler(
             return new ExportInventoryReportResult.NotFound("Сесію інвентаризації не знайдено.");
         }
 
-        var shortId = sessionId.ToString("N")[..8];
+        var fileName = ReportFormatting.BuildExportFileName(report.Session, normalizedFormat);
 
         return normalizedFormat switch
         {
             "xlsx" => new ExportInventoryReportResult.File(
                 xlsxWriter.Write(report),
                 XlsxInventoryReportWriter.ContentType,
-                $"inventory-report-{shortId}.xlsx"),
+                fileName),
             "pdf" => new ExportInventoryReportResult.File(
                 pdfWriter.Write(report),
                 PdfInventoryReportWriter.ContentType,
-                $"inventory-report-{shortId}.pdf"),
+                fileName),
             "csv" => new ExportInventoryReportResult.File(
                 csvWriter.Write(report),
                 CsvInventoryReportWriter.ContentType,
-                $"inventory-report-{shortId}.csv"),
+                fileName),
             _ => new ExportInventoryReportResult.BadRequest(
                 "Непідтримуваний формат звіту. Доступні формати: xlsx, pdf, csv.")
         };
