@@ -645,6 +645,110 @@ public sealed class InventoryWorkspaceEndpointsTests
         await AssertOrderAsync([4, 1, 6, 3, 2, 5], InventoryReconciliationSortBy.Quantity, InventorySortDirection.Desc);
     }
 
+    [Fact]
+    public async Task GetInventoryItemTagsHandler_ReturnsMvoScopedTagsWithScanMetadata_And404ForMissingOrOutOfScope()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var scanner = CreateUser("scanner@kpnu.edu.ua", "Петро Сканер");
+        var codeB = new CodeGroup { Id = Guid.NewGuid(), Code = "10140002" };
+        var codeA = new CodeGroup { Id = Guid.NewGuid(), Code = "10140001" };
+
+        var inScopeEntry = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 1, Name = "Ноутбук", Subaccount = "1014", Mvo = "Іванчук М.І.", Quantity = 2m };
+        var codelessEntry = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 2, Name = "Без коду", Subaccount = "1014", Mvo = "Іванчук М.І.", Quantity = 1m };
+        var nullMvoEntry = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 3, Name = "Без МВО", Subaccount = "1014", Mvo = "   ", Quantity = 1m };
+        var outOfScopeEntry = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 4, Name = "Інший субрахунок", Subaccount = "1113", Mvo = "Іванчук М.І.", Quantity = 1m };
+
+        var t1 = new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+        var t2 = new DateTime(2026, 3, 1, 10, 5, 0, DateTimeKind.Utc);
+        var scanTime = new DateTime(2026, 4, 10, 12, 30, 0, DateTimeKind.Utc);
+
+        var assetEarly = new Asset { Id = Guid.NewGuid(), CodeGroupId = codeA.Id, RegisteredForMvo = "іванчук м.і.", AllocatedAt = t1 };
+        var assetLate = new Asset { Id = Guid.NewGuid(), CodeGroupId = codeA.Id, RegisteredForMvo = "Іванчук М.І.", AllocatedAt = t2 };
+        var assetOtherMvo = new Asset { Id = Guid.NewGuid(), CodeGroupId = codeA.Id, RegisteredForMvo = "Петренко О.В.", AllocatedAt = t1 };
+        var assetOnCodeBOtherMvo = new Asset { Id = Guid.NewGuid(), CodeGroupId = codeB.Id, RegisteredForMvo = "Петренко О.В.", AllocatedAt = t1 };
+        var assetNullMvo = new Asset { Id = Guid.NewGuid(), CodeGroupId = codeA.Id, RegisteredForMvo = null, AllocatedAt = t1 };
+        var assetBlankMvo = new Asset { Id = Guid.NewGuid(), CodeGroupId = codeA.Id, RegisteredForMvo = "  ", AllocatedAt = t2 };
+
+        var session = new InventorySession
+        {
+            Id = Guid.NewGuid(),
+            Title = "Перевірка 1014",
+            ScopeSubaccount = "1014",
+            Status = InventorySessionStatus.Open,
+            CreatedByUserId = scanner.Id,
+            StartedAt = DateTime.UtcNow
+        };
+
+        db.Users.Add(scanner);
+        db.CodeGroups.AddRange(codeA, codeB);
+        db.LedgerEntries.AddRange(inScopeEntry, codelessEntry, nullMvoEntry, outOfScopeEntry);
+        db.LedgerEntryCodes.AddRange(
+            new LedgerEntryCode { LedgerEntryId = inScopeEntry.Id, CodeGroupId = codeB.Id },
+            new LedgerEntryCode { LedgerEntryId = inScopeEntry.Id, CodeGroupId = codeA.Id },
+            new LedgerEntryCode { LedgerEntryId = nullMvoEntry.Id, CodeGroupId = codeA.Id },
+            new LedgerEntryCode { LedgerEntryId = outOfScopeEntry.Id, CodeGroupId = codeA.Id });
+        db.Assets.AddRange(assetEarly, assetLate, assetOtherMvo, assetOnCodeBOtherMvo, assetNullMvo, assetBlankMvo);
+        db.InventorySessions.Add(session);
+        db.InventoryScans.AddRange(
+            new InventoryScan { SessionId = session.Id, AssetId = assetLate.Id, ScannedByUserId = scanner.Id, ScannedAt = scanTime },
+            new InventoryScan { SessionId = session.Id, AssetId = assetOtherMvo.Id, ScannedByUserId = scanner.Id, ScannedAt = scanTime },
+            new InventoryScan { SessionId = session.Id, AssetId = assetNullMvo.Id, ScannedByUserId = scanner.Id, ScannedAt = scanTime });
+        await db.SaveChangesAsync();
+
+        var handler = new GetInventoryItemTagsHandler(db);
+
+        // 404 cases: missing session, missing entry, out-of-scope entry.
+        Assert.IsType<GetInventoryItemTagsResult.NotFound>(await handler.HandleAsync(Guid.NewGuid(), inScopeEntry.Id));
+        Assert.IsType<GetInventoryItemTagsResult.NotFound>(await handler.HandleAsync(session.Id, Guid.NewGuid()));
+        Assert.IsType<GetInventoryItemTagsResult.NotFound>(await handler.HandleAsync(session.Id, outOfScopeEntry.Id));
+
+        // Codeless entry returns empty Codes.
+        var codeless = Assert.IsType<GetInventoryItemTagsResult.Success>(
+            await handler.HandleAsync(session.Id, codelessEntry.Id)).Response;
+        Assert.Equal(codelessEntry.Id, codeless.LedgerEntryId);
+        Assert.Empty(codeless.Codes);
+
+        // In-scope entry with 2 codes: ordered by Code (10140001 then 10140002), strictly MVO-filtered.
+        var result = Assert.IsType<GetInventoryItemTagsResult.Success>(
+            await handler.HandleAsync(session.Id, inScopeEntry.Id)).Response;
+        Assert.Equal(inScopeEntry.Id, result.LedgerEntryId);
+        Assert.Equal(["10140001", "10140002"], result.Codes.Select(c => c.Code).ToArray());
+
+        var firstCode = result.Codes[0];
+        Assert.Equal(3, firstCode.SourceRowCount); // linked to inScopeEntry, nullMvoEntry, outOfScopeEntry
+        Assert.Equal(2, firstCode.RegisteredTagCount);
+        Assert.Equal(1, firstCode.ScannedTagCount);
+        Assert.Equal([assetEarly.Id, assetLate.Id], firstCode.Assets.Select(a => a.AssetId).ToArray());
+
+        Assert.Equal(TagPayloadFormatter.Format(assetEarly.Id), firstCode.Assets[0].Payload);
+        Assert.False(firstCode.Assets[0].IsScanned);
+        Assert.Null(firstCode.Assets[0].ScannedByName);
+        Assert.Null(firstCode.Assets[0].ScannedAt);
+
+        Assert.Equal(TagPayloadFormatter.Format(assetLate.Id), firstCode.Assets[1].Payload);
+        Assert.True(firstCode.Assets[1].IsScanned);
+        Assert.Equal("Петро Сканер", firstCode.Assets[1].ScannedByName);
+        Assert.Equal(scanTime, firstCode.Assets[1].ScannedAt);
+        Assert.Equal(DateTimeKind.Utc, firstCode.Assets[1].ScannedAt!.Value.Kind);
+
+        // Second code has 0 tags for Іванчук (Петренко's tag is excluded).
+        var secondCode = result.Codes[1];
+        Assert.Equal(1, secondCode.SourceRowCount);
+        Assert.Equal(0, secondCode.RegisteredTagCount);
+        Assert.Equal(0, secondCode.ScannedTagCount);
+        Assert.Empty(secondCode.Assets);
+
+        // Whitespace-only MVO entry matches null + whitespace RegisteredForMvo assets only.
+        var nullMvoResult = Assert.IsType<GetInventoryItemTagsResult.Success>(
+            await handler.HandleAsync(session.Id, nullMvoEntry.Id)).Response;
+        var nullCode = Assert.Single(nullMvoResult.Codes);
+        Assert.Equal(2, nullCode.RegisteredTagCount);
+        Assert.Equal(1, nullCode.ScannedTagCount);
+        Assert.Equal([assetNullMvo.Id, assetBlankMvo.Id], nullCode.Assets.Select(a => a.AssetId).ToArray());
+    }
+
     private static AppUser CreateUser(string email, string? displayName) => new()
     {
         Id = Guid.NewGuid(),

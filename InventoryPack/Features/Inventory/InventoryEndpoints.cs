@@ -14,6 +14,7 @@ public static class InventoryEndpoints
         services.AddScoped<GetInventorySessionsHandler>();
         services.AddScoped<GetInventorySessionHandler>();
         services.AddScoped<GetInventorySessionItemsHandler>();
+        services.AddScoped<GetInventoryItemTagsHandler>();
         services.AddScoped<CompleteInventorySessionHandler>();
         services.AddScoped<RecordInventoryScanHandler>();
         return services;
@@ -36,6 +37,9 @@ public static class InventoryEndpoints
 
         group.MapGet("/{id:guid}/items", GetSessionItemsAsync)
             .WithSummary("Get paginated reconciliation items for an inventory session");
+
+        group.MapGet("/{id:guid}/items/{ledgerEntryId:guid}/tags", GetItemTagsAsync)
+            .WithSummary("Get registered tags and scan statuses for a ledger entry in an inventory session");
 
         group.MapPost("/{id:guid}/scans", RecordScanAsync)
             .WithSummary("Record a QR tag scan for an open inventory session");
@@ -158,6 +162,22 @@ public static class InventoryEndpoints
         return response is not null
             ? Results.Ok(response)
             : Results.NotFound(new { error = "Сесію інвентаризації не знайдено." });
+    }
+
+    internal static async Task<IResult> GetItemTagsAsync(
+        Guid id,
+        Guid ledgerEntryId,
+        GetInventoryItemTagsHandler handler,
+        CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(id, ledgerEntryId, ct);
+
+        return result switch
+        {
+            GetInventoryItemTagsResult.Success success => Results.Ok(success.Response),
+            GetInventoryItemTagsResult.NotFound notFound => Results.NotFound(new { error = notFound.Message }),
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
+        };
     }
 
     private static async Task<IResult> RecordScanAsync(
