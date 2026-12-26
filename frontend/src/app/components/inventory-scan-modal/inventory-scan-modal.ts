@@ -171,7 +171,10 @@ export class InventoryScanModal {
     if (!dialog) return;
 
     const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-      (el) => !(el as HTMLButtonElement | HTMLInputElement).disabled && !el.closest('[inert]'),
+      (el) =>
+        el.tabIndex >= 0 &&
+        !(el as HTMLButtonElement | HTMLInputElement).disabled &&
+        !el.closest('[inert]'),
     );
     if (focusable.length === 0) {
       event.preventDefault();

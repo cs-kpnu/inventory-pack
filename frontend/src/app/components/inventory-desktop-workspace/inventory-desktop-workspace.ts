@@ -21,6 +21,7 @@ import {
   LucideDownload,
   LucideEllipsis,
   LucideFilter,
+  LucideQrCode,
   LucideRotateCw,
   LucideSearch,
   LucideX,
@@ -36,9 +37,14 @@ import {
 import { ToastService } from '../../services/toast.service';
 import { FilterSidebar } from '../filter-sidebar/filter-sidebar';
 import { InventoryCompleteDialog } from '../inventory-complete-dialog/inventory-complete-dialog';
+import {
+  InventoryContextMenuRequest,
+  InventoryDetailContextMenu,
+} from '../inventory-detail-context-menu/inventory-detail-context-menu';
 import { InventoryExportDialog } from '../inventory-export-dialog/inventory-export-dialog';
 import { InventoryReconciliationTable } from '../inventory-reconciliation-table/inventory-reconciliation-table';
 import { InventoryScanFeedTable } from '../inventory-scan-feed-table/inventory-scan-feed-table';
+import { InventoryScanModal } from '../inventory-scan-modal/inventory-scan-modal';
 import { InventorySessionInfoPopover } from '../inventory-session-info-popover/inventory-session-info-popover';
 import { MultiSelect, MultiSelectOption } from '../multi-select/multi-select';
 import { TablePagination } from '../table-pagination/table-pagination';
@@ -63,6 +69,8 @@ interface FilterChip {
 }
 
 const SEARCH_DEBOUNCE_MS = 200;
+const CONTEXT_MENU_WIDTH = 248;
+const CONTEXT_MENU_HEIGHT = 200;
 
 const REC_STATUS_OPTIONS: readonly {
   value: InventoryReconciliationStatusFilter;
@@ -118,13 +126,16 @@ function mergeFacetOptions(
     TableErrorState,
     InventoryReconciliationTable,
     InventoryScanFeedTable,
+    InventoryDetailContextMenu,
     InventorySessionInfoPopover,
+    InventoryScanModal,
     InventoryExportDialog,
     InventoryCompleteDialog,
     LucideArrowLeft,
     LucideSearch,
     LucideX,
     LucideEllipsis,
+    LucideQrCode,
     LucideDownload,
     LucideCircleCheck,
     LucideRotateCw,
@@ -135,8 +146,11 @@ function mergeFacetOptions(
   host: {
     class: 'relative flex-1 flex min-h-0 bg-white',
     '(document:click)': 'onDocumentClick($event)',
+    '(document:contextmenu)': 'onDocumentContextMenu($event)',
     '(document:keydown.escape)': 'onEscape($event)',
+    '(document:visibilitychange)': 'onVisibilityChange()',
     '(window:resize)': 'onWindowResize()',
+    '(window:scroll)': 'closeContextMenu(false)',
   },
 })
 export class InventoryDesktopWorkspace {
@@ -163,18 +177,35 @@ export class InventoryDesktopWorkspace {
   readonly sidebarOpen = signal(typeof window === 'undefined' || window.innerWidth >= 1024);
   readonly actionsMenuOpen = signal(false);
 
+  readonly scanModalOpen = signal(false);
+  readonly scanReturnFocus = signal<HTMLElement | null>(null);
   readonly exportDialogOpen = signal(false);
   readonly completeDialogOpen = signal(false);
   readonly completeReturnFocus = signal<HTMLElement | null>(null);
+  readonly contextMenu = signal<InventoryContextMenuRequest | null>(null);
 
   readonly expandedIds = this.store.expandedIds.asReadonly();
+  readonly flashedIds = this.store.flashedIds.asReadonly();
   readonly tagsByEntryId = this.store.tagsByEntryId.asReadonly();
 
   private readonly reloadTick = signal(0);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private exportReturnFocus: HTMLElement | null = null;
+  private contextMenuReturnFocus: HTMLElement | null = null;
   private wasLgViewport = typeof window === 'undefined' || window.innerWidth >= 1024;
   private lastSessionId: string | null = null;
+
+  readonly clampedContextMenu = computed(() => {
+    const menu = this.contextMenu();
+    if (!menu) return null;
+    const maxW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const maxH = typeof window !== 'undefined' ? window.innerHeight : 800;
+    return {
+      left: Math.max(8, Math.min(menu.x, maxW - CONTEXT_MENU_WIDTH)),
+      top: Math.max(8, Math.min(menu.y, maxH - CONTEXT_MENU_HEIGHT)),
+      target: menu.target,
+    };
+  });
 
   readonly tab = computed(() => this.queryState().tab);
 
@@ -338,10 +369,35 @@ export class InventoryDesktopWorkspace {
       if (!areWorkspaceStatesEqual(state, this.queryState())) {
         this.clearSearchTimer();
         this.actionsMenuOpen.set(false);
+        this.closeContextMenu(false);
         this.queryState.set(state);
         if (this.searchDraft().trim() !== state.search) {
           this.searchDraft.set(state.search);
         }
+      }
+    });
+
+    this.store.liveEvents$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
+      if (event.kind === 'outOfScopeIncrease') {
+        this.toast.showWarning({
+          title:
+            event.delta === 1
+              ? 'Зафіксовано скан поза межами сесії'
+              : `Зафіксовано нові скани поза межами (+${event.delta})`,
+          detail: `Усього поза межами: ${event.total}`,
+          actionLabel: 'У стрічку →',
+          onAction: () => this.openOutOfScopeFeed(),
+          durationMs: 7000,
+        });
+      } else if (event.kind === 'remoteCompleted') {
+        this.scanModalOpen.set(false);
+        this.completeDialogOpen.set(false);
+        this.actionsMenuOpen.set(false);
+        this.closeContextMenu(false);
+        this.toast.showWarning({
+          title: 'Сесію завершено',
+          detail: event.session.title,
+        });
       }
     });
 
@@ -354,6 +410,8 @@ export class InventoryDesktopWorkspace {
         if (id !== this.lastSessionId) {
           this.lastSessionId = id;
           this.actionsMenuOpen.set(false);
+          this.closeContextMenu(false);
+          this.scanModalOpen.set(false);
           this.exportDialogOpen.set(false);
           this.completeDialogOpen.set(false);
         }
@@ -372,6 +430,7 @@ export class InventoryDesktopWorkspace {
     }
     this.clearSearchTimer();
     this.actionsMenuOpen.set(false);
+    this.closeContextMenu(false);
     const cur = this.queryState();
     this.commitState({
       ...createDefaultWorkspaceState(nextTab),
@@ -531,8 +590,13 @@ export class InventoryDesktopWorkspace {
 
   refresh(): void {
     this.actionsMenuOpen.set(false);
+    this.closeContextMenu(false);
     this.store.clearTagsCache(false);
     this.reloadTick.update((n) => n + 1);
+  }
+
+  onVisibilityChange(): void {
+    this.store.onVisibilityChange();
   }
 
   onToggleExpand(entryId: string): void {
@@ -633,8 +697,28 @@ export class InventoryDesktopWorkspace {
     }
   }
 
+  openScanModal(): void {
+    this.actionsMenuOpen.set(false);
+    this.closeContextMenu(false);
+    this.scanReturnFocus.set(this.actionsBtn()?.nativeElement ?? null);
+    this.scanModalOpen.set(true);
+  }
+
+  closeScanModal(): void {
+    this.scanModalOpen.set(false);
+  }
+
+  onScanRecorded(): void {
+    this.store.silentRefresh();
+  }
+
+  onScanSessionConflict(): void {
+    this.store.silentRefresh();
+  }
+
   openExportDialog(fromMenu: boolean): void {
     this.actionsMenuOpen.set(false);
+    this.closeContextMenu(false);
     this.exportReturnFocus = fromMenu
       ? (this.actionsBtn()?.nativeElement ?? null)
       : (this.exportBtn()?.nativeElement ?? null);
@@ -652,12 +736,68 @@ export class InventoryDesktopWorkspace {
 
   openCompleteDialog(): void {
     this.actionsMenuOpen.set(false);
+    this.closeContextMenu(false);
     this.completeReturnFocus.set(this.actionsBtn()?.nativeElement ?? null);
     this.completeDialogOpen.set(true);
   }
 
   closeCompleteDialog(): void {
     this.completeDialogOpen.set(false);
+  }
+
+  openRowContextMenu(req: InventoryContextMenuRequest): void {
+    this.actionsMenuOpen.set(false);
+    if (this.contextMenu() === null) {
+      this.contextMenuReturnFocus =
+        typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
+    this.contextMenu.set(req);
+  }
+
+  closeContextMenu(restoreFocus = false): void {
+    if (this.contextMenu() === null) {
+      return;
+    }
+    this.contextMenu.set(null);
+    const target = this.contextMenuReturnFocus;
+    this.contextMenuReturnFocus = null;
+    if (restoreFocus && target?.isConnected) {
+      target.focus();
+    }
+  }
+
+  onContextMenuFocusOut(event: FocusEvent, el: HTMLElement): void {
+    if (
+      this.contextMenu() !== null &&
+      event.relatedTarget instanceof Node &&
+      !el.contains(event.relatedTarget)
+    ) {
+      this.closeContextMenu(false);
+    }
+  }
+
+  onContextCopy(value: string, kind: 'code' | 'payload'): void {
+    this.closeContextMenu(true);
+    void this.copyText(value, kind);
+  }
+
+  onContextToggleExpand(entryId: string): void {
+    this.closeContextMenu(true);
+    this.store.toggleExpand(entryId);
+  }
+
+  onShowInReconciliation(target: { ledgerEntryId: string; code: string }): void {
+    this.closeContextMenu(false);
+    this.clearSearchTimer();
+    this.actionsMenuOpen.set(false);
+    this.store.requestAutoExpand(target.ledgerEntryId);
+    this.commitState({
+      ...createDefaultWorkspaceState('reconciliation'),
+      search: target.code,
+      pageSize: this.queryState().pageSize,
+    });
   }
 
   onSessionCompleted(updated: InventorySessionSummaryDto): void {
@@ -678,22 +818,43 @@ export class InventoryDesktopWorkspace {
   }
 
   onDocumentClick(event: MouseEvent): void {
-    if (!this.actionsMenuOpen()) {
+    if (!this.actionsMenuOpen() && this.contextMenu() === null) {
       return;
     }
     const el =
       event.target instanceof Element ? event.target : (event.target as Node | null)?.parentElement;
-    if (!el?.closest('[data-session-actions-root]')) {
+    if (this.actionsMenuOpen() && !el?.closest('[data-session-actions-root]')) {
       this.actionsMenuOpen.set(false);
+    }
+    if (this.contextMenu() !== null && !el?.closest('[data-floating-context-menu]')) {
+      this.closeContextMenu(false);
+    }
+  }
+
+  onDocumentContextMenu(event: MouseEvent): void {
+    if (this.contextMenu() === null) {
+      return;
+    }
+    const el =
+      event.target instanceof Element ? event.target : (event.target as Node | null)?.parentElement;
+    if (!el?.closest('[data-floating-context-menu]')) {
+      this.closeContextMenu(false);
     }
   }
 
   onEscape(event: Event): void {
     if (
+      this.scanModalOpen() ||
       this.exportDialogOpen() ||
       this.completeDialogOpen() ||
       this.sessionPopover()?.open()
     ) {
+      return;
+    }
+
+    if (this.contextMenu() !== null) {
+      event.stopImmediatePropagation();
+      this.closeContextMenu(true);
       return;
     }
 
@@ -717,6 +878,58 @@ export class InventoryDesktopWorkspace {
     }
     this.wasLgViewport = isLg;
     this.actionsMenuOpen.set(false);
+    this.closeContextMenu(false);
+  }
+
+  private openOutOfScopeFeed(): void {
+    this.clearSearchTimer();
+    this.scanModalOpen.set(false);
+    this.actionsMenuOpen.set(false);
+    this.closeContextMenu(false);
+    this.commitState({
+      ...createDefaultWorkspaceState('feed'),
+      outcome: 'outofscope',
+      pageSize: this.queryState().pageSize,
+    });
+  }
+
+  private async copyText(value: string, kind: 'code' | 'payload'): Promise<void> {
+    let copied = false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied && typeof document !== 'undefined') {
+      const ta = document.createElement('textarea');
+      ta.value = value;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        ta.remove();
+      }
+    }
+
+    if (copied) {
+      this.toast.showSuccess({
+        title: kind === 'code' ? 'Код скопійовано' : 'QR-мітку скопійовано',
+        detail: value,
+        durationMs: 2500,
+      });
+    } else {
+      this.toast.showError({ title: 'Не вдалося скопіювати в буфер обміну' });
+    }
   }
 
   private focusActionsMenuItem(focusLast: boolean): void {
