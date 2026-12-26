@@ -154,10 +154,10 @@
             class="sticky top-0 z-10 bg-[#FAFAFA] border-b border-[#E5E5E5] text-xs font-semibold uppercase tracking-wider text-[#525252]"
           >
             <tr>
-              <th class="w-32 py-2.5 pl-5 pr-2.5 whitespace-nowrap">Статус</th>
+              <th class="w-31 py-2.5 pl-5 pr-2 whitespace-nowrap">Статус</th>
               <th
                 [attr.aria-sort]="ariaSortFor('matched')"
-                class="w-32 px-2.5 py-2.5 select-none whitespace-nowrap"
+                class="w-29 min-[1440px]:w-32 px-2.5 py-2.5 select-none whitespace-nowrap"
               >
                 <button
                   (click)="toggleSort('matched')"
@@ -221,11 +221,11 @@
                   </span>
                 </button>
               </th>
-              <th class="w-24 py-2.5 px-2.5 whitespace-nowrap">Рахунок</th>
-              <th class="w-40 py-2.5 px-2.5 whitespace-nowrap">МВО</th>
+              <th class="w-22 min-[1440px]:w-24 py-2.5 px-2.5 whitespace-nowrap">Рахунок</th>
+              <th class="w-34 min-[1440px]:w-44 py-2.5 px-2.5 whitespace-nowrap">МВО</th>
               <th
                 [attr.aria-sort]="ariaSortFor('startedAt')"
-                class="w-38 px-2.5 py-2.5 select-none whitespace-nowrap"
+                class="w-37 min-[1440px]:w-38 px-2.5 py-2.5 select-none whitespace-nowrap"
               >
                 <button
                   (click)="toggleSort('startedAt')"
@@ -257,7 +257,7 @@
                   </span>
                 </button>
               </th>
-              <th class="w-32 py-2.5 px-2.5 whitespace-nowrap">Автор</th>
+              <th class="w-30 min-[1440px]:w-40 2xl:w-48 py-2.5 px-2.5 whitespace-nowrap">Автор</th>
               <th class="w-12 py-2.5 pl-1 pr-4 text-right"><span class="sr-only">Дії</span></th>
             </tr>
           </thead>
@@ -276,7 +276,7 @@
                 class="cursor-pointer transition-colors group"
                 data-inventory-row
               >
-                <td class="py-3.5 pl-5 pr-2.5 whitespace-nowrap">
+                <td class="py-3.5 pl-5 pr-2 whitespace-nowrap">
                   @if (session.status === 'Open') {
                     <span class="inline-flex items-center gap-2 text-sm font-medium text-[#059669]">
                       <span class="w-2 h-2 rounded-full bg-[#10B981] session-live-dot shrink-0"></span>
@@ -361,11 +361,17 @@
                   {{ session.startedAt | date: 'dd.MM.yyyy HH:mm' }}
                 </td>
 
-                <td class="py-3.5 px-2.5 text-sm text-[#737373] truncate">
-                  <span [title]="session.createdByName">{{ session.createdByName }}</span>
+                <td
+                  [title]="session.createdByName"
+                  class="py-3.5 px-2.5 text-sm text-[#737373] truncate"
+                >
+                  {{ session.createdByName }}
                 </td>
 
-                <td (click)="$event.stopPropagation()" class="py-3.5 pl-1 pr-4 text-right">
+                <td
+                  (click)="closeRowMenu(); $event.stopPropagation()"
+                  class="py-3.5 pl-1 pr-4 text-right"
+                >
                   <button
                     (click)="toggleRowMenu(session, $event)"
                     [attr.aria-expanded]="isMenuOpen"
@@ -927,6 +933,7 @@
   <app-inventory-complete-dialog
     (closed)="closeCompleteDialog()"
     (completed)="onSessionCompleted($event)"
+    [returnFocusTo]="completeReturnFocus()"
     [session]="target"
   />
 }

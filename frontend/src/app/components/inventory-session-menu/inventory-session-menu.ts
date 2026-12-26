@@ -51,6 +51,7 @@ const FALLBACK_HEIGHT_COMPLETED = 92;
       tabindex="-1"
     >
       <a
+        (auxclick)="onOpenLinkClick()"
         (click)="onOpenLinkClick()"
         (keydown.space)="onLinkSpaceKey($event)"
         [routerLink]="['/inventory', session().id]"
@@ -112,6 +113,7 @@ export class InventorySessionMenu {
       : null;
 
   private lastFocusKey: string | null = null;
+  private suppressFocusOutClose = false;
   private readonly onWindowScroll = (event: Event): void => {
     const menu = this.menuEl()?.nativeElement;
     if (menu && event.target instanceof Node && menu.contains(event.target)) {
@@ -135,7 +137,7 @@ export class InventorySessionMenu {
     let rawLeft = VIEWPORT_MARGIN;
     let rawTop = VIEWPORT_MARGIN;
 
-    if (anchor) {
+    if (anchor && anchor.isConnected) {
       const rect = anchor.getBoundingClientRect();
       rawLeft = rect.right - width;
       const belowTop = rect.bottom + ANCHOR_GAP;
@@ -218,6 +220,7 @@ export class InventorySessionMenu {
 
   onMenuKeydown(event: KeyboardEvent): void {
     if (event.key === 'Tab') {
+      this.focusReturnTarget();
       this.closed.emit();
       return;
     }
@@ -258,6 +261,9 @@ export class InventorySessionMenu {
   }
 
   onMenuFocusOut(event: FocusEvent): void {
+    if (this.suppressFocusOutClose) {
+      return;
+    }
     const menu = this.menuEl()?.nativeElement;
     if (!menu) {
       return;
@@ -295,15 +301,25 @@ export class InventorySessionMenu {
     }
     event.preventDefault();
     event.stopImmediatePropagation();
-    const returnTarget = this.resolveReturnFocus();
-    if (returnTarget && returnTarget.isConnected) {
-      returnTarget.focus();
-    }
+    this.focusReturnTarget();
     this.closed.emit();
   }
 
   onWindowResize(): void {
     this.closed.emit();
+  }
+
+  private focusReturnTarget(): void {
+    const returnTarget = this.resolveReturnFocus();
+    if (!returnTarget || !returnTarget.isConnected) {
+      return;
+    }
+    this.suppressFocusOutClose = true;
+    try {
+      returnTarget.focus();
+    } finally {
+      this.suppressFocusOutClose = false;
+    }
   }
 
   private resolveReturnFocus(): HTMLElement | null {

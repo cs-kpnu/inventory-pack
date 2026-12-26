@@ -36,6 +36,7 @@ export interface InventoryCompleteDialogSession {
 })
 export class InventoryCompleteDialog {
   readonly session = input.required<InventoryCompleteDialogSession>();
+  readonly returnFocusTo = input<HTMLElement | null>(null);
   readonly completed = output<InventorySessionSummaryDto>();
   readonly closed = output<void>();
 
@@ -169,7 +170,7 @@ export class InventoryCompleteDialog {
   }
 
   private restoreFocus(): void {
-    const target = this.returnFocus;
+    const target = this.returnFocusTo() ?? this.returnFocus;
     this.returnFocus = null;
     if (!target || !target.isConnected) {
       return;

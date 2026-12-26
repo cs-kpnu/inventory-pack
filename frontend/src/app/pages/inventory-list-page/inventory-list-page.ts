@@ -245,7 +245,7 @@ export class InventoryListPage {
   private wasLgViewport = typeof window === 'undefined' || window.innerWidth >= 1024;
   private createModalReturnFocus: HTMLElement | null = null;
   private exportReturnFocus: HTMLElement | null = null;
-  private completeReturnFocus: HTMLElement | null = null;
+  readonly completeReturnFocus = signal<HTMLElement | null>(null);
 
   readonly resolvedRowMenu = computed(() => {
     const menu = this.activeRowMenu();
@@ -465,7 +465,7 @@ export class InventoryListPage {
       this.clearSearchSyncTimer();
       this.createModalReturnFocus = null;
       this.exportReturnFocus = null;
-      this.completeReturnFocus = null;
+      this.completeReturnFocus.set(null);
     });
 
     this.assetImportService?.imported$
@@ -483,6 +483,7 @@ export class InventoryListPage {
         return;
       }
 
+      this.closeRowMenu();
       this.clearSearchSyncTimer();
 
       const rawSearchValues = paramMap.getAll('search');
@@ -1036,12 +1037,30 @@ export class InventoryListPage {
       return;
     }
     event.preventDefault();
-    const existingReturnFocus = this.activeRowMenu()?.returnFocus ?? null;
-    const capturedFocus =
-      existingReturnFocus ??
-      (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+    const current = this.activeRowMenu();
+    const rowEl =
+      event.currentTarget instanceof HTMLElement
+        ? event.currentTarget
+        : event.target instanceof Element
+          ? event.target.closest<HTMLElement>('tr[data-inventory-row]')
+          : null;
+    const activeEl =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
         ? document.activeElement
-        : null);
+        : null;
+
+    let capturedFocus: HTMLElement | null;
+    if (current?.sessionId === session.id && current.returnFocus?.isConnected) {
+      capturedFocus = current.returnFocus;
+    } else if (activeEl && rowEl?.contains(activeEl)) {
+      capturedFocus = activeEl;
+    } else if (rowEl) {
+      capturedFocus = rowEl.querySelector<HTMLElement>('[data-row-menu-btn]');
+    } else if (activeEl && !activeEl.closest('[data-inventory-session-menu]')) {
+      capturedFocus = activeEl;
+    } else {
+      capturedFocus = null;
+    }
 
     let position: { x: number; y: number };
     if (event.clientX === 0 && event.clientY === 0 && event.target instanceof HTMLElement) {
@@ -1081,20 +1100,42 @@ export class InventoryListPage {
   onMenuCompleteSession(session: InventorySessionSummaryDto): void {
     const returnFocus = this.resolvedRowMenu()?.returnFocus ?? null;
     this.activeRowMenu.set(null);
-    this.completeReturnFocus =
+    this.completeReturnFocus.set(
       returnFocus ??
-      (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null);
+        (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null),
+    );
     this.completeSession.set(session);
   }
 
   closeCompleteDialog(): void {
+    const returnTarget = this.completeReturnFocus();
     this.completeSession.set(null);
-    const returnTarget = this.completeReturnFocus;
-    this.completeReturnFocus = null;
+    this.completeReturnFocus.set(null);
     if (returnTarget && returnTarget.isConnected) {
       returnTarget.focus();
+    }
+    if (returnTarget) {
+      afterNextRender(
+        () => {
+          if (
+            !returnTarget.isConnected &&
+            typeof document !== 'undefined' &&
+            (!document.activeElement || document.activeElement === document.body)
+          ) {
+            const fallback =
+              this.hostEl.nativeElement.querySelector<HTMLElement>(
+                'tr[data-inventory-row] [data-row-menu-btn]',
+              ) ??
+              this.hostEl.nativeElement.querySelector<HTMLElement>('[data-reset-filters-empty]') ??
+              this.searchInputEl()?.nativeElement ??
+              null;
+            fallback?.focus();
+          }
+        },
+        { injector: this.injector },
+      );
     }
   }
 
