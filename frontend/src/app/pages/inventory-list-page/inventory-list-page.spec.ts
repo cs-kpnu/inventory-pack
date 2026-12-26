@@ -191,25 +191,99 @@ describe('InventoryListPage', () => {
     };
   }
 
-  it('loads and displays desktop table with multi-scope pills, progress, and status', () => {
+  it('loads and displays redesigned 8-column desktop table with plain-text progress, full author name, and zero italic or percent', () => {
+    const unlabeledWithExpected: InventorySessionSummaryDto = {
+      ...sampleSession,
+      id: 'session-4',
+      title: 'Склад госп. інвентарю',
+      scopeMvo: null,
+      scopeSubaccount: null,
+      scopeMvos: [],
+      scopeSubaccounts: [],
+      status: 'Completed',
+      createdByName: 'Пусьок О.М.',
+      startedAt: '2026-12-11T08:00:00Z',
+      completedAt: '2026-12-11T10:00:00Z',
+      totalScans: 0,
+      matchedScans: 0,
+      outOfScopeScans: 0,
+      registeredInScopeAssets: 0,
+      expectedLedgerRows: 6,
+    };
+
+    const unlabeledEmpty: InventorySessionSummaryDto = {
+      ...unlabeledWithExpected,
+      id: 'session-5',
+      title: 'Порожній обсяг',
+      startedAt: '2026-12-10T08:00:00Z',
+      expectedLedgerRows: 0,
+    };
+
     const { fixture, spies } = setup({
-      sessions: [sampleSession, multiScopeSession, completedSession],
+      sessions: [
+        sampleSession,
+        multiScopeSession,
+        completedSession,
+        unlabeledWithExpected,
+        unlabeledEmpty,
+      ],
     });
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    const host = fixture.nativeElement as HTMLElement;
+    const desktopWorkspace = host.querySelector<HTMLElement>('.hidden.md\\:flex')!;
+    const table = desktopWorkspace.querySelector<HTMLTableElement>('table')!;
+    const tableText = table.textContent ?? '';
 
     expect(spies.getSessions).toHaveBeenCalledTimes(1);
-    expect(text).toContain('Інвентаризація — Іванчук М.І.');
-    expect(text).toContain('Іванчук М.І.');
-    expect(text).toContain('1113');
-    expect(text).toContain('75%');
-    expect(text).toContain('Косінов С.В.');
-    expect(text).toContain('+1');
-    expect(text).toContain('1014');
-    expect(text).toContain('50%');
-    expect(text).toContain('Загальна перевірка');
-    expect(text).toContain('Усі МВО');
-    expect(text).toContain('Завершено');
-    expect(text).toContain('100%');
+
+    // Exact 8-column header order (no # column and no Звіт column)
+    const headers = Array.from(table.querySelectorAll('thead th')).map((th) =>
+      th.textContent?.trim(),
+    );
+    expect(headers).toEqual([
+      'Статус',
+      'Прогрес',
+      'Назва сесії',
+      'Рахунок',
+      'МВО',
+      'Почато',
+      'Автор',
+      'Дії',
+    ]);
+
+    // No inline desktop Export button
+    expect(table.querySelector('[data-export-report-btn]')).toBeNull();
+
+    // Strict desktop invariants: zero italic, zero %, zero progress bars
+    expect(desktopWorkspace.querySelector('.italic')).toBeNull();
+    expect(tableText).not.toContain('%');
+    expect(table.querySelector('[style*="width"]')).toBeNull();
+    expect(table.querySelector('.h-1\\.5')).toBeNull();
+
+    // Plain-text progress states (default sort startedAt desc: session-3, session-1, session-2, session-4, session-5)
+    const progressCells = Array.from(table.querySelectorAll<HTMLElement>('[data-progress-cell]'));
+    expect(progressCells.length).toBe(5);
+    expect(progressCells[0].textContent?.replace(/\s+/g, ' ').trim()).toBe('5/10');
+    expect(progressCells[0].querySelector('.text-\\[\\#059669\\]')).toBeNull();
+
+    expect(progressCells[1].textContent?.replace(/\s+/g, ' ').trim()).toBe('3/4');
+    expect(progressCells[2].textContent?.replace(/\s+/g, ' ').trim()).toBe('10/10');
+    expect(progressCells[2].querySelector('.text-\\[\\#059669\\].font-semibold')).not.toBeNull();
+
+    expect(progressCells[3].textContent?.replace(/\s+/g, ' ').trim()).toBe('Без міток (6)');
+    expect(progressCells[4].textContent?.replace(/\s+/g, ' ').trim()).toBe('Без міток');
+
+    // Multi-scope + full author name (not split to surname only) + non-italic global scope
+    expect(tableText).toContain('Інвентаризація — Іванчук М.І.');
+    expect(tableText).toContain('Іванчук М.І.');
+    expect(tableText).toContain('1113');
+    expect(tableText).toContain('Косінов С.В.');
+    expect(tableText).toContain('+1');
+    expect(tableText).toContain('1014');
+    expect(tableText).toContain('Загальна перевірка');
+    expect(tableText).toContain('Усі МВО');
+    expect(tableText).toContain('Усі');
+    expect(tableText).toContain('Завершено');
+    expect(tableText).toContain('Пусьок О.М.');
   });
 
   it('renders table skeleton while loading and error state with working retry on failure', () => {
@@ -1154,5 +1228,240 @@ describe('InventoryListPage', () => {
     footer = findFooter();
     expect(footer).not.toBeNull();
     expect(footer!.classList.contains('opacity-40')).toBe(true);
+  });
+
+  it('opens InventorySessionMenu from row ellipsis button and right-click contextmenu for Open vs Completed rows', () => {
+    const { fixture, component, router } = setup({
+      windowWidth: 1280,
+      sessions: [sampleSession, completedSession],
+    });
+    const host = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(host);
+
+    try {
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const rows = Array.from(host.querySelectorAll<HTMLTableRowElement>('tr[data-inventory-row]'));
+      expect(rows.length).toBe(2);
+      const openRow = rows[0];
+      const completedRow = rows[1];
+
+      // 1) Clicking ⋯ on Open row stops row navigation, sets aria-expanded, highlights row, and shows 3 menu items
+      const openBtn = openRow.querySelector<HTMLButtonElement>('[data-row-menu-btn]')!;
+      expect(openBtn.getAttribute('aria-haspopup')).toBe('menu');
+      expect(openBtn.getAttribute('aria-expanded')).toBe('false');
+
+      openBtn.click();
+      fixture.detectChanges();
+
+      expect(navSpy).not.toHaveBeenCalled();
+      expect(openBtn.getAttribute('aria-expanded')).toBe('true');
+      expect(openRow.hasAttribute('data-menu-open')).toBe(true);
+
+      const openMenu = host.querySelector<HTMLElement>('[data-inventory-session-menu]')!;
+      expect(openMenu).not.toBeNull();
+      expect(openMenu.querySelector('[data-menu-open-session]')?.getAttribute('href')).toBe(
+        '/inventory/session-1',
+      );
+      expect(openMenu.querySelector('[data-menu-export]')).not.toBeNull();
+      expect(openMenu.querySelector('[role="separator"]')).not.toBeNull();
+      expect(openMenu.querySelector('[data-menu-complete]')).not.toBeNull();
+
+      // Clicking the same ⋯ button again toggles closed
+      openBtn.click();
+      fixture.detectChanges();
+      expect(host.querySelector('[data-inventory-session-menu]')).toBeNull();
+      expect(openBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(openRow.hasAttribute('data-menu-open')).toBe(false);
+
+      // 2) Right-clicking thead does NOT open menu or preventDefault
+      const theadTh = host.querySelector<HTMLElement>('thead th')!;
+      const theadEvent = new MouseEvent('contextmenu', {
+        clientX: 40,
+        clientY: 20,
+        bubbles: true,
+        cancelable: true,
+      });
+      theadTh.dispatchEvent(theadEvent);
+      fixture.detectChanges();
+      expect(theadEvent.defaultPrevented).toBe(false);
+      expect(host.querySelector('[data-inventory-session-menu]')).toBeNull();
+
+      // 3) Right-clicking row while text is selected preserves native menu
+      const selectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue({
+        toString: () => 'Іванчук',
+      } as Selection);
+      const selectedEvent = new MouseEvent('contextmenu', {
+        clientX: 200,
+        clientY: 180,
+        bubbles: true,
+        cancelable: true,
+      });
+      openRow.dispatchEvent(selectedEvent);
+      fixture.detectChanges();
+      expect(selectedEvent.defaultPrevented).toBe(false);
+      expect(host.querySelector('[data-inventory-session-menu]')).toBeNull();
+      selectionSpy.mockRestore();
+
+      // 4) Right-clicking Open row opens floating menu at pointer coords with all 3 items
+      const openCtxEvent = new MouseEvent('contextmenu', {
+        clientX: 220,
+        clientY: 190,
+        bubbles: true,
+        cancelable: true,
+      });
+      openRow.dispatchEvent(openCtxEvent);
+      fixture.detectChanges();
+      expect(openCtxEvent.defaultPrevented).toBe(true);
+      expect(openRow.hasAttribute('data-menu-open')).toBe(true);
+      expect(host.querySelector('[data-menu-complete]')).not.toBeNull();
+
+      // 5) Right-clicking Completed row omits divider & Завершити інвентаризацію
+      const completedCtxEvent = new MouseEvent('contextmenu', {
+        clientX: 240,
+        clientY: 250,
+        bubbles: true,
+        cancelable: true,
+      });
+      completedRow.dispatchEvent(completedCtxEvent);
+      fixture.detectChanges();
+      expect(completedCtxEvent.defaultPrevented).toBe(true);
+      expect(openRow.hasAttribute('data-menu-open')).toBe(false);
+      expect(completedRow.hasAttribute('data-menu-open')).toBe(true);
+      expect(host.querySelector('[data-menu-open-session]')?.getAttribute('href')).toBe(
+        '/inventory/session-2',
+      );
+      expect(host.querySelector('[data-menu-export]')).not.toBeNull();
+      expect(host.querySelector('[role="separator"]')).toBeNull();
+      expect(host.querySelector('[data-menu-complete]')).toBeNull();
+
+      // 6) Scrolling table container closes floating menu
+      const tableScroll = host.querySelector<HTMLElement>('[data-inventory-table-scroll]')!;
+      tableScroll.dispatchEvent(new Event('scroll'));
+      fixture.detectChanges();
+      expect(component.resolvedRowMenu()).toBeNull();
+      expect(host.querySelector('[data-inventory-session-menu]')).toBeNull();
+
+      // 7) Keyboard contextmenu (clientX: 0, clientY: 0) anchors to target rect
+      vi.spyOn(openRow, 'getBoundingClientRect').mockReturnValue({
+        left: 60,
+        top: 120,
+        right: 460,
+        bottom: 164,
+        width: 400,
+        height: 44,
+        x: 60,
+        y: 120,
+        toJSON: () => ({}),
+      });
+      const kbEvent = new MouseEvent('contextmenu', {
+        clientX: 0,
+        clientY: 0,
+        bubbles: true,
+        cancelable: true,
+      });
+      openRow.dispatchEvent(kbEvent);
+      fixture.detectChanges();
+      expect(kbEvent.defaultPrevented).toBe(true);
+      expect(component.resolvedRowMenu()?.position).toEqual({ x: 84, y: 164 });
+    } finally {
+      host.remove();
+    }
+  });
+
+  it('completes an Open session via InventoryCompleteDialog, updates row in-place, shows toast, and respects Escape precedence', async () => {
+    const sessionWithRows: InventorySessionSummaryDto = {
+      ...sampleSession,
+      expectedLedgerRows: 12,
+    };
+    const { fixture, component, spies } = setup({
+      windowWidth: 900,
+      sessions: [sessionWithRows, completedSession],
+    });
+    const host = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(host);
+
+    try {
+      // Open < 1024px overlay sidebar to verify Escape precedence across menu & dialog
+      component.sidebarOpen.set(true);
+      fixture.detectChanges();
+
+      const openRow = host.querySelectorAll<HTMLTableRowElement>('tr[data-inventory-row]')[0];
+      const menuBtn = openRow.querySelector<HTMLButtonElement>('[data-row-menu-btn]')!;
+
+      // Escape closes open row menu WITHOUT closing overlay sidebar and restores focus to ⋯ button
+      menuBtn.focus();
+      menuBtn.click();
+      fixture.detectChanges();
+      expect(host.querySelector('[data-inventory-session-menu]')).not.toBeNull();
+
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(host.querySelector('[data-inventory-session-menu]')).toBeNull();
+      expect(component.sidebarOpen()).toBe(true);
+      expect(document.activeElement).toBe(menuBtn);
+
+      // Reopen menu -> click Завершити інвентаризацію -> opens InventoryCompleteDialog
+      menuBtn.click();
+      fixture.detectChanges();
+      host.querySelector<HTMLButtonElement>('[data-menu-complete]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(host.querySelector('[data-inventory-session-menu]')).toBeNull();
+      expect(host.querySelector('app-inventory-complete-dialog')).not.toBeNull();
+
+      // Escape dismisses InventoryCompleteDialog WITHOUT closing sidebar and restores focus to ⋯ button
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(host.querySelector('app-inventory-complete-dialog')).toBeNull();
+      expect(component.sidebarOpen()).toBe(true);
+      expect(document.activeElement).toBe(menuBtn);
+
+      // Reopen completion dialog and confirm completion
+      menuBtn.click();
+      fixture.detectChanges();
+      host.querySelector<HTMLButtonElement>('[data-menu-complete]')!.click();
+      fixture.detectChanges();
+
+      spies.completeSession.mockReturnValueOnce(
+        of({
+          ...sampleSession,
+          status: 'Completed',
+          completedAt: '2026-12-26T16:30:00Z',
+        }),
+      );
+
+      host.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
+      fixture.detectChanges();
+
+      expect(spies.completeSession).toHaveBeenCalledWith('session-1');
+      expect(host.querySelector('app-inventory-complete-dialog')).toBeNull();
+      expect(spies.showSuccess).toHaveBeenCalledWith({
+        title: 'Інвентаризацію завершено',
+        detail: 'Інвентаризація — Іванчук М.І.',
+      });
+
+      // Row updated in-place: status is Completed, live dot removed, expectedLedgerRows preserved, counts updated
+      const updated = component.sessions().find((s) => s.id === 'session-1')!;
+      expect(updated.status).toBe('Completed');
+      expect(updated.completedAt).toBe('2026-12-26T16:30:00Z');
+      expect(updated.expectedLedgerRows).toBe(12);
+      expect(component.openSessionCount()).toBe(0);
+      expect(component.completedSessionCount()).toBe(2);
+      expect(openRow.querySelector('.session-live-dot')).toBeNull();
+      expect(openRow.textContent).toContain('Завершено');
+      expect(document.activeElement).toBe(menuBtn);
+
+      // Re-opening menu on the now-completed row omits Завершити інвентаризацію
+      menuBtn.click();
+      fixture.detectChanges();
+      expect(host.querySelector('[data-menu-complete]')).toBeNull();
+    } finally {
+      host.remove();
+    }
   });
 });
