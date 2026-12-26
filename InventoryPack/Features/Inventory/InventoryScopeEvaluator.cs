@@ -1,3 +1,4 @@
+using System.Globalization;
 using InventoryPack.Data;
 using InventoryPack.Data.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,9 @@ internal sealed record LedgerEntryScopeInfo(
 internal static class InventoryScopeEvaluator
 {
     public const string FallbackItemName = "Без рядка обліку";
+
+    public static readonly StringComparer UkrainianComparer =
+        CultureInfo.GetCultureInfo("uk-UA").CompareInfo.GetStringComparer(CompareOptions.IgnoreCase);
 
     public static IQueryable<LedgerEntry> ApplyLedgerEntryScope(
         IQueryable<LedgerEntry> query,
@@ -344,6 +348,26 @@ internal static class InventoryScopeEvaluator
             scope,
             registeredFromLedgerEntryId,
             assetRegisteredForMvo)?.Name ?? FallbackItemName;
+    }
+
+    public static IReadOnlyList<InventoryFacetOptionDto> BuildFacetOptions(
+        IEnumerable<string?> rawValues,
+        StringComparer sortComparer)
+    {
+        return rawValues
+            .Select(MvoNormalizer.Normalize)
+            .OfType<string>()
+            .GroupBy(value => value, StringComparer.OrdinalIgnoreCase)
+            .Select(group => new InventoryFacetOptionDto(
+                Value: group
+                    .GroupBy(variant => variant, StringComparer.Ordinal)
+                    .OrderByDescending(variant => variant.Count())
+                    .ThenBy(variant => variant.Key, StringComparer.Ordinal)
+                    .First().Key,
+                Count: group.Count()))
+            .OrderBy(option => option.Value, sortComparer)
+            .ThenBy(option => option.Value, StringComparer.Ordinal)
+            .ToList();
     }
 
     public static async Task<Dictionary<Guid, List<LedgerEntryScopeInfo>>> LoadLedgerEntriesByCodeGroupsAsync(
