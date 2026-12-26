@@ -19,6 +19,16 @@ export interface MvoSummaryDto {
   ledgerEntryCount: number;
 }
 
+interface WorkspaceBaseQuery {
+  search?: string;
+  mvo?: readonly string[];
+  subaccount?: readonly string[];
+  sortBy?: string;
+  sortDir?: string;
+  page?: number;
+  pageSize?: number;
+}
+
 function appendListParams(
   params: HttpParams,
   key: string,
@@ -35,6 +45,29 @@ function appendListParams(
     }
   }
   return next;
+}
+
+function buildWorkspaceBaseParams(query: WorkspaceBaseQuery): HttpParams {
+  let params = new HttpParams();
+  const search = query.search?.trim();
+  if (search) {
+    params = params.set('search', search);
+  }
+  params = appendListParams(params, 'mvo', query.mvo);
+  params = appendListParams(params, 'subaccount', query.subaccount);
+  if (query.sortBy) {
+    params = params.set('sortBy', query.sortBy);
+  }
+  if (query.sortDir) {
+    params = params.set('sortDir', query.sortDir);
+  }
+  if (query.page !== undefined) {
+    params = params.set('page', String(query.page));
+  }
+  if (query.pageSize !== undefined) {
+    params = params.set('pageSize', String(query.pageSize));
+  }
+  return params;
 }
 
 @Injectable({
@@ -56,16 +89,10 @@ export class InventoryApiService {
     sessionId: string,
     query: InventorySessionItemsQuery = {},
   ): Observable<InventoryReconciliationListResponse> {
-    let params = new HttpParams();
-    const search = query.search?.trim();
-    if (search) params = params.set('search', search);
-    if (query.status && query.status !== 'all') params = params.set('status', query.status);
-    params = appendListParams(params, 'mvo', query.mvo);
-    params = appendListParams(params, 'subaccount', query.subaccount);
-    if (query.sortBy) params = params.set('sortBy', query.sortBy);
-    if (query.sortDir) params = params.set('sortDir', query.sortDir);
-    if (query.page !== undefined) params = params.set('page', String(query.page));
-    if (query.pageSize !== undefined) params = params.set('pageSize', String(query.pageSize));
+    let params = buildWorkspaceBaseParams(query);
+    if (query.status && query.status !== 'all') {
+      params = params.set('status', query.status);
+    }
     return this.http.get<InventoryReconciliationListResponse>(
       `${this.baseUrl}/${sessionId}/items`,
       { params },
@@ -82,17 +109,11 @@ export class InventoryApiService {
     sessionId: string,
     query: InventorySessionScansQuery = {},
   ): Observable<InventoryScanFeedResponse> {
-    let params = new HttpParams();
-    const search = query.search?.trim();
-    if (search) params = params.set('search', search);
-    if (query.outcome && query.outcome !== 'all') params = params.set('outcome', query.outcome);
+    let params = buildWorkspaceBaseParams(query);
+    if (query.outcome && query.outcome !== 'all') {
+      params = params.set('outcome', query.outcome);
+    }
     params = appendListParams(params, 'scanner', query.scanner);
-    params = appendListParams(params, 'mvo', query.mvo);
-    params = appendListParams(params, 'subaccount', query.subaccount);
-    if (query.sortBy) params = params.set('sortBy', query.sortBy);
-    if (query.sortDir) params = params.set('sortDir', query.sortDir);
-    if (query.page !== undefined) params = params.set('page', String(query.page));
-    if (query.pageSize !== undefined) params = params.set('pageSize', String(query.pageSize));
     return this.http.get<InventoryScanFeedResponse>(`${this.baseUrl}/${sessionId}/scans`, {
       params,
     });

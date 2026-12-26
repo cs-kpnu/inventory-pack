@@ -510,8 +510,8 @@ export class InventoryScanPage {
       this.isMobileViewport.set(event.matches);
       if (event.matches) {
         const id = this.sessionId();
-        if (id && !this.session() && !this.refreshInFlight) {
-          this.fetchSession(id, 'initial');
+        if (id && !this.refreshInFlight) {
+          this.fetchSession(id, this.session() ? 'poll' : 'initial');
         }
       } else {
         this.cancelInFlightFetch();
