@@ -4,7 +4,7 @@
   data-reconciliation-table-area
   style="scrollbar-gutter: stable"
 >
-  <table class="w-full min-w-[900px] table-fixed text-left border-collapse">
+  <table class="w-full min-w-[860px] table-fixed text-left border-collapse">
     <thead class="sticky top-0 z-10 bg-[#FAFAFA] border-b border-[#E5E5E5]">
       <tr>
         <th class="w-10 py-2.5 pl-3 pr-1 text-center">
@@ -108,10 +108,10 @@
           <td class="py-3 px-2 whitespace-nowrap" data-status-cell>
             @switch (item.status) {
               @case ('Found') {
-                <span class="text-sm font-medium text-[#059669]">✓ Знайдено</span>
+                <span class="text-sm font-medium text-[#059669]"><span aria-hidden="true">✓</span> Знайдено</span>
               }
               @case ('Partial') {
-                <span class="text-sm font-medium text-[#B45309]">• Частково</span>
+                <span class="text-sm font-medium text-[#B45309]"><span aria-hidden="true">•</span> Частково</span>
               }
               @case ('Missing') {
                 <span class="text-sm text-[#737373]">Не знайдено</span>

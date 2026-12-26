@@ -4,19 +4,21 @@
   data-scan-feed-table-area
   style="scrollbar-gutter: stable"
 >
-  <table class="w-full min-w-[920px] table-fixed text-left border-collapse">
+  <table class="w-full min-w-[840px] table-fixed text-left border-collapse">
     <thead
       class="sticky top-0 z-10 bg-[#FAFAFA] border-b border-[#E5E5E5] text-xs font-semibold uppercase tracking-wider text-[#525252]"
     >
       <tr>
-        <th class="w-[144px] min-[1440px]:w-40 py-2.5 pl-4 pr-2 whitespace-nowrap">Результат</th>
+        <th class="w-[136px] min-[1440px]:w-36 py-2.5 pl-4 pr-2 whitespace-nowrap">Результат</th>
         <th class="py-2.5 px-3 whitespace-nowrap">Найменування</th>
-        <th class="w-[92px] min-[1440px]:w-28 py-2.5 px-2 whitespace-nowrap">Інв. код</th>
-        <th class="w-[128px] min-[1440px]:w-40 2xl:w-48 py-2.5 px-2 whitespace-nowrap">МВО</th>
-        <th class="w-[216px] min-[1440px]:w-[292px] py-2.5 px-2 whitespace-nowrap">QR-мітка</th>
+        <th class="w-[88px] min-[1440px]:w-24 py-2.5 px-2 whitespace-nowrap">Інв. код</th>
+        <th class="w-[120px] min-[1440px]:w-36 2xl:w-44 py-2.5 px-2 whitespace-nowrap">МВО</th>
+        <th class="w-[164px] min-[1440px]:w-[220px] 2xl:w-[284px] py-2.5 px-2 whitespace-nowrap">
+          QR-мітка
+        </th>
         <th
           [attr.aria-sort]="ariaSort()"
-          class="w-[84px] min-[1440px]:w-24 py-2.5 px-2 select-none whitespace-nowrap"
+          class="w-[82px] min-[1440px]:w-[88px] py-2.5 px-2 select-none whitespace-nowrap"
         >
           <button
             (click)="sortToggle.emit()"
@@ -34,7 +36,7 @@
             </span>
           </button>
         </th>
-        <th class="w-[116px] min-[1440px]:w-36 2xl:w-44 py-2.5 pl-2 pr-4 whitespace-nowrap">
+        <th class="w-[124px] min-[1440px]:w-36 2xl:w-44 py-2.5 pl-2 pr-4 whitespace-nowrap">
           Сканував
         </th>
       </tr>

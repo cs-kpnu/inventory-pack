@@ -16,6 +16,7 @@ import { formatScopeFullList, getScopeMvos, getScopeSubaccounts } from '../../ut
     class: 'relative min-w-0 max-w-[360px] min-[1440px]:max-w-[520px] 2xl:max-w-[680px]',
     '(document:click)': 'onDocumentClick($event)',
     '(document:keydown.escape)': 'onEscape($event)',
+    '(window:resize)': 'onWindowResize()',
   },
   template: `
     @let s = session();
@@ -30,17 +31,18 @@ import { formatScopeFullList, getScopeMvos, getScopeSubaccounts } from '../../ut
       type="button"
     >
       @if (s.status === 'Open') {
-        <span class="w-2 h-2 rounded-full bg-[#10B981] session-live-dot shrink-0"></span>
+        <span aria-hidden="true" class="w-2 h-2 rounded-full bg-[#10B981] session-live-dot shrink-0"></span>
       } @else {
-        <svg [size]="14" class="text-[#737373] shrink-0" lucideCheck></svg>
+        <svg [size]="14" aria-hidden="true" class="text-[#737373] shrink-0" lucideCheck></svg>
       }
+      <span class="sr-only">Інформація про сесію: </span>
       <span #titleEl class="text-sm font-semibold text-[#171717] truncate" data-session-title>{{ s.title }}</span>
       @if (s.registeredInScopeAssets > 0) {
         <span class="font-mono text-xs tabular-nums whitespace-nowrap shrink-0 text-[#737373]">
           · <span [class]="isComplete() ? 'text-[#059669] font-semibold' : 'text-[#525252]'" data-trigger-progress>{{ s.matchedScans }}/{{ s.registeredInScopeAssets }}</span>
         </span>
       }
-      <span [class.rotate-180]="open()" class="inline-flex text-[#737373] shrink-0 transition-transform duration-150">
+      <span [class.rotate-180]="open()" aria-hidden="true" class="inline-flex text-[#737373] shrink-0 transition-transform duration-150">
         <svg [size]="15" lucideChevronDown></svg>
       </span>
     </button>
@@ -58,12 +60,12 @@ import { formatScopeFullList, getScopeMvos, getScopeSubaccounts } from '../../ut
           }
           @if (s.status === 'Open') {
             <span class="inline-flex items-center gap-1.5 text-xs font-medium text-[#059669]">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#10B981] session-live-dot"></span>
+              <span aria-hidden="true" class="w-1.5 h-1.5 rounded-full bg-[#10B981] session-live-dot"></span>
               <span>Триває</span>
             </span>
           } @else {
             <span class="inline-flex items-center gap-1.5 text-xs font-medium text-[#525252]">
-              <svg [size]="13" class="text-[#737373]" lucideCheck></svg>
+              <svg [size]="13" aria-hidden="true" class="text-[#737373]" lucideCheck></svg>
               <span>Завершено</span>
             </span>
           }
@@ -150,10 +152,20 @@ export class InventorySessionInfoPopover {
 
   toggle(): void {
     if (!this.open()) {
-      const el = this.titleEl()?.nativeElement;
-      this.titleTruncated.set(!!el && el.scrollWidth > el.clientWidth);
+      this.updateTitleTruncated();
     }
     this.open.update((v) => !v);
+  }
+
+  onWindowResize(): void {
+    if (this.open()) {
+      this.updateTitleTruncated();
+    }
+  }
+
+  private updateTitleTruncated(): void {
+    const el = this.titleEl()?.nativeElement;
+    this.titleTruncated.set(!!el && el.scrollWidth > el.clientWidth);
   }
 
   onDocumentClick(event: MouseEvent): void {

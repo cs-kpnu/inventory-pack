@@ -1,4 +1,4 @@
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, computed, effect, input, output, signal, untracked } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import {
   LucideChevronDown,
@@ -54,7 +54,7 @@ const RECONCILIATION_COLUMNS: readonly ReconciliationColumn[] = [
   {
     key: 'subaccount',
     label: 'Рах.',
-    thClass: 'w-[74px] min-[1440px]:w-20 px-2 py-2.5',
+    thClass: 'w-[78px] min-[1440px]:w-20 px-2 py-2.5',
     btnAlignClass: 'justify-start',
   },
   {
@@ -95,6 +95,33 @@ export class InventoryReconciliationTable {
 
   readonly columns = RECONCILIATION_COLUMNS;
   private readonly collapsedCodeKeys = signal<ReadonlySet<string>>(new Set());
+
+  constructor() {
+    effect(() => {
+      const expanded = this.expandedIds();
+      const tags = this.tagsByEntryId();
+      untracked(() => {
+        const current = this.collapsedCodeKeys();
+        if (current.size === 0) {
+          return;
+        }
+        let changed = false;
+        const next = new Set<string>();
+        for (const key of current) {
+          const sepIdx = key.indexOf('::');
+          const entryId = sepIdx >= 0 ? key.slice(0, sepIdx) : key;
+          if (expanded.has(entryId) && tags.has(entryId)) {
+            next.add(key);
+          } else {
+            changed = true;
+          }
+        }
+        if (changed) {
+          this.collapsedCodeKeys.set(next);
+        }
+      });
+    });
+  }
 
   readonly allVisibleExpanded = computed(() => {
     const list = this.items();
