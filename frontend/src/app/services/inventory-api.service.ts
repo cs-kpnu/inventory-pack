@@ -1,9 +1,14 @@
 import { inject, Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { catchError, map, Observable, of } from 'rxjs';
 import {
   CreateInventorySessionRequest,
+  InventoryItemTagsResponse,
+  InventoryReconciliationListResponse,
+  InventoryScanFeedResponse,
   InventorySessionDetailDto,
+  InventorySessionItemsQuery,
+  InventorySessionScansQuery,
   InventorySessionSummaryDto,
   RecordInventoryScanRequest,
   RecordInventoryScanResponse,
@@ -12,6 +17,24 @@ import {
 export interface MvoSummaryDto {
   mvo: string;
   ledgerEntryCount: number;
+}
+
+function appendListParams(
+  params: HttpParams,
+  key: string,
+  values?: readonly string[],
+): HttpParams {
+  if (!values) {
+    return params;
+  }
+  let next = params;
+  for (const raw of values) {
+    const trimmed = raw.trim();
+    if (trimmed) {
+      next = next.append(key, trimmed);
+    }
+  }
+  return next;
 }
 
 @Injectable({
@@ -27,6 +50,52 @@ export class InventoryApiService {
 
   getSession(id: string): Observable<InventorySessionDetailDto> {
     return this.http.get<InventorySessionDetailDto>(`${this.baseUrl}/${id}`);
+  }
+
+  getSessionItems(
+    sessionId: string,
+    query: InventorySessionItemsQuery = {},
+  ): Observable<InventoryReconciliationListResponse> {
+    let params = new HttpParams();
+    const search = query.search?.trim();
+    if (search) params = params.set('search', search);
+    if (query.status && query.status !== 'all') params = params.set('status', query.status);
+    params = appendListParams(params, 'mvo', query.mvo);
+    params = appendListParams(params, 'subaccount', query.subaccount);
+    if (query.sortBy) params = params.set('sortBy', query.sortBy);
+    if (query.sortDir) params = params.set('sortDir', query.sortDir);
+    if (query.page !== undefined) params = params.set('page', String(query.page));
+    if (query.pageSize !== undefined) params = params.set('pageSize', String(query.pageSize));
+    return this.http.get<InventoryReconciliationListResponse>(
+      `${this.baseUrl}/${sessionId}/items`,
+      { params },
+    );
+  }
+
+  getItemTags(sessionId: string, ledgerEntryId: string): Observable<InventoryItemTagsResponse> {
+    return this.http.get<InventoryItemTagsResponse>(
+      `${this.baseUrl}/${sessionId}/items/${ledgerEntryId}/tags`,
+    );
+  }
+
+  getSessionScans(
+    sessionId: string,
+    query: InventorySessionScansQuery = {},
+  ): Observable<InventoryScanFeedResponse> {
+    let params = new HttpParams();
+    const search = query.search?.trim();
+    if (search) params = params.set('search', search);
+    if (query.outcome && query.outcome !== 'all') params = params.set('outcome', query.outcome);
+    params = appendListParams(params, 'scanner', query.scanner);
+    params = appendListParams(params, 'mvo', query.mvo);
+    params = appendListParams(params, 'subaccount', query.subaccount);
+    if (query.sortBy) params = params.set('sortBy', query.sortBy);
+    if (query.sortDir) params = params.set('sortDir', query.sortDir);
+    if (query.page !== undefined) params = params.set('page', String(query.page));
+    if (query.pageSize !== undefined) params = params.set('pageSize', String(query.pageSize));
+    return this.http.get<InventoryScanFeedResponse>(`${this.baseUrl}/${sessionId}/scans`, {
+      params,
+    });
   }
 
   createSession(request: CreateInventorySessionRequest): Observable<InventorySessionSummaryDto> {
