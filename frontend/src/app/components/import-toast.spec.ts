@@ -87,7 +87,7 @@ describe('Toast & Excel Import', () => {
     expect(toast.toasts().length).toBe(0);
   });
 
-  it('ToastService and ToastContainer support warning toasts with auto-dismiss, hover pause/resume, and onAction callbacks', () => {
+  it('ToastService and ToastContainer support warning toasts with independent hover/focus pause, eviction priority, and onAction callbacks', () => {
     vi.useFakeTimers();
     TestBed.configureTestingModule({
       imports: [ToastContainer],
@@ -99,7 +99,7 @@ describe('Toast & Excel Import', () => {
     const onAction = vi.fn();
 
     const fixture = TestBed.createComponent(ToastContainer);
-    const id = toast.showWarning({
+    toast.showWarning({
       title: 'Скан поза межами',
       detail: 'Усього: 2',
       actionLabel: 'У стрічку →',
@@ -112,11 +112,19 @@ describe('Toast & Excel Import', () => {
     expect(item.className).toContain('border-amber-500/50');
     expect(item.querySelector('svg[lucideAlertTriangle]')).not.toBeNull();
 
-    // Hover pauses auto-dismiss, mouseleave resumes it
+    // Hover + focus pause independently: mouseleave while still focused keeps toast paused until focusout
     vi.advanceTimersByTime(2000);
     item.dispatchEvent(new MouseEvent('mouseenter'));
+    item.dispatchEvent(new FocusEvent('focusin'));
+    item.dispatchEvent(new MouseEvent('mouseleave'));
     vi.advanceTimersByTime(5000);
     expect(toast.toasts().length).toBe(1);
+
+    // Focusout resumes remaining timer (~2000ms), then mouseenter re-pauses before clicking action
+    item.dispatchEvent(new FocusEvent('focusout', { relatedTarget: document.body }));
+    vi.advanceTimersByTime(1000);
+    expect(toast.toasts().length).toBe(1);
+    item.dispatchEvent(new MouseEvent('mouseenter'));
 
     // Clicking callback action dismisses toast and invokes onAction without navigating
     const actionBtn = item.querySelector('[data-toast-action]') as HTMLButtonElement;
@@ -126,10 +134,30 @@ describe('Toast & Excel Import', () => {
     expect(navSpy).not.toHaveBeenCalled();
     expect(toast.toasts().length).toBe(0);
 
-    // Auto-dismisses after durationMs when not paused
+    // Eviction priority: oldest success is evicted before warning, warning before error
+    toast.showError({ title: 'E1' });
+    toast.showWarning({ title: 'W1', durationMs: 7000 });
+    toast.showSuccess({ title: 'S1', durationMs: 5000 });
+    toast.showSuccess({ title: 'S2', durationMs: 5000 });
+    expect(toast.toasts().map((t) => t.title)).toEqual(['S2', 'W1', 'E1']);
+
+    toast.showWarning({ title: 'W2', durationMs: 7000 });
+    expect(toast.toasts().map((t) => t.title)).toEqual(['W2', 'W1', 'E1']);
+
+    toast.showWarning({ title: 'W3', durationMs: 7000 });
+    expect(toast.toasts().map((t) => t.title)).toEqual(['W3', 'W2', 'E1']);
+
+    // Hover mouseleave resumes auto-dismiss cleanly
+    toast.clearAll();
     toast.showWarning({ title: 'Сесію завершено', durationMs: 3000 });
-    expect(toast.toasts()[0].id).toBeGreaterThan(id);
-    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+    const wItem = fixture.nativeElement.querySelector('[data-toast-item]') as HTMLElement;
+    vi.advanceTimersByTime(1000);
+    wItem.dispatchEvent(new MouseEvent('mouseenter'));
+    vi.advanceTimersByTime(5000);
+    expect(toast.toasts().length).toBe(1);
+    wItem.dispatchEvent(new MouseEvent('mouseleave'));
+    vi.advanceTimersByTime(2100);
     expect(toast.toasts().length).toBe(0);
   });
 

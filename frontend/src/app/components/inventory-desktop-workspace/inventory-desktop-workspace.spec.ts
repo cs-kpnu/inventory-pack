@@ -6,7 +6,7 @@ import { vi } from 'vitest';
 import { InventoryDesktopWorkspace } from './inventory-desktop-workspace';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ReportsApiService } from '../../services/reports-api.service';
-import { ToastService } from '../../services/toast.service';
+import { ToastInput, ToastService } from '../../services/toast.service';
 import {
   makeItemTagsResponse,
   makeReconciliationItem,
@@ -53,9 +53,11 @@ describe('InventoryDesktopWorkspace', () => {
         totalScans: 3, matchedScans: 2, outOfScopeScans: 1, registeredInScopeAssets: 4,
       }),
     );
-    const showSuccess = vi.fn();
-    const showWarning = vi.fn();
-    const showError = vi.fn();
+    let nextToastId = 10;
+    const showSuccess = vi.fn((_input: ToastInput) => ++nextToastId);
+    const showWarning = vi.fn((_input: ToastInput) => ++nextToastId);
+    const showError = vi.fn((_input: Omit<ToastInput, 'durationMs'>) => ++nextToastId);
+    const dismiss = vi.fn();
 
     TestBed.configureTestingModule({
       imports: [InventoryDesktopWorkspace],
@@ -67,7 +69,7 @@ describe('InventoryDesktopWorkspace', () => {
           useValue: { getSessionItems, getSessionScans, getItemTags, recordScan, completeSession },
         },
         { provide: ReportsApiService, useValue: { downloadSessionReport: vi.fn().mockReturnValue(of('r.xlsx')) } },
-        { provide: ToastService, useValue: { showSuccess, showWarning, showError } },
+        { provide: ToastService, useValue: { showSuccess, showWarning, showError, dismiss } },
       ],
     });
 
@@ -95,6 +97,7 @@ describe('InventoryDesktopWorkspace', () => {
         showSuccess,
         showWarning,
         showError,
+        dismiss,
       },
     };
   }
@@ -541,7 +544,8 @@ describe('InventoryDesktopWorkspace', () => {
     expect(component.flashedIds().has('entry-1')).toBe(true);
   });
 
-  it('supports right-click context menus with clipboard copy and "Показати у «Звірці»" auto-expand', async () => {
+  it('supports right-click context menus with clipboard copy, "Показати у «Звірці»" auto-expand, and scroll close', async () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -554,66 +558,127 @@ describe('InventoryDesktopWorkspace', () => {
       mvo: ['Іванчук М.І.'],
       subaccount: ['1014'],
     });
-    const el = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(fixture.nativeElement);
 
-    // Right-click scan feed row -> copy code
-    const feedRow = el.querySelector<HTMLElement>('[data-scan-feed-row]')!;
-    feedRow.dispatchEvent(
-      new MouseEvent('contextmenu', { clientX: 120, clientY: 140, bubbles: true, cancelable: true }),
-    );
-    fixture.detectChanges();
-    expect(el.querySelector('[data-detail-context-menu]')).not.toBeNull();
+    try {
+      const el = fixture.nativeElement as HTMLElement;
 
-    el.querySelector<HTMLButtonElement>('[data-ctx-copy-code]')!.click();
-    fixture.detectChanges();
-    await Promise.resolve();
-    expect(writeText).toHaveBeenCalledWith('10140001');
-    expect(spies.showSuccess).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Код скопійовано', detail: '10140001' }),
-    );
-    expect(el.querySelector('[data-detail-context-menu]')).toBeNull();
+      // Right-click scan feed row -> copy code
+      const feedRow = el.querySelector<HTMLElement>('[data-scan-feed-row]')!;
+      feedRow.dispatchEvent(
+        new MouseEvent('contextmenu', { clientX: 120, clientY: 140, bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(el.querySelector('[data-detail-context-menu]')).not.toBeNull();
 
-    // Right-click again -> Показати у «Звірці» resets conflicting filters, sets search, and auto-expands entry-1
-    feedRow.dispatchEvent(
-      new MouseEvent('contextmenu', { clientX: 120, clientY: 140, bubbles: true, cancelable: true }),
-    );
-    fixture.detectChanges();
-    el.querySelector<HTMLButtonElement>('[data-ctx-show-in-reconciliation]')!.click();
-    fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[data-ctx-copy-code]')!.click();
+      fixture.detectChanges();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(writeText).toHaveBeenCalledWith('10140001');
+      expect(spies.showSuccess).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Код скопійовано', detail: '10140001' }),
+      );
+      expect(el.querySelector('[data-detail-context-menu]')).toBeNull();
 
-    expect(component.tab()).toBe('reconciliation');
-    expect(component.queryState()).toMatchObject({
-      tab: 'reconciliation',
-      status: 'all',
-      mvo: [],
-      subaccount: [],
-      search: '10140001',
-    });
-    expect(component.expandedIds().has('entry-1')).toBe(true);
-    expect(spies.getItemTags).toHaveBeenCalledWith('session-1', 'entry-1');
+      // Right-click again -> Показати у «Звірці» resets conflicting filters, sets search, and auto-expands entry-1
+      feedRow.dispatchEvent(
+        new MouseEvent('contextmenu', { clientX: 120, clientY: 140, bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[data-ctx-show-in-reconciliation]')!.click();
+      fixture.detectChanges();
 
-    // Context menu closes on table scroll and Escape
-    const recRow = el.querySelector<HTMLElement>('[data-reconciliation-row]')!;
-    recRow.dispatchEvent(
-      new MouseEvent('contextmenu', { clientX: 90, clientY: 110, bubbles: true, cancelable: true }),
-    );
-    fixture.detectChanges();
-    expect(el.querySelector('[data-detail-context-menu]')).not.toBeNull();
-    el.querySelector<HTMLElement>('[data-reconciliation-table-area]')!.dispatchEvent(new Event('scroll'));
-    fixture.detectChanges();
-    expect(el.querySelector('[data-detail-context-menu]')).toBeNull();
+      expect(component.tab()).toBe('reconciliation');
+      expect(component.queryState()).toMatchObject({
+        tab: 'reconciliation',
+        status: 'all',
+        mvo: [],
+        subaccount: [],
+        search: '10140001',
+      });
+      expect(component.expandedIds().has('entry-1')).toBe(true);
+      expect(spies.getItemTags).toHaveBeenCalledWith('session-1', 'entry-1');
+
+      // Context menu closes on table scroll via capture-phase listener
+      const recRow = el.querySelector<HTMLElement>('[data-reconciliation-row]')!;
+      recRow.dispatchEvent(
+        new MouseEvent('contextmenu', { clientX: 90, clientY: 110, bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(el.querySelector('[data-detail-context-menu]')).not.toBeNull();
+      el.querySelector<HTMLElement>('[data-reconciliation-table-area]')!.dispatchEvent(new Event('scroll'));
+      fixture.detectChanges();
+      expect(el.querySelector('[data-detail-context-menu]')).toBeNull();
+    } finally {
+      fixture.nativeElement.remove();
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      } else {
+        delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+      }
+    }
   });
 
-  it('runs non-overlapping visibility-aware 3s silent polling, flashes updated rows, toasts out-of-scope deltas, and handles remote completion', () => {
+  it('establishes outOfScopeScans baseline, replaces stacking warning toasts, opens filtered feed, and dismisses on destroy', () => {
+    vi.useFakeTimers();
+    const { fixture, component, spies } = setup();
+
+    // Initial load has outOfScopeScans=1 -> NEVER fires warning toast
+    expect(spies.showWarning).not.toHaveBeenCalled();
+
+    // First silent increase fires warning toast
+    spies.getSessionItems.mockReturnValueOnce(
+      of(makeReconciliationResponse({ session: makeSessionProgress({ outOfScopeScans: 2 }) })),
+    );
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+    expect(spies.showWarning).toHaveBeenCalledTimes(1);
+    const firstToastId = spies.showWarning.mock.results[0].value as number;
+
+    // Second consecutive silent increase dismisses previous warning toast before pushing updated one
+    spies.getSessionItems.mockReturnValueOnce(
+      of(makeReconciliationResponse({ session: makeSessionProgress({ outOfScopeScans: 3 }) })),
+    );
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+    expect(spies.dismiss).toHaveBeenCalledWith(firstToastId);
+    expect(spies.showWarning).toHaveBeenCalledTimes(2);
+    const secondToastId = spies.showWarning.mock.results[1].value as number;
+
+    // Clicking action switches to Стрічка with outcome=outofscope and clears filters
+    spies.showWarning.mock.calls[1][0].onAction?.();
+    fixture.detectChanges();
+    expect(component.queryState()).toMatchObject({
+      tab: 'feed',
+      outcome: 'outofscope',
+      search: '',
+      mvo: [],
+      subaccount: [],
+    });
+
+    // Another warning toast is dismissed on component destroy and stale closure becomes no-op
+    spies.getSessionScans.mockReturnValueOnce(
+      of(makeScanFeedResponse({ session: makeSessionProgress({ outOfScopeScans: 4 }) })),
+    );
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+    const thirdToastId = spies.showWarning.mock.results[2].value as number;
+    expect(thirdToastId).toBeGreaterThan(secondToastId);
+
+    const thirdAction = spies.showWarning.mock.calls[2][0].onAction;
+    fixture.destroy();
+    expect(spies.dismiss).toHaveBeenCalledWith(thirdToastId);
+    const navCallsBefore = spies.navigateSpy.mock.calls.length;
+    thirdAction?.();
+    expect(spies.navigateSpy).toHaveBeenCalledTimes(navCallsBefore);
+  });
+
+  it('runs non-overlapping 3s silent polling, replays repeat row flashes, and dedupes mismatched /tags fetches', () => {
     vi.useFakeTimers();
     const { fixture, component, spies } = setup();
     const el = fixture.nativeElement as HTMLElement;
 
-    // Initial load has outOfScopeScans=1 -> NEVER fires warning toast or row flash
-    expect(spies.showWarning).not.toHaveBeenCalled();
     expect(component.flashedIds().size).toBe(0);
-
-    // Expand entry-1 so we verify silent poll refetches tags ONLY when counts change
     el.querySelector<HTMLElement>('[data-reconciliation-row]')!.click();
     fixture.detectChanges();
     expect(spies.getItemTags).toHaveBeenCalledTimes(1);
@@ -624,103 +689,171 @@ describe('InventoryDesktopWorkspace', () => {
     vi.advanceTimersByTime(3000);
     expect(spies.getSessionItems).toHaveBeenCalledTimes(2);
     expect(component.store.loading()).toBe(false);
-
     vi.advanceTimersByTime(6000);
     expect(spies.getSessionItems).toHaveBeenCalledTimes(2);
 
-    // Resolving poll with increased scannedTagCount & outOfScopeScans flashes row, refetches stale tags, and shows warning toast
-    slowPoll$.next(
-      makeReconciliationResponse({
-        session: makeSessionProgress({ matchedScans: 3, outOfScopeScans: 2, totalScans: 5 }),
-        items: [
-          makeReconciliationItem({
-            status: 'Found',
-            scannedTagCount: 2,
-            codes: [
-              {
-                codeGroupId: 'cg-1',
-                code: '10140001',
-                registeredTagCount: 2,
-                scannedTagCount: 2,
-                sourceRowCount: 1,
-              },
-            ],
-          }),
-        ],
-      }),
-    );
+    // Resolving with increased scannedTagCount flashes row and fetches /tags once
+    const updatedResp = makeReconciliationResponse({
+      items: [
+        makeReconciliationItem({
+          status: 'Partial',
+          registeredTagCount: 3,
+          scannedTagCount: 2,
+          codes: [
+            {
+              codeGroupId: 'cg-1',
+              code: '10140001',
+              registeredTagCount: 3,
+              scannedTagCount: 2,
+              sourceRowCount: 1,
+            },
+          ],
+        }),
+      ],
+    });
+    // Return stale/mismatched 200 /tags payload to verify signature dedupe prevents 3s refetch loop
+    spies.getItemTags.mockReturnValue(of(makeItemTagsResponse()));
+    slowPoll$.next(updatedResp);
     slowPoll$.complete();
     fixture.detectChanges();
 
     expect(component.flashedIds().has('entry-1')).toBe(true);
     expect(spies.getItemTags).toHaveBeenCalledTimes(2);
-    expect(spies.showWarning).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actionLabel: 'У стрічку →',
-        onAction: expect.any(Function),
-      }),
+
+    // Rapid repeat scan within 1200ms replays flash (removes then re-adds after 1 frame)
+    spies.getSessionItems.mockReturnValueOnce(
+      of(
+        makeReconciliationResponse({
+          items: [
+            makeReconciliationItem({
+              status: 'Found',
+              registeredTagCount: 3,
+              scannedTagCount: 3,
+              codes: [
+                {
+                  codeGroupId: 'cg-1',
+                  code: '10140001',
+                  registeredTagCount: 3,
+                  scannedTagCount: 3,
+                  sourceRowCount: 1,
+                },
+              ],
+            }),
+          ],
+        }),
+      ),
     );
-
-    // Row flash clears after 1200ms
-    vi.advanceTimersByTime(1250);
+    component.onScanRecorded();
     fixture.detectChanges();
+    expect(component.flashedIds().has('entry-1')).toBe(false);
+    vi.advanceTimersByTime(20);
+    expect(component.flashedIds().has('entry-1')).toBe(true);
+    expect(spies.getItemTags).toHaveBeenCalledTimes(3);
+
+    // Subsequent 3s poll with identical signature does NOT re-fetch /tags even though payload is mismatched
+    spies.getSessionItems.mockReturnValueOnce(
+      of(
+        makeReconciliationResponse({
+          items: [
+            makeReconciliationItem({
+              status: 'Found',
+              registeredTagCount: 3,
+              scannedTagCount: 3,
+              codes: [
+                {
+                  codeGroupId: 'cg-1',
+                  code: '10140001',
+                  registeredTagCount: 3,
+                  scannedTagCount: 3,
+                  sourceRowCount: 1,
+                },
+              ],
+            }),
+          ],
+        }),
+      ),
+    );
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+    expect(spies.getItemTags).toHaveBeenCalledTimes(3);
     expect(component.flashedIds().size).toBe(0);
+  });
 
-    // Clicking warning toast action switches to Стрічка with outcome=outofscope
-    const warningArg = spies.showWarning.mock.calls[0][0] as { onAction: () => void };
-    warningArg.onAction();
-    fixture.detectChanges();
-    expect(component.queryState()).toMatchObject({
-      tab: 'feed',
-      outcome: 'outofscope',
-      search: '',
-      mvo: [],
-      subaccount: [],
-    });
+  it('pauses silent polling when tab is hidden and triggers immediate silent refresh on visibility resume', () => {
+    vi.useFakeTimers();
+    const { fixture, spies } = setup();
+    const callsBeforeHide = spies.getSessionItems.mock.calls.length;
 
-    // Hidden tab pauses polling; returning to visible triggers immediate silent refresh
-    const scansBeforeHide = spies.getSessionScans.mock.calls.length;
     try {
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
       vi.advanceTimersByTime(9000);
-      expect(spies.getSessionScans).toHaveBeenCalledTimes(scansBeforeHide);
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(callsBeforeHide);
 
-      // Open scan modal & complete dialog, then resume visibility with remote Completed status
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      fixture.detectChanges();
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(callsBeforeHide + 1);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
+  });
+
+  it('handles remote completion (closes modals, focuses Export, 7s warning toast, stops polling) and clears modals on silent 404', async () => {
+    vi.useFakeTimers();
+    const { fixture, component, spies } = setup();
+    document.body.appendChild(fixture.nativeElement);
+
+    try {
+      const el = fixture.nativeElement as HTMLElement;
       component.openScanModal();
       component.openCompleteDialog();
       fixture.detectChanges();
-      expect(component.scanModalOpen()).toBe(true);
-      expect(component.completeDialogOpen()).toBe(true);
 
-      spies.getSessionScans.mockReturnValueOnce(
+      spies.getSessionItems.mockReturnValueOnce(
         of(
-          makeScanFeedResponse({
+          makeReconciliationResponse({
             session: makeSessionProgress({
               status: 'Completed',
               completedAt: '2026-12-26T12:00:00Z',
-              outOfScopeScans: 2,
             }),
           }),
         ),
       );
-      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(3000);
       fixture.detectChanges();
+
+      expect(component.scanModalOpen()).toBe(false);
+      expect(component.completeDialogOpen()).toBe(false);
+      expect(spies.showWarning).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Сесію завершено', durationMs: 7000 }),
+      );
+      const directExportBtn = el.querySelector<HTMLButtonElement>('[data-direct-export-btn]')!;
+      expect(document.activeElement).toBe(directExportBtn);
+
+      // No further polling after Completed
+      const callsAfterComplete = spies.getSessionItems.mock.calls.length;
+      vi.advanceTimersByTime(9000);
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(callsAfterComplete);
+
+      // Silent 404 on a fresh Open session also clears modal flags
+      fixture.componentRef.setInput('sessionId', 'session-2');
+      spies.getSessionItems.mockReturnValueOnce(of(makeReconciliationResponse()));
+      fixture.detectChanges();
+      component.openScanModal();
+      fixture.detectChanges();
+      expect(component.scanModalOpen()).toBe(true);
+
+      spies.getSessionItems.mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status: 404 })),
+      );
+      vi.advanceTimersByTime(3000);
+      fixture.detectChanges();
+      expect(component.store.notFound()).toBe(true);
+      expect(component.scanModalOpen()).toBe(false);
     } finally {
-      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      fixture.nativeElement.remove();
     }
-
-    expect(spies.getSessionScans).toHaveBeenCalledTimes(scansBeforeHide + 1);
-    expect(component.scanModalOpen()).toBe(false);
-    expect(component.completeDialogOpen()).toBe(false);
-    expect(spies.showWarning).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: 'Сесію завершено' }),
-    );
-
-    // No further polling after Completed
-    vi.advanceTimersByTime(9000);
-    expect(spies.getSessionScans).toHaveBeenCalledTimes(scansBeforeHide + 1);
   });
 
   it('cancels in-flight silent poll when a user filter fetch starts so stale poll cannot clobber it', () => {

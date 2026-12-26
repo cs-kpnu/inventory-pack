@@ -182,4 +182,72 @@ describe('InventoryScanModal', () => {
       trigger.remove();
     }
   });
+
+  it('clears stale USB error on tab switch, blocks switching while submitting, auto-resets camera reticleFlash, traps Tab, and maps 404', async () => {
+    vi.useFakeTimers();
+    const pending$ = new Subject<RecordInventoryScanResponse>();
+    const recordScan = vi
+      .fn()
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })))
+      .mockReturnValueOnce(pending$)
+      .mockReturnValue(of(makeScanResponse('Matched')));
+    const { fixture, component } = setup(recordScan);
+
+    try {
+      const el = fixture.nativeElement as HTMLElement;
+      const dialog = el.querySelector<HTMLElement>('[role="dialog"]')!;
+
+      // 404 shows helpful error, and switching to camera clears stale banner + leaves reticle neutral
+      component.onPayloadInput(VALID_PAYLOAD);
+      component.submitManual(new Event('submit'));
+      fixture.detectChanges();
+      expect(el.querySelector('[data-scan-feedback="Error"]')?.textContent).toContain('не зареєстровано');
+      expect(component.reticleFlash()).toBeNull();
+
+      el.querySelector<HTMLButtonElement>('[data-scan-tab="camera"]')!.click();
+      fixture.detectChanges();
+      expect(el.querySelector('[data-scan-feedback]')).toBeNull();
+      expect(component.reticleFlash()).toBeNull();
+
+      // In-flight request blocks switching tabs until resolved
+      component.onCameraScan(VALID_PAYLOAD);
+      fixture.detectChanges();
+      const usbTab = el.querySelector<HTMLButtonElement>('[data-scan-tab="usb"]')!;
+      expect(usbTab.disabled).toBe(true);
+      component.switchTab('usb');
+      expect(component.activeTab()).toBe('camera');
+
+      // Resolving camera scan flashes reticle emerald and auto-resets after 1000ms
+      pending$.next(makeScanResponse('Matched'));
+      pending$.complete();
+      fixture.detectChanges();
+      expect(component.reticleFlash()).toBe('emerald');
+      vi.advanceTimersByTime(1000);
+      expect(component.reticleFlash()).toBeNull();
+
+      // Switch back to USB and verify Tab / Shift+Tab focus trap wraps cleanly skipping tabindex="-1"
+      component.switchTab('usb');
+      fixture.detectChanges();
+      const closeBtn = el.querySelector<HTMLButtonElement>('[data-scan-modal-close]')!;
+      const doneBtn = el.querySelector<HTMLButtonElement>('[data-scan-modal-done]')!;
+
+      doneBtn.focus();
+      const tabEv = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      dialog.dispatchEvent(tabEv);
+      expect(tabEv.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(closeBtn);
+
+      const shiftTabEv = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      dialog.dispatchEvent(shiftTabEv);
+      expect(shiftTabEv.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(doneBtn);
+    } finally {
+      fixture.nativeElement.remove();
+    }
+  });
 });

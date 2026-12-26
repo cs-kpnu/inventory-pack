@@ -195,5 +195,37 @@ describe('InventoryReconciliationTable', () => {
       code: '10140001',
       payload: 'UA1:11111111222233334444555566667777',
     });
+
+    // Collapsed Unlabeled (0-tag) row omits expand action, while expanded Unlabeled row allows collapse
+    ctxSpy.mockClear();
+    fixture.componentRef.setInput('items', [
+      makeReconciliationItem({
+        ledgerEntryId: 'e-unlabeled',
+        status: 'Unlabeled',
+        registeredTagCount: 0,
+        scannedTagCount: 0,
+      }),
+    ]);
+    fixture.componentRef.setInput('expandedIds', new Set<string>());
+    fixture.detectChanges();
+    el.querySelector<HTMLElement>('[data-reconciliation-row]')!.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 50, clientY: 50, bubbles: true, cancelable: true }),
+    );
+    expect(ctxSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        target: expect.objectContaining({ kind: 'ledgerEntry', expandable: false }),
+      }),
+    );
+
+    fixture.componentRef.setInput('expandedIds', new Set(['e-unlabeled']));
+    fixture.detectChanges();
+    el.querySelector<HTMLElement>('[data-reconciliation-row]')!.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 50, clientY: 50, bubbles: true, cancelable: true }),
+    );
+    expect(ctxSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        target: expect.objectContaining({ kind: 'ledgerEntry', expandable: true, expanded: true }),
+      }),
+    );
   });
 });
