@@ -157,4 +157,43 @@ describe('InventoryReconciliationTable', () => {
     el.querySelector<HTMLButtonElement>('[data-retry-tags-btn]')!.click();
     expect(retrySpy).toHaveBeenCalledWith('entry-1');
   });
+
+  it('emits rowContextMenu for all 3 levels and applies animate-row-flash to flashedIds', () => {
+    const fixture = TestBed.createComponent(InventoryReconciliationTable);
+    const ctxSpy = vi.fn();
+    fixture.componentInstance.rowContextMenu.subscribe(ctxSpy);
+    fixture.componentRef.setInput('items', [makeReconciliationItem()]);
+    fixture.componentRef.setInput('expandedIds', new Set(['entry-1']));
+    fixture.componentRef.setInput('flashedIds', new Set(['entry-1']));
+    fixture.componentRef.setInput(
+      'tagsByEntryId',
+      new Map<string, InventoryItemTagsState>([
+        ['entry-1', { loading: false, error: null, data: makeItemTagsResponse() }],
+      ]),
+    );
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const row = el.querySelector<HTMLElement>('[data-reconciliation-row]')!;
+    expect(row.classList.contains('animate-row-flash')).toBe(true);
+
+    row.dispatchEvent(new MouseEvent('contextmenu', { clientX: 100, clientY: 120, bubbles: true, cancelable: true }));
+    el.querySelector<HTMLElement>('[data-code-group-header]')!.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 140, clientY: 180, bubbles: true, cancelable: true }),
+    );
+    el.querySelector<HTMLElement>('[data-tag-row]')!.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 160, clientY: 220, bubbles: true, cancelable: true }),
+    );
+
+    expect(ctxSpy.mock.calls.map((c) => c[0].target.kind)).toEqual([
+      'ledgerEntry',
+      'codeGroup',
+      'asset',
+    ]);
+    expect(ctxSpy.mock.calls[2][0].target).toMatchObject({
+      kind: 'asset',
+      code: '10140001',
+      payload: 'UA1:11111111222233334444555566667777',
+    });
+  });
 });

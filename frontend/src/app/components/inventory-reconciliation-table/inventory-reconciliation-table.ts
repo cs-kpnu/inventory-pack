@@ -7,11 +7,16 @@ import {
   LucideChevronUp,
 } from '@lucide/angular';
 import {
+  InventoryItemCodeTagsDto,
   InventoryItemTagsState,
   InventoryReconciliationItemDto,
   InventoryReconciliationSortBy,
   InventorySortDirection,
 } from '../../models/inventory.model';
+import {
+  InventoryContextMenuRequest,
+  resolveRowContextMenuPos,
+} from '../inventory-detail-context-menu/inventory-detail-context-menu';
 
 interface ReconciliationColumn {
   readonly key: InventoryReconciliationSortBy;
@@ -86,12 +91,15 @@ export class InventoryReconciliationTable {
   readonly sortBy = input<InventoryReconciliationSortBy>('status');
   readonly sortDir = input<InventorySortDirection>('asc');
   readonly expandedIds = input<ReadonlySet<string>>(new Set());
+  readonly flashedIds = input<ReadonlySet<string>>(new Set());
   readonly tagsByEntryId = input<ReadonlyMap<string, InventoryItemTagsState>>(new Map());
 
   readonly sortChange = output<InventoryReconciliationSortBy>();
   readonly toggleExpand = output<string>();
   readonly toggleExpandAll = output<void>();
   readonly retryTags = output<string>();
+  readonly rowContextMenu = output<InventoryContextMenuRequest>();
+  readonly tableScroll = output<void>();
 
   readonly columns = RECONCILIATION_COLUMNS;
   private readonly collapsedCodeKeys = signal<ReadonlySet<string>>(new Set());
@@ -144,6 +152,10 @@ export class InventoryReconciliationTable {
     return this.expandedIds().has(entryId);
   }
 
+  isFlashed(entryId: string): boolean {
+    return this.flashedIds().has(entryId);
+  }
+
   tagsStateFor(entryId: string): InventoryItemTagsState | undefined {
     return this.tagsByEntryId().get(entryId);
   }
@@ -173,6 +185,38 @@ export class InventoryReconciliationTable {
       return;
     }
     this.toggleExpand.emit(entryId);
+  }
+
+  onEntryContextMenu(event: MouseEvent, item: InventoryReconciliationItemDto): void {
+    const code = item.codes[0]?.code ?? null;
+    const expandable = item.codes.length > 0;
+    if (!code && !expandable) {
+      return;
+    }
+    const pos = resolveRowContextMenuPos(event);
+    if (!pos) return;
+    this.rowContextMenu.emit({
+      ...pos,
+      target: {
+        kind: 'ledgerEntry',
+        ledgerEntryId: item.ledgerEntryId,
+        code,
+        expanded: this.isExpanded(item.ledgerEntryId),
+        expandable,
+      },
+    });
+  }
+
+  onCodeContextMenu(event: MouseEvent, code: InventoryItemCodeTagsDto): void {
+    const pos = resolveRowContextMenuPos(event);
+    if (!pos) return;
+    this.rowContextMenu.emit({ ...pos, target: { kind: 'codeGroup', code: code.code } });
+  }
+
+  onAssetContextMenu(event: MouseEvent, code: string, payload: string): void {
+    const pos = resolveRowContextMenuPos(event);
+    if (!pos) return;
+    this.rowContextMenu.emit({ ...pos, target: { kind: 'asset', code, payload } });
   }
 
   remainingCodesTooltip(item: InventoryReconciliationItemDto): string {

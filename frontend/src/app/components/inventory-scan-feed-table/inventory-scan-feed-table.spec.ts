@@ -46,4 +46,30 @@ describe('InventoryScanFeedTable', () => {
     fixture.detectChanges();
     expect(th.getAttribute('aria-sort')).toBe('ascending');
   });
+
+  it('emits rowContextMenu on right-click of a scan feed row', () => {
+    const fixture = TestBed.createComponent(InventoryScanFeedTable);
+    const ctxSpy = vi.fn();
+    fixture.componentInstance.rowContextMenu.subscribe(ctxSpy);
+    fixture.componentRef.setInput('items', [makeScanFeedItem()]);
+    fixture.detectChanges();
+
+    const row = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      '[data-scan-feed-row]',
+    )!;
+    row.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 200, clientY: 150, bubbles: true, cancelable: true }),
+    );
+    expect(ctxSpy).toHaveBeenCalledWith({
+      x: 200,
+      y: 150,
+      target: {
+        kind: 'scanFeed',
+        ledgerEntryId: 'entry-1',
+        outcome: 'Matched',
+        code: '10140001',
+        payload: 'UA1:11111111222233334444555566667777',
+      },
+    });
+  });
 });
