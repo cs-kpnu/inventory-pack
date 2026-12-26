@@ -49,6 +49,8 @@ import { InventorySessionInfoPopover } from '../inventory-session-info-popover/i
 import { MultiSelect, MultiSelectOption } from '../multi-select/multi-select';
 import { TablePagination } from '../table-pagination/table-pagination';
 import { TableErrorState, TableSkeleton } from '../table-states/table-states';
+import { copyTextToClipboard } from '../../utils/clipboard.util';
+import { getEnabledMenuItems, handleMenuNavKeydown } from '../../utils/menu-nav.util';
 import {
   areWorkspaceStatesEqual,
   createDefaultWorkspaceState,
@@ -68,9 +70,11 @@ interface FilterChip {
   readonly remove: () => void;
 }
 
+interface WorkspaceContextMenuState extends InventoryContextMenuRequest {
+  readonly returnFocusTo: HTMLElement | null;
+}
+
 const SEARCH_DEBOUNCE_MS = 200;
-const CONTEXT_MENU_WIDTH = 248;
-const CONTEXT_MENU_HEIGHT = 200;
 
 const REC_STATUS_OPTIONS: readonly {
   value: InventoryReconciliationStatusFilter;
@@ -146,11 +150,9 @@ function mergeFacetOptions(
   host: {
     class: 'relative flex-1 flex min-h-0 bg-white',
     '(document:click)': 'onDocumentClick($event)',
-    '(document:contextmenu)': 'onDocumentContextMenu($event)',
     '(document:keydown.escape)': 'onEscape($event)',
     '(document:visibilitychange)': 'onVisibilityChange()',
     '(window:resize)': 'onWindowResize()',
-    '(window:scroll)': 'closeContextMenu(false)',
   },
 })
 export class InventoryDesktopWorkspace {
@@ -182,7 +184,7 @@ export class InventoryDesktopWorkspace {
   readonly exportDialogOpen = signal(false);
   readonly completeDialogOpen = signal(false);
   readonly completeReturnFocus = signal<HTMLElement | null>(null);
-  readonly contextMenu = signal<InventoryContextMenuRequest | null>(null);
+  readonly contextMenu = signal<WorkspaceContextMenuState | null>(null);
 
   readonly expandedIds = this.store.expandedIds.asReadonly();
   readonly flashedIds = this.store.flashedIds.asReadonly();
@@ -191,21 +193,10 @@ export class InventoryDesktopWorkspace {
   private readonly reloadTick = signal(0);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private exportReturnFocus: HTMLElement | null = null;
-  private contextMenuReturnFocus: HTMLElement | null = null;
+  private activeOutOfScopeToastId: number | null = null;
+  private destroyed = false;
   private wasLgViewport = typeof window === 'undefined' || window.innerWidth >= 1024;
   private lastSessionId: string | null = null;
-
-  readonly clampedContextMenu = computed(() => {
-    const menu = this.contextMenu();
-    if (!menu) return null;
-    const maxW = typeof window !== 'undefined' ? window.innerWidth : 1280;
-    const maxH = typeof window !== 'undefined' ? window.innerHeight : 800;
-    return {
-      left: Math.max(8, Math.min(menu.x, maxW - CONTEXT_MENU_WIDTH)),
-      top: Math.max(8, Math.min(menu.y, maxH - CONTEXT_MENU_HEIGHT)),
-      target: menu.target,
-    };
-  });
 
   readonly tab = computed(() => this.queryState().tab);
 
@@ -369,7 +360,7 @@ export class InventoryDesktopWorkspace {
       if (!areWorkspaceStatesEqual(state, this.queryState())) {
         this.clearSearchTimer();
         this.actionsMenuOpen.set(false);
-        this.closeContextMenu(false);
+        this.closeContextMenu();
         this.queryState.set(state);
         if (this.searchDraft().trim() !== state.search) {
           this.searchDraft.set(state.search);
@@ -379,24 +370,49 @@ export class InventoryDesktopWorkspace {
 
     this.store.liveEvents$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
       if (event.kind === 'outOfScopeIncrease') {
-        this.toast.showWarning({
+        this.dismissOutOfScopeToast();
+        const expectedSessionId = this.lastSessionId;
+        this.activeOutOfScopeToastId = this.toast.showWarning({
           title:
             event.delta === 1
               ? 'Зафіксовано скан поза межами сесії'
               : `Зафіксовано нові скани поза межами (+${event.delta})`,
           detail: `Усього поза межами: ${event.total}`,
           actionLabel: 'У стрічку →',
-          onAction: () => this.openOutOfScopeFeed(),
+          onAction: () => {
+            this.activeOutOfScopeToastId = null;
+            if (!this.destroyed && this.lastSessionId === expectedSessionId) {
+              this.openOutOfScopeFeed();
+            }
+          },
           durationMs: 7000,
         });
       } else if (event.kind === 'remoteCompleted') {
-        this.scanModalOpen.set(false);
-        this.completeDialogOpen.set(false);
-        this.actionsMenuOpen.set(false);
-        this.closeContextMenu(false);
+        const hadFocusTrap =
+          this.scanModalOpen() || this.completeDialogOpen() || this.actionsMenuOpen();
+        this.dismissOutOfScopeToast();
+        this.closeOverlays();
         this.toast.showWarning({
           title: 'Сесію завершено',
           detail: event.session.title,
+          durationMs: 7000,
+        });
+        if (hadFocusTrap) {
+          afterNextRender(
+            () => {
+              this.exportBtn()?.nativeElement.focus();
+            },
+            { injector: this.injector },
+          );
+        }
+      }
+    });
+
+    effect(() => {
+      if (this.store.notFound()) {
+        untracked(() => {
+          this.dismissOutOfScopeToast();
+          this.closeOverlays();
         });
       }
     });
@@ -409,17 +425,16 @@ export class InventoryDesktopWorkspace {
       untracked(() => {
         if (id !== this.lastSessionId) {
           this.lastSessionId = id;
-          this.actionsMenuOpen.set(false);
-          this.closeContextMenu(false);
-          this.scanModalOpen.set(false);
-          this.exportDialogOpen.set(false);
-          this.completeDialogOpen.set(false);
+          this.dismissOutOfScopeToast();
+          this.closeOverlays();
         }
         this.store.loadTab(id, state);
       });
     });
 
     this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.dismissOutOfScopeToast();
       this.clearSearchTimer();
     });
   }
@@ -430,7 +445,7 @@ export class InventoryDesktopWorkspace {
     }
     this.clearSearchTimer();
     this.actionsMenuOpen.set(false);
-    this.closeContextMenu(false);
+    this.closeContextMenu();
     const cur = this.queryState();
     this.commitState({
       ...createDefaultWorkspaceState(nextTab),
@@ -590,7 +605,7 @@ export class InventoryDesktopWorkspace {
 
   refresh(): void {
     this.actionsMenuOpen.set(false);
-    this.closeContextMenu(false);
+    this.closeContextMenu();
     this.store.clearTagsCache(false);
     this.reloadTick.update((n) => n + 1);
   }
@@ -621,6 +636,7 @@ export class InventoryDesktopWorkspace {
   }
 
   toggleActionsMenu(): void {
+    this.closeContextMenu();
     const next = !this.actionsMenuOpen();
     this.actionsMenuOpen.set(next);
     if (next) {
@@ -635,6 +651,7 @@ export class InventoryDesktopWorkspace {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       event.stopPropagation();
+      this.closeContextMenu();
       this.actionsMenuOpen.set(true);
       this.focusActionsMenuItem(event.key === 'ArrowUp');
     }
@@ -646,45 +663,7 @@ export class InventoryDesktopWorkspace {
       this.actionsMenuOpen.set(false);
       return;
     }
-
-    if (
-      event.key !== 'ArrowDown' &&
-      event.key !== 'ArrowUp' &&
-      event.key !== 'Home' &&
-      event.key !== 'End'
-    ) {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-
-    const menu = this.actionsMenuEl()?.nativeElement;
-    if (!menu) {
-      return;
-    }
-
-    const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
-      (el) => !(el as HTMLButtonElement).disabled,
-    );
-    if (items.length === 0) {
-      return;
-    }
-
-    const activeIndex = items.indexOf(document.activeElement as HTMLElement);
-    if (event.key === 'Home') {
-      items[0].focus();
-      return;
-    }
-    if (event.key === 'End') {
-      items[items.length - 1].focus();
-      return;
-    }
-    if (event.key === 'ArrowDown') {
-      items[activeIndex < 0 ? 0 : (activeIndex + 1) % items.length].focus();
-    } else {
-      items[activeIndex <= 0 ? items.length - 1 : activeIndex - 1].focus();
-    }
+    handleMenuNavKeydown(event, this.actionsMenuEl()?.nativeElement);
   }
 
   onActionsMenuFocusOut(event: FocusEvent, root: HTMLElement): void {
@@ -699,7 +678,7 @@ export class InventoryDesktopWorkspace {
 
   openScanModal(): void {
     this.actionsMenuOpen.set(false);
-    this.closeContextMenu(false);
+    this.closeContextMenu();
     this.scanReturnFocus.set(this.actionsBtn()?.nativeElement ?? null);
     this.scanModalOpen.set(true);
   }
@@ -718,7 +697,7 @@ export class InventoryDesktopWorkspace {
 
   openExportDialog(fromMenu: boolean): void {
     this.actionsMenuOpen.set(false);
-    this.closeContextMenu(false);
+    this.closeContextMenu();
     this.exportReturnFocus = fromMenu
       ? (this.actionsBtn()?.nativeElement ?? null)
       : (this.exportBtn()?.nativeElement ?? null);
@@ -736,7 +715,7 @@ export class InventoryDesktopWorkspace {
 
   openCompleteDialog(): void {
     this.actionsMenuOpen.set(false);
-    this.closeContextMenu(false);
+    this.closeContextMenu();
     this.completeReturnFocus.set(this.actionsBtn()?.nativeElement ?? null);
     this.completeDialogOpen.set(true);
   }
@@ -747,55 +726,50 @@ export class InventoryDesktopWorkspace {
 
   openRowContextMenu(req: InventoryContextMenuRequest): void {
     this.actionsMenuOpen.set(false);
-    if (this.contextMenu() === null) {
-      this.contextMenuReturnFocus =
-        typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
-    }
-    this.contextMenu.set(req);
+    const existing = this.contextMenu();
+    const returnFocusTo =
+      existing?.returnFocusTo ??
+      (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null);
+    this.contextMenu.set({ ...req, returnFocusTo });
   }
 
-  closeContextMenu(restoreFocus = false): void {
-    if (this.contextMenu() === null) {
-      return;
-    }
-    this.contextMenu.set(null);
-    const target = this.contextMenuReturnFocus;
-    this.contextMenuReturnFocus = null;
-    if (restoreFocus && target?.isConnected) {
-      target.focus();
-    }
-  }
-
-  onContextMenuFocusOut(event: FocusEvent, el: HTMLElement): void {
-    if (
-      this.contextMenu() !== null &&
-      event.relatedTarget instanceof Node &&
-      !el.contains(event.relatedTarget)
-    ) {
-      this.closeContextMenu(false);
+  closeContextMenu(): void {
+    if (this.contextMenu() !== null) {
+      this.contextMenu.set(null);
     }
   }
 
   onContextCopy(value: string, kind: 'code' | 'payload'): void {
-    this.closeContextMenu(true);
-    void this.copyText(value, kind);
+    this.closeContextMenu();
+    void copyTextToClipboard(value).then((copied) => {
+      if (this.destroyed) return;
+      if (copied) {
+        this.toast.showSuccess({
+          title: kind === 'code' ? 'Код скопійовано' : 'QR-мітку скопійовано',
+          detail: value,
+          durationMs: 2500,
+        });
+      } else {
+        this.toast.showError({ title: 'Не вдалося скопіювати в буфер обміну' });
+      }
+    });
   }
 
   onContextToggleExpand(entryId: string): void {
-    this.closeContextMenu(true);
+    this.closeContextMenu();
     this.store.toggleExpand(entryId);
   }
 
   onShowInReconciliation(target: { ledgerEntryId: string; code: string }): void {
-    this.closeContextMenu(false);
+    this.closeContextMenu();
     this.clearSearchTimer();
     this.actionsMenuOpen.set(false);
     this.store.requestAutoExpand(target.ledgerEntryId);
     this.commitState({
       ...createDefaultWorkspaceState('reconciliation'),
-      search: target.code,
+      search: target.code.trim(),
       pageSize: this.queryState().pageSize,
     });
   }
@@ -818,27 +792,13 @@ export class InventoryDesktopWorkspace {
   }
 
   onDocumentClick(event: MouseEvent): void {
-    if (!this.actionsMenuOpen() && this.contextMenu() === null) {
+    if (!this.actionsMenuOpen()) {
       return;
     }
     const el =
       event.target instanceof Element ? event.target : (event.target as Node | null)?.parentElement;
-    if (this.actionsMenuOpen() && !el?.closest('[data-session-actions-root]')) {
+    if (!el?.closest('[data-session-actions-root]')) {
       this.actionsMenuOpen.set(false);
-    }
-    if (this.contextMenu() !== null && !el?.closest('[data-floating-context-menu]')) {
-      this.closeContextMenu(false);
-    }
-  }
-
-  onDocumentContextMenu(event: MouseEvent): void {
-    if (this.contextMenu() === null) {
-      return;
-    }
-    const el =
-      event.target instanceof Element ? event.target : (event.target as Node | null)?.parentElement;
-    if (!el?.closest('[data-floating-context-menu]')) {
-      this.closeContextMenu(false);
     }
   }
 
@@ -847,14 +807,9 @@ export class InventoryDesktopWorkspace {
       this.scanModalOpen() ||
       this.exportDialogOpen() ||
       this.completeDialogOpen() ||
+      this.contextMenu() !== null ||
       this.sessionPopover()?.open()
     ) {
-      return;
-    }
-
-    if (this.contextMenu() !== null) {
-      event.stopImmediatePropagation();
-      this.closeContextMenu(true);
       return;
     }
 
@@ -878,14 +833,14 @@ export class InventoryDesktopWorkspace {
     }
     this.wasLgViewport = isLg;
     this.actionsMenuOpen.set(false);
-    this.closeContextMenu(false);
   }
 
   private openOutOfScopeFeed(): void {
     this.clearSearchTimer();
+    this.dismissOutOfScopeToast();
     this.scanModalOpen.set(false);
     this.actionsMenuOpen.set(false);
-    this.closeContextMenu(false);
+    this.closeContextMenu();
     this.commitState({
       ...createDefaultWorkspaceState('feed'),
       outcome: 'outofscope',
@@ -893,55 +848,28 @@ export class InventoryDesktopWorkspace {
     });
   }
 
-  private async copyText(value: string, kind: 'code' | 'payload'): Promise<void> {
-    let copied = false;
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-        copied = true;
-      }
-    } catch {
-      copied = false;
+  private dismissOutOfScopeToast(): void {
+    if (this.activeOutOfScopeToastId !== null) {
+      this.toast.dismiss(this.activeOutOfScopeToastId);
+      this.activeOutOfScopeToastId = null;
     }
+  }
 
-    if (!copied && typeof document !== 'undefined') {
-      const ta = document.createElement('textarea');
-      ta.value = value;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        copied = document.execCommand('copy');
-      } catch {
-        copied = false;
-      } finally {
-        ta.remove();
-      }
-    }
-
-    if (copied) {
-      this.toast.showSuccess({
-        title: kind === 'code' ? 'Код скопійовано' : 'QR-мітку скопійовано',
-        detail: value,
-        durationMs: 2500,
-      });
-    } else {
-      this.toast.showError({ title: 'Не вдалося скопіювати в буфер обміну' });
-    }
+  private closeOverlays(): void {
+    this.actionsMenuOpen.set(false);
+    this.closeContextMenu();
+    this.scanModalOpen.set(false);
+    this.exportDialogOpen.set(false);
+    this.completeDialogOpen.set(false);
   }
 
   private focusActionsMenuItem(focusLast: boolean): void {
     afterNextRender(
       () => {
-        const menu = this.actionsMenuEl()?.nativeElement;
-        if (!menu || !this.actionsMenuOpen()) {
+        if (!this.actionsMenuOpen()) {
           return;
         }
-        const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
-          (el) => !(el as HTMLButtonElement).disabled,
-        );
+        const items = getEnabledMenuItems(this.actionsMenuEl()?.nativeElement);
         if (items.length === 0) {
           return;
         }

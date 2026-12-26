@@ -99,7 +99,6 @@ export class InventoryReconciliationTable {
   readonly toggleExpandAll = output<void>();
   readonly retryTags = output<string>();
   readonly rowContextMenu = output<InventoryContextMenuRequest>();
-  readonly tableScroll = output<void>();
 
   readonly columns = RECONCILIATION_COLUMNS;
   private readonly collapsedCodeKeys = signal<ReadonlySet<string>>(new Set());
@@ -181,7 +180,7 @@ export class InventoryReconciliationTable {
   }
 
   onRowClick(entryId: string): void {
-    if (typeof window !== 'undefined' && window.getSelection()?.toString()) {
+    if (typeof window !== 'undefined' && window.getSelection()?.toString().trim()) {
       return;
     }
     this.toggleExpand.emit(entryId);
@@ -189,7 +188,7 @@ export class InventoryReconciliationTable {
 
   onEntryContextMenu(event: MouseEvent, item: InventoryReconciliationItemDto): void {
     const code = item.codes[0]?.code ?? null;
-    const expandable = item.codes.length > 0;
+    const expandable = item.registeredTagCount > 0 || this.isExpanded(item.ledgerEntryId);
     if (!code && !expandable) {
       return;
     }

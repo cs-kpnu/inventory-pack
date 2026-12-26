@@ -285,7 +285,6 @@
       (retryTags)="retryItemTags($event)"
       (rowContextMenu)="openRowContextMenu($event)"
       (sortChange)="toggleReconciliationSort($event)"
-      (tableScroll)="closeContextMenu(false)"
       (toggleExpand)="onToggleExpand($event)"
       (toggleExpandAll)="onToggleExpandAll()"
       [expandedIds]="expandedIds()"
@@ -300,7 +299,6 @@
     <app-inventory-scan-feed-table
       (rowContextMenu)="openRowContextMenu($event)"
       (sortToggle)="toggleScanFeedSort()"
-      (tableScroll)="closeContextMenu(false)"
       [items]="store.scanFeedItems()"
       [loading]="store.loading()"
       [sortDir]="queryState().sortDir"
@@ -450,24 +448,17 @@
   </aside>
 }
 
-@if (clampedContextMenu(); as menu) {
-  <div
-    #floatingContextMenu
-    (focusout)="onContextMenuFocusOut($event, floatingContextMenu)"
-    [style.left.px]="menu.left"
-    [style.top.px]="menu.top"
-    class="fixed z-40 print:hidden"
-    data-floating-context-menu
-  >
-    <app-inventory-detail-context-menu
-      (copyCode)="onContextCopy($event, 'code')"
-      (copyPayload)="onContextCopy($event, 'payload')"
-      (dismissed)="closeContextMenu($event)"
-      (showInReconciliation)="onShowInReconciliation($event)"
-      (toggleExpand)="onContextToggleExpand($event)"
-      [target]="menu.target"
-    />
-  </div>
+@if (contextMenu(); as menu) {
+  <app-inventory-detail-context-menu
+    (closed)="closeContextMenu()"
+    (copyCode)="onContextCopy($event, 'code')"
+    (copyPayload)="onContextCopy($event, 'payload')"
+    (showInReconciliation)="onShowInReconciliation($event)"
+    (toggleExpand)="onContextToggleExpand($event)"
+    [position]="{ x: menu.x, y: menu.y }"
+    [returnFocusTo]="menu.returnFocusTo"
+    [target]="menu.target"
+  />
 }
 
 @if (scanModalOpen() && store.session(); as target) {

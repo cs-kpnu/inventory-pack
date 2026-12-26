@@ -1,13 +1,14 @@
 import {
-  afterNextRender,
+  afterRenderEffect,
   Component,
   computed,
-  effect,
+  DestroyRef,
   ElementRef,
   inject,
-  Injector,
   input,
   output,
+  signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -19,6 +20,7 @@ import {
   LucideLocateFixed,
 } from '@lucide/angular';
 import { ScanOutcome } from '../../models/inventory.model';
+import { getEnabledMenuItems, handleMenuNavKeydown } from '../../utils/menu-nav.util';
 
 export type InventoryContextMenuTarget =
   | {
@@ -67,6 +69,10 @@ export function resolveRowContextMenuPos(event: MouseEvent): { x: number; y: num
   return { x: event.clientX, y: event.clientY };
 }
 
+const VIEWPORT_MARGIN = 8;
+const FALLBACK_WIDTH = 240;
+const FALLBACK_HEIGHT = 180;
+
 @Component({
   selector: 'app-inventory-detail-context-menu',
   imports: [
@@ -77,15 +83,24 @@ export function resolveRowContextMenuPos(event: MouseEvent): { x: number; y: num
     LucideChevronsUpDown,
     LucideChevronsDownUp,
   ],
-  host: { class: 'block' },
+  host: {
+    class: 'block print:hidden',
+    '(document:click)': 'onOutsidePointer($event)',
+    '(document:contextmenu)': 'onOutsidePointer($event)',
+    '(document:keydown.escape)': 'onEscapeKey($event)',
+    '(window:resize)': 'closed.emit()',
+  },
   template: `
     <div
       #menuEl
       (click)="$event.stopPropagation()"
       (contextmenu)="$event.preventDefault(); $event.stopPropagation()"
+      (focusout)="onMenuFocusOut($event)"
       (keydown)="onMenuKeydown($event)"
+      [style.left.px]="clampedPosition().left"
+      [style.top.px]="clampedPosition().top"
       aria-label="Контекстні дії рядка"
-      class="w-60 max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)] overflow-y-auto rounded-md p-1.5 bg-white border border-[#E5E5E5] text-[#171717] shadow-xl animate-fade-in outline-none"
+      class="fixed z-40 w-60 max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)] overflow-y-auto rounded-md p-1.5 bg-white border border-[#E5E5E5] text-[#171717] shadow-xl animate-fade-in outline-none"
       data-detail-context-menu
       role="menu"
       tabindex="-1"
@@ -108,7 +123,7 @@ export function resolveRowContextMenuPos(event: MouseEvent): { x: number; y: num
 
       @if (codeToCopy(); as code) {
         <button
-          (click)="copyCode.emit(code)"
+          (click)="onCopyCode(code)"
           class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none cursor-pointer transition-colors"
           data-ctx-copy-code
           role="menuitem"
@@ -121,7 +136,7 @@ export function resolveRowContextMenuPos(event: MouseEvent): { x: number; y: num
 
       @if (payloadToCopy(); as payload) {
         <button
-          (click)="copyPayload.emit(payload)"
+          (click)="onCopyPayload(payload)"
           class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none cursor-pointer transition-colors"
           data-ctx-copy-payload
           role="menuitem"
@@ -134,7 +149,9 @@ export function resolveRowContextMenuPos(event: MouseEvent): { x: number; y: num
 
       @if (catalogCode(); as code) {
         <a
-          (click)="dismissed.emit(false)"
+          (auxclick)="onCatalogAuxClick($event)"
+          (click)="closed.emit()"
+          (keydown.space)="onLinkSpaceKey($event)"
           [queryParams]="{ search: code }"
           class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none cursor-pointer transition-colors"
           data-ctx-open-catalog
@@ -151,7 +168,7 @@ export function resolveRowContextMenuPos(event: MouseEvent): { x: number; y: num
           <div class="my-1 border-t border-[#EFEFEF]" role="separator"></div>
         }
         <button
-          (click)="toggleExpand.emit(exp.ledgerEntryId)"
+          (click)="onToggleExpand(exp.ledgerEntryId)"
           class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none cursor-pointer transition-colors"
           data-ctx-toggle-expand
           role="menuitem"
@@ -171,20 +188,53 @@ export function resolveRowContextMenuPos(event: MouseEvent): { x: number; y: num
 })
 export class InventoryDetailContextMenu {
   readonly target = input.required<InventoryContextMenuTarget>();
+  readonly position = input<{ x: number; y: number }>({ x: VIEWPORT_MARGIN, y: VIEWPORT_MARGIN });
+  readonly returnFocusTo = input<HTMLElement | null>(null);
 
   readonly copyCode = output<string>();
   readonly copyPayload = output<string>();
   readonly toggleExpand = output<string>();
   readonly showInReconciliation = output<{ ledgerEntryId: string; code: string }>();
-  readonly dismissed = output<boolean>();
+  readonly closed = output<void>();
 
-  private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly menuEl = viewChild<ElementRef<HTMLElement>>('menuEl');
+  private readonly measuredSize = signal<{ width: number; height: number }>({ width: 0, height: 0 });
+  private readonly capturedFocusTarget: HTMLElement | null =
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+
+  private lastFocusKey: string | null = null;
+  private suppressFocusOutClose = false;
+
+  private readonly onWindowScroll = (event: Event): void => {
+    const menu = this.menuEl()?.nativeElement;
+    if (menu && event.target instanceof Node && menu.contains(event.target)) {
+      return;
+    }
+    this.closed.emit();
+  };
+
+  readonly clampedPosition = computed(() => {
+    const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const viewportH = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const measured = this.measuredSize();
+    const width = measured.width > 0 ? measured.width : FALLBACK_WIDTH;
+    const height = measured.height > 0 ? measured.height : FALLBACK_HEIGHT;
+    const pos = this.position();
+    const maxLeft = Math.max(VIEWPORT_MARGIN, viewportW - width - VIEWPORT_MARGIN);
+    const maxTop = Math.max(VIEWPORT_MARGIN, viewportH - height - VIEWPORT_MARGIN);
+    return {
+      left: Math.round(Math.max(VIEWPORT_MARGIN, Math.min(pos.x, maxLeft))),
+      top: Math.round(Math.max(VIEWPORT_MARGIN, Math.min(pos.y, maxTop))),
+    };
+  });
 
   readonly reconciliationTarget = computed(() => {
     const t = this.target();
     return t.kind === 'scanFeed' && t.outcome === 'Matched' && t.ledgerEntryId
-      ? { ledgerEntryId: t.ledgerEntryId, code: t.code }
+      ? { ledgerEntryId: t.ledgerEntryId, code: t.code.trim() }
       : null;
   });
 
@@ -210,59 +260,114 @@ export class InventoryDetailContextMenu {
   );
 
   constructor() {
-    effect(() => {
-      this.target();
-      afterNextRender(
-        () => {
-          const menu = this.menuEl()?.nativeElement;
-          if (!menu?.isConnected) return;
-          const items = this.getEnabledMenuItems();
-          (items[0] ?? menu).focus();
-        },
-        { injector: this.injector },
-      );
+    if (typeof window !== 'undefined') {
+      window.addEventListener('scroll', this.onWindowScroll, true);
+      this.destroyRef.onDestroy(() => {
+        window.removeEventListener('scroll', this.onWindowScroll, true);
+      });
+    }
+
+    afterRenderEffect(() => {
+      const t = this.target();
+      const pos = this.position();
+      const menu = this.menuEl()?.nativeElement;
+      if (!menu?.isConnected) return;
+
+      const rect = menu.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const nextW = Math.ceil(rect.width);
+        const nextH = Math.ceil(rect.height);
+        const prev = untracked(() => this.measuredSize());
+        if (prev.width !== nextW || prev.height !== nextH) {
+          this.measuredSize.set({ width: nextW, height: nextH });
+        }
+      }
+
+      const focusKey = `${t.kind}|${t.code ?? ''}|${pos.x},${pos.y}`;
+      if (focusKey !== this.lastFocusKey) {
+        this.lastFocusKey = focusKey;
+        const items = getEnabledMenuItems(menu);
+        (items[0] ?? menu).focus();
+      }
     });
+  }
+
+  onCopyCode(code: string): void {
+    this.focusReturnTarget();
+    this.copyCode.emit(code);
+  }
+
+  onCopyPayload(payload: string): void {
+    this.focusReturnTarget();
+    this.copyPayload.emit(payload);
+  }
+
+  onToggleExpand(entryId: string): void {
+    this.focusReturnTarget();
+    this.toggleExpand.emit(entryId);
+  }
+
+  onCatalogAuxClick(event: MouseEvent): void {
+    if (event.button === 1) {
+      this.closed.emit();
+    }
+  }
+
+  onLinkSpaceKey(event: Event): void {
+    event.preventDefault();
+    if (event.currentTarget instanceof HTMLElement) {
+      event.currentTarget.click();
+    }
   }
 
   onMenuKeydown(event: KeyboardEvent): void {
     if (event.key === 'Tab') {
       event.preventDefault();
       event.stopPropagation();
-      this.dismissed.emit(true);
+      this.focusReturnTarget();
+      this.closed.emit();
       return;
     }
+    handleMenuNavKeydown(event, this.menuEl()?.nativeElement);
+  }
 
-    if (
-      event.key !== 'ArrowDown' &&
-      event.key !== 'ArrowUp' &&
-      event.key !== 'Home' &&
-      event.key !== 'End'
-    ) {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    const items = this.getEnabledMenuItems();
-    if (items.length === 0) return;
-
-    const activeIndex = items.indexOf(document.activeElement as HTMLElement);
-    if (event.key === 'Home') {
-      items[0].focus();
-    } else if (event.key === 'End') {
-      items[items.length - 1].focus();
-    } else if (event.key === 'ArrowDown') {
-      items[activeIndex < 0 ? 0 : (activeIndex + 1) % items.length].focus();
-    } else {
-      items[activeIndex <= 0 ? items.length - 1 : activeIndex - 1].focus();
+  onMenuFocusOut(event: FocusEvent): void {
+    if (this.suppressFocusOutClose) return;
+    const menu = this.menuEl()?.nativeElement;
+    if (menu && event.relatedTarget instanceof Node && !menu.contains(event.relatedTarget)) {
+      this.closed.emit();
     }
   }
 
-  private getEnabledMenuItems(): HTMLElement[] {
-    const menu = this.menuEl()?.nativeElement;
-    if (!menu) return [];
-    return Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
-      (el) => !(el as HTMLButtonElement).disabled,
-    );
+  onOutsidePointer(event: MouseEvent): void {
+    const targetNode = event.target instanceof Node ? event.target : null;
+    if (!targetNode || this.menuEl()?.nativeElement.contains(targetNode)) {
+      return;
+    }
+    this.closed.emit();
+  }
+
+  onEscapeKey(event: Event): void {
+    if (
+      typeof document !== 'undefined' &&
+      document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    this.focusReturnTarget();
+    this.closed.emit();
+  }
+
+  private focusReturnTarget(): void {
+    const target = this.returnFocusTo() ?? this.capturedFocusTarget;
+    if (!target?.isConnected) return;
+    this.suppressFocusOutClose = true;
+    try {
+      target.focus();
+    } finally {
+      this.suppressFocusOutClose = false;
+    }
   }
 }

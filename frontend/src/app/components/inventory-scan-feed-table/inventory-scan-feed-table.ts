@@ -26,7 +26,6 @@ export class InventoryScanFeedTable {
 
   readonly sortToggle = output<void>();
   readonly rowContextMenu = output<InventoryContextMenuRequest>();
-  readonly tableScroll = output<void>();
 
   ariaSort(): 'ascending' | 'descending' {
     return this.sortDir() === 'asc' ? 'ascending' : 'descending';
