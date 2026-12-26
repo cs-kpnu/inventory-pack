@@ -1,12 +1,13 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 
-export type ToastKind = 'success' | 'error';
+export type ToastKind = 'success' | 'warning' | 'error';
 
 export interface ToastInput {
   title: string;
   detail?: string;
   actionLabel?: string;
   actionRoute?: string;
+  onAction?: () => void;
   durationMs?: number;
 }
 
@@ -17,6 +18,7 @@ export interface ToastItem {
   detail?: string;
   actionLabel?: string;
   actionRoute?: string;
+  onAction?: () => void;
 }
 
 interface ToastTimerState {
@@ -46,6 +48,10 @@ export class ToastService {
 
   showSuccess(input: ToastInput): number {
     return this.push('success', input);
+  }
+
+  showWarning(input: ToastInput): number {
+    return this.push('warning', input);
   }
 
   showError(input: Omit<ToastInput, 'durationMs'>): number {
@@ -90,13 +96,14 @@ export class ToastService {
       detail: input.detail,
       actionLabel: input.actionLabel,
       actionRoute: input.actionRoute,
+      onAction: input.onAction,
     };
 
     const current = [...this._toasts()];
     while (current.length >= MAX_TOASTS) {
       let evictIdx = -1;
       for (let i = current.length - 1; i >= 0; i--) {
-        if (current[i].kind === 'success') {
+        if (current[i].kind !== 'error') {
           evictIdx = i;
           break;
         }
@@ -109,7 +116,7 @@ export class ToastService {
     }
     this._toasts.set([item, ...current]);
 
-    if (kind === 'success') {
+    if (kind !== 'error') {
       const duration = input.durationMs ?? DEFAULT_SUCCESS_DURATION_MS;
       this.scheduleDismiss(id, duration);
     }

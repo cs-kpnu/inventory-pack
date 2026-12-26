@@ -87,6 +87,52 @@ describe('Toast & Excel Import', () => {
     expect(toast.toasts().length).toBe(0);
   });
 
+  it('ToastService and ToastContainer support warning toasts with auto-dismiss, hover pause/resume, and onAction callbacks', () => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({
+      imports: [ToastContainer],
+      providers: [provideRouter([])],
+    });
+    const toast = TestBed.inject(ToastService);
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    const onAction = vi.fn();
+
+    const fixture = TestBed.createComponent(ToastContainer);
+    const id = toast.showWarning({
+      title: 'Скан поза межами',
+      detail: 'Усього: 2',
+      actionLabel: 'У стрічку →',
+      onAction,
+      durationMs: 4000,
+    });
+    fixture.detectChanges();
+
+    const item = fixture.nativeElement.querySelector('[data-toast-item]') as HTMLElement;
+    expect(item.className).toContain('border-amber-500/50');
+    expect(item.querySelector('svg[lucideAlertTriangle]')).not.toBeNull();
+
+    // Hover pauses auto-dismiss, mouseleave resumes it
+    vi.advanceTimersByTime(2000);
+    item.dispatchEvent(new MouseEvent('mouseenter'));
+    vi.advanceTimersByTime(5000);
+    expect(toast.toasts().length).toBe(1);
+
+    // Clicking callback action dismisses toast and invokes onAction without navigating
+    const actionBtn = item.querySelector('[data-toast-action]') as HTMLButtonElement;
+    actionBtn.click();
+    fixture.detectChanges();
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(navSpy).not.toHaveBeenCalled();
+    expect(toast.toasts().length).toBe(0);
+
+    // Auto-dismisses after durationMs when not paused
+    toast.showWarning({ title: 'Сесію завершено', durationMs: 3000 });
+    expect(toast.toasts()[0].id).toBeGreaterThan(id);
+    vi.advanceTimersByTime(3000);
+    expect(toast.toasts().length).toBe(0);
+  });
+
   it('AssetImportService emits uploading, processing, and done stages and handles total=0/empty body', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
