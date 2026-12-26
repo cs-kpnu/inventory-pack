@@ -112,6 +112,14 @@ describe('InventoryListPage', () => {
         title: 'Нова перевірка',
       }),
     );
+    const completeSession = vi.fn().mockImplementation((id: string) =>
+      of({
+        ...(options?.sessions?.find((s) => s.id === id) ?? sampleSession),
+        id,
+        status: 'Completed' as const,
+        completedAt: '2026-12-26T15:00:00Z',
+      }),
+    );
 
     const downloadSessionReport = vi.fn().mockReturnValue(of('inventory-report-session1.xlsx'));
     const showSuccess = vi.fn();
@@ -131,6 +139,7 @@ describe('InventoryListPage', () => {
           useValue: {
             getSessions,
             createSession,
+            completeSession,
           },
         },
         {
@@ -175,6 +184,7 @@ describe('InventoryListPage', () => {
         getMvos,
         getSubaccounts,
         createSession,
+        completeSession,
         downloadSessionReport,
         showSuccess,
       },
@@ -538,17 +548,23 @@ describe('InventoryListPage', () => {
     expect(component.modalSelectedSubaccounts()).toEqual([]);
   });
 
-  it('opens and dismisses export dialog (#40) from table row without navigating', () => {
+  it('opens and dismisses export dialog (#40) from row actions menu without navigating', () => {
     const { fixture, component, router } = setup();
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     const el = fixture.nativeElement as HTMLElement;
 
-    const openRowExportBtn = el.querySelector<HTMLButtonElement>(
-      'table button[aria-label="Експорт звіту: Інвентаризація — Іванчук М.І."]',
+    const openRowMenuBtn = el.querySelector<HTMLButtonElement>(
+      'table button[aria-label="Дії з сесією: Інвентаризація — Іванчук М.І."]',
     );
-    expect(openRowExportBtn).not.toBeNull();
+    expect(openRowMenuBtn).not.toBeNull();
 
-    openRowExportBtn!.click();
+    openRowMenuBtn!.click();
+    fixture.detectChanges();
+
+    expect(navSpy).not.toHaveBeenCalled();
+    const exportMenuItem = el.querySelector<HTMLButtonElement>('[data-menu-export]');
+    expect(exportMenuItem).not.toBeNull();
+    exportMenuItem!.click();
     fixture.detectChanges();
 
     expect(navSpy).not.toHaveBeenCalled();
@@ -567,12 +583,17 @@ describe('InventoryListPage', () => {
     expect(component.exportSession()).toBeNull();
     expect(el.querySelector('app-inventory-export-dialog')).toBeNull();
 
-    const completedRowExportBtn = el.querySelector<HTMLButtonElement>(
-      'table button[aria-label="Експорт звіту: Загальна перевірка"]',
+    const completedRowMenuBtn = el.querySelector<HTMLButtonElement>(
+      'table button[aria-label="Дії з сесією: Загальна перевірка"]',
     );
-    expect(completedRowExportBtn).not.toBeNull();
+    expect(completedRowMenuBtn).not.toBeNull();
 
-    completedRowExportBtn!.click();
+    completedRowMenuBtn!.click();
+    fixture.detectChanges();
+
+    const completedExportItem = el.querySelector<HTMLButtonElement>('[data-menu-export]');
+    expect(completedExportItem).not.toBeNull();
+    completedExportItem!.click();
     fixture.detectChanges();
 
     expect(navSpy).not.toHaveBeenCalled();
@@ -698,19 +719,21 @@ describe('InventoryListPage', () => {
       expect(component.createModalOpen()).toBe(false);
       expect(document.activeElement).toBe(createBtn);
 
-      // Export dialog also restores focus to its trigger button on close
-      const exportBtn = host.querySelector<HTMLButtonElement>(
-        'table button[aria-label="Експорт звіту: Інвентаризація — Іванчук М.І."]',
+      // Export dialog opened via row actions menu also restores focus to the trigger button on close
+      const rowMenuBtn = host.querySelector<HTMLButtonElement>(
+        'table button[aria-label="Дії з сесією: Інвентаризація — Іванчук М.І."]',
       )!;
-      exportBtn.focus();
-      exportBtn.click();
+      rowMenuBtn.focus();
+      rowMenuBtn.click();
+      fixture.detectChanges();
+      host.querySelector<HTMLButtonElement>('[data-menu-export]')!.click();
       fixture.detectChanges();
       expect(component.exportSession()).not.toBeNull();
 
       component.closeExportDialog();
       fixture.detectChanges();
       expect(component.exportSession()).toBeNull();
-      expect(document.activeElement).toBe(exportBtn);
+      expect(document.activeElement).toBe(rowMenuBtn);
     } finally {
       host.remove();
     }
