@@ -37,6 +37,7 @@ export type WorkspaceLiveEvent =
 
 const LIVE_POLL_INTERVAL_MS = 3000;
 const ROW_FLASH_DURATION_MS = 1200;
+const ROW_FLASH_REPLAY_DELAY_MS = 16;
 
 const EMPTY_REC_COUNTS: InventoryReconciliationStatusCountsDto = {
   all: 0,
@@ -51,6 +52,13 @@ const EMPTY_FEED_COUNTS: InventoryScanOutcomeCountsDto = {
   matched: 0,
   outOfScope: 0,
 };
+
+function buildItemTagSignature(item: InventoryReconciliationItemDto): string {
+  const codesSig = item.codes
+    .map((c) => `${c.codeGroupId}:${c.registeredTagCount}:${c.scannedTagCount}:${c.sourceRowCount}`)
+    .join('|');
+  return `${item.registeredTagCount}:${item.scannedTagCount}:${codesSig}`;
+}
 
 function isCachedTagsStale(
   item: InventoryReconciliationItemDto,
@@ -120,7 +128,9 @@ export class InventoryWorkspaceStore {
   private silentPollSub: Subscription | null = null;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly tagSubs = new Map<string, Subscription>();
+  private readonly tagRequestSignatures = new Map<string, string>();
   private readonly flashTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly flashReplayTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private baselineOutOfScope: number | null = null;
   private pendingAutoExpandId: string | null = null;
 
@@ -160,14 +170,11 @@ export class InventoryWorkspaceStore {
       return;
     }
 
-    const autoExpandId = state.tab === 'reconciliation' ? this.pendingAutoExpandId : null;
-    this.pendingAutoExpandId = null;
-
     this.loading.set(true);
     this.loadError.set(null);
     this.notFound.set(false);
 
-    const sub = this.executeTabRequest(sessionId, state, false, autoExpandId);
+    const sub = this.executeTabRequest(sessionId, state, false);
     this.activeFetchSub = sub.closed ? null : sub;
   }
 
@@ -187,7 +194,7 @@ export class InventoryWorkspaceStore {
     this.clearPollTimer();
     this.cancelSilentPoll();
 
-    const sub = this.executeTabRequest(sessionId, state, true, null);
+    const sub = this.executeTabRequest(sessionId, state, true);
     this.silentPollSub = sub.closed ? null : sub;
   }
 
@@ -217,7 +224,9 @@ export class InventoryWorkspaceStore {
       }
       return next;
     });
-    if (!wasOpen) {
+    if (wasOpen) {
+      this.tagRequestSignatures.delete(entryId);
+    } else {
       this.loadItemTags(entryId, false);
     }
   }
@@ -241,7 +250,11 @@ export class InventoryWorkspaceStore {
       return next;
     });
 
-    if (!allOpen) {
+    if (allOpen) {
+      for (const item of items) {
+        this.tagRequestSignatures.delete(item.ledgerEntryId);
+      }
+    } else {
       for (const item of items) {
         this.loadItemTags(item.ledgerEntryId, false);
       }
@@ -249,6 +262,7 @@ export class InventoryWorkspaceStore {
   }
 
   retryItemTags(entryId: string): void {
+    this.tagRequestSignatures.delete(entryId);
     this.loadItemTags(entryId, true);
   }
 
@@ -257,6 +271,7 @@ export class InventoryWorkspaceStore {
       sub.unsubscribe();
     }
     this.tagSubs.clear();
+    this.tagRequestSignatures.clear();
     this.tagsByEntryId.set(new Map());
     if (clearExpanded) {
       this.expandedIds.set(new Set());
@@ -281,7 +296,6 @@ export class InventoryWorkspaceStore {
     sessionId: string,
     state: InventoryWorkspaceUrlState,
     silent: boolean,
-    autoExpandId: string | null,
   ): Subscription {
     const onDone = () => {
       if (silent) {
@@ -329,7 +343,7 @@ export class InventoryWorkspaceStore {
           next: (resp) => {
             onDone();
             if (isStale()) return;
-            this.applyReconciliationResponse(resp, silent, autoExpandId);
+            this.applyReconciliationResponse(resp, silent);
           },
           error: onError,
         });
@@ -360,7 +374,6 @@ export class InventoryWorkspaceStore {
   private applyReconciliationResponse(
     resp: InventoryReconciliationListResponse,
     silent: boolean,
-    autoExpandId: string | null,
   ): void {
     const prevStatus = this.session()?.status ?? null;
     const flashed: string[] = [];
@@ -391,13 +404,17 @@ export class InventoryWorkspaceStore {
       this.flashRows(flashed);
     }
 
-    if (autoExpandId && resp.items.some((item) => item.ledgerEntryId === autoExpandId)) {
-      this.expandedIds.update((prev) => {
-        if (prev.has(autoExpandId)) return prev;
-        const next = new Set(prev);
-        next.add(autoExpandId);
-        return next;
-      });
+    if (!silent && this.pendingAutoExpandId) {
+      const autoExpandId = this.pendingAutoExpandId;
+      this.pendingAutoExpandId = null;
+      if (resp.items.some((item) => item.ledgerEntryId === autoExpandId)) {
+        this.expandedIds.update((prev) => {
+          if (prev.has(autoExpandId)) return prev;
+          const next = new Set(prev);
+          next.add(autoExpandId);
+          return next;
+        });
+      }
     }
 
     this.syncExpandedTags(resp.items);
@@ -450,28 +467,66 @@ export class InventoryWorkspaceStore {
   }
 
   private flashRows(ids: readonly string[]): void {
-    this.flashedIds.update((prev) => {
-      const next = new Set(prev);
-      for (const id of ids) next.add(id);
-      return next;
-    });
+    const current = this.flashedIds();
+    const fresh: string[] = [];
+    const replay: string[] = [];
 
     for (const id of ids) {
       const existing = this.flashTimers.get(id);
       if (existing !== undefined) {
         clearTimeout(existing);
-      }
-      const handle = setTimeout(() => {
         this.flashTimers.delete(id);
+      }
+      const existingReplay = this.flashReplayTimers.get(id);
+      if (existingReplay !== undefined) {
+        clearTimeout(existingReplay);
+        this.flashReplayTimers.delete(id);
+      }
+      if (current.has(id)) {
+        replay.push(id);
+      } else {
+        fresh.push(id);
+      }
+    }
+
+    if (fresh.length > 0 || replay.length > 0) {
+      this.flashedIds.update((prev) => {
+        const next = new Set(prev);
+        for (const id of replay) next.delete(id);
+        for (const id of fresh) next.add(id);
+        return next;
+      });
+    }
+
+    for (const id of fresh) {
+      this.scheduleFlashClear(id);
+    }
+
+    for (const id of replay) {
+      const replayHandle = setTimeout(() => {
+        this.flashReplayTimers.delete(id);
         this.flashedIds.update((prev) => {
-          if (!prev.has(id)) return prev;
           const next = new Set(prev);
-          next.delete(id);
+          next.add(id);
           return next;
         });
-      }, ROW_FLASH_DURATION_MS);
-      this.flashTimers.set(id, handle);
+        this.scheduleFlashClear(id);
+      }, ROW_FLASH_REPLAY_DELAY_MS);
+      this.flashReplayTimers.set(id, replayHandle);
     }
+  }
+
+  private scheduleFlashClear(id: string): void {
+    const handle = setTimeout(() => {
+      this.flashTimers.delete(id);
+      this.flashedIds.update((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }, ROW_FLASH_DURATION_MS);
+    this.flashTimers.set(id, handle);
   }
 
   private clearFlashes(): void {
@@ -479,6 +534,10 @@ export class InventoryWorkspaceStore {
       clearTimeout(timer);
     }
     this.flashTimers.clear();
+    for (const timer of this.flashReplayTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.flashReplayTimers.clear();
     if (this.flashedIds().size > 0) {
       this.flashedIds.set(new Set());
     }
@@ -537,16 +596,23 @@ export class InventoryWorkspaceStore {
         continue;
       }
 
+      const sig = buildItemTagSignature(item);
       const existing = this.tagsByEntryId().get(item.ledgerEntryId);
+      const lastSig = this.tagRequestSignatures.get(item.ledgerEntryId);
+
       if (!existing) {
-        this.loadItemTags(item.ledgerEntryId, false);
-      } else if (!existing.loading && existing.data && isCachedTagsStale(item, existing.data)) {
-        this.loadItemTags(item.ledgerEntryId, true);
+        this.loadItemTags(item.ledgerEntryId, false, sig);
+      } else if (existing.loading) {
+        if (lastSig !== undefined && lastSig !== sig) {
+          this.loadItemTags(item.ledgerEntryId, true, sig);
+        }
+      } else if (existing.data && isCachedTagsStale(item, existing.data) && lastSig !== sig) {
+        this.loadItemTags(item.ledgerEntryId, true, sig);
       }
     }
   }
 
-  private loadItemTags(entryId: string, force: boolean): void {
+  private loadItemTags(entryId: string, force: boolean, signature?: string): void {
     const sessionId = this.activeSessionId;
     if (!sessionId) {
       return;
@@ -555,6 +621,16 @@ export class InventoryWorkspaceStore {
     const existing = this.tagsByEntryId().get(entryId);
     if (!force && existing && (existing.loading || existing.data)) {
       return;
+    }
+
+    const resolvedSig =
+      signature ??
+      (() => {
+        const item = this.reconciliationItems().find((i) => i.ledgerEntryId === entryId);
+        return item ? buildItemTagSignature(item) : undefined;
+      })();
+    if (resolvedSig !== undefined) {
+      this.tagRequestSignatures.set(entryId, resolvedSig);
     }
 
     this.tagSubs.get(entryId)?.unsubscribe();
@@ -573,6 +649,7 @@ export class InventoryWorkspaceStore {
       },
       error: (err) => {
         this.tagSubs.delete(entryId);
+        this.tagRequestSignatures.delete(entryId);
         if (
           this.activeSessionId !== sessionId ||
           (err instanceof HttpErrorResponse && err.status === 401)

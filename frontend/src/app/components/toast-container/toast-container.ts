@@ -13,10 +13,10 @@ import { ToastItem, ToastService } from '../../services/toast.service';
       >
         @for (toast of toastService.toasts(); track toast.id) {
           <div
-            (focusin)="toastService.pause(toast.id)"
+            (focusin)="toastService.pause(toast.id, 'focus')"
             (focusout)="onToastFocusOut($event, toast.id)"
-            (mouseenter)="toastService.pause(toast.id)"
-            (mouseleave)="toastService.resume(toast.id)"
+            (mouseenter)="toastService.pause(toast.id, 'hover')"
+            (mouseleave)="toastService.resume(toast.id, 'hover')"
             [attr.aria-live]="toast.kind === 'error' ? 'assertive' : 'polite'"
             [attr.role]="toast.kind === 'error' ? 'alert' : 'status'"
             [class]="
@@ -80,7 +80,7 @@ export class ToastContainer {
     if (container && nextTarget && container.contains(nextTarget)) {
       return;
     }
-    this.toastService.resume(toastId);
+    this.toastService.resume(toastId, 'focus');
   }
 
   runAction(toast: ToastItem): void {

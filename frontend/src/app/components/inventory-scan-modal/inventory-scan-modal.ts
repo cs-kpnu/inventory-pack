@@ -28,14 +28,30 @@ import {
 import { RecordInventoryScanResponse } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { extractApiErrorMessage } from '../../utils/api-error.util';
-import { getScanOutcomeLabel, isOutOfScopeScan, ScanFeedbackBanner } from '../../utils/inventory-scan.util';
+import {
+  getScanOutcomeLabel,
+  isOutOfScopeScan,
+  ScanFeedbackBanner,
+  UA1_PAYLOAD_REGEX,
+} from '../../utils/inventory-scan.util';
 import { QrCameraScanner, ReticleFeedbackTone } from '../qr-camera-scanner/qr-camera-scanner';
 
 export type ScanModalTab = 'usb' | 'camera';
 
-const UA1_PAYLOAD_REGEX = /^UA1:[0-9A-Fa-f]{32}$/i;
 const CAMERA_DEDUPE_MS = 1500;
+const RETICLE_FLASH_DURATION_MS = 1000;
 const FOCUSABLE_SELECTOR = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+function isElementVisible(el: HTMLElement): boolean {
+  if (el.closest('[inert], [hidden], [aria-hidden="true"]')) {
+    return false;
+  }
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return true;
+  }
+  const style = window.getComputedStyle(el);
+  return style.display !== 'none' && style.visibility !== 'hidden';
+}
 
 @Component({
   selector: 'app-inventory-scan-modal',
@@ -68,19 +84,12 @@ export class InventoryScanModal {
   readonly submitting = signal(false);
   readonly sessionLocked = signal(false);
   readonly feedback = signal<ScanFeedbackBanner | null>(null);
+  readonly reticleFlash = signal<ReticleFeedbackTone>(null);
   readonly recordedCount = signal(0);
 
   readonly canSubmitManual = computed(
     () => !this.submitting() && !this.sessionLocked() && this.payloadInput().trim().length > 0,
   );
-
-  readonly reticleTone = computed<ReticleFeedbackTone>(() => {
-    const fb = this.feedback();
-    if (!fb) return null;
-    if (fb.kind === 'Matched') return 'emerald';
-    if (fb.kind === 'Duplicate') return 'sky';
-    return fb.kind === 'Error' ? 'red' : 'amber';
-  });
 
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly destroyRef = inject(DestroyRef);
@@ -89,6 +98,7 @@ export class InventoryScanModal {
   private readonly scanInputEl = viewChild<ElementRef<HTMLInputElement>>('scanInputEl');
 
   private scanSub: Subscription | null = null;
+  private reticleFlashTimer: ReturnType<typeof setTimeout> | null = null;
   private lastCameraScan: { payload: string; at: number } | null = null;
   private returnFocus: HTMLElement | null =
     typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
@@ -108,17 +118,23 @@ export class InventoryScanModal {
     this.destroyRef.onDestroy(() => {
       this.scanSub?.unsubscribe();
       this.scanSub = null;
+      this.clearReticleFlash();
       this.restoreFocus();
     });
   }
 
   switchTab(tab: ScanModalTab): void {
-    if (this.activeTab() === tab) return;
+    if (this.activeTab() === tab || this.submitting()) return;
     this.activeTab.set(tab);
+    this.clearReticleFlash();
+    if (!this.sessionLocked()) {
+      this.feedback.set(null);
+    }
     if (tab === 'usb') this.focusScanInput();
   }
 
   onTabKeydown(event: KeyboardEvent): void {
+    if (this.submitting()) return;
     const next: ScanModalTab | null =
       event.key === 'ArrowRight' || event.key === 'ArrowLeft'
         ? this.activeTab() === 'usb' ? 'camera' : 'usb'
@@ -174,7 +190,7 @@ export class InventoryScanModal {
       (el) =>
         el.tabIndex >= 0 &&
         !(el as HTMLButtonElement | HTMLInputElement).disabled &&
-        !el.closest('[inert]'),
+        isElementVisible(el),
     );
     if (focusable.length === 0) {
       event.preventDefault();
@@ -224,6 +240,15 @@ export class InventoryScanModal {
         next: (response) => {
           this.submitting.set(false);
           this.feedback.set({ kind: response.outcome, scan: response.scan });
+          if (source === 'camera') {
+            this.triggerReticleFlash(
+              response.outcome === 'Matched'
+                ? 'emerald'
+                : response.outcome === 'Duplicate'
+                  ? 'sky'
+                  : 'amber',
+            );
+          }
           if (response.outcome !== 'Duplicate') this.recordedCount.update((c) => c + 1);
           if (source === 'usb') {
             this.payloadInput.set('');
@@ -244,6 +269,9 @@ export class InventoryScanModal {
                   ? 'Невірний формат QR-коду. Очікується UA1:<32 HEX символи>.'
                   : 'Не вдалося зафіксувати скан.';
           this.feedback.set({ kind: 'Error', message: extractApiErrorMessage(err, fallback), payload: normalized });
+          if (source === 'camera') {
+            this.triggerReticleFlash('red');
+          }
           if (status === 409) {
             this.sessionLocked.set(true);
             this.sessionConflict.emit();
@@ -252,6 +280,23 @@ export class InventoryScanModal {
           }
         },
       });
+  }
+
+  private triggerReticleFlash(tone: Exclude<ReticleFeedbackTone, null>): void {
+    this.clearReticleFlash();
+    this.reticleFlash.set(tone);
+    this.reticleFlashTimer = setTimeout(() => {
+      this.reticleFlashTimer = null;
+      this.reticleFlash.set(null);
+    }, RETICLE_FLASH_DURATION_MS);
+  }
+
+  private clearReticleFlash(): void {
+    if (this.reticleFlashTimer !== null) {
+      clearTimeout(this.reticleFlashTimer);
+      this.reticleFlashTimer = null;
+    }
+    this.reticleFlash.set(null);
   }
 
   private focusScanInput(selectAll = false): void {

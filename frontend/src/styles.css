@@ -92,9 +92,6 @@ body {
   30% {
     background-color: #ecfdf5;
   }
-  100% {
-    background-color: transparent;
-  }
 }
 
 @utility animate-row-flash {
