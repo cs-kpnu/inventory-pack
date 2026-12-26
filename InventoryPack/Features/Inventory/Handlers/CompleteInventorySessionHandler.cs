@@ -78,6 +78,10 @@ public sealed class CompleteInventorySessionHandler(AppDbContext db)
             db,
             scope,
             ct);
+        var expectedLedgerRows = await InventoryScopeEvaluator.CountExpectedLedgerRowsAsync(
+            db,
+            scope,
+            ct);
 
         return new InventorySessionSummaryDto(
             session.Id,
@@ -93,6 +97,7 @@ public sealed class CompleteInventorySessionHandler(AppDbContext db)
             scans.Count,
             matched,
             outOfScope,
-            registeredInScopeAssets);
+            registeredInScopeAssets,
+            expectedLedgerRows);
     }
 }

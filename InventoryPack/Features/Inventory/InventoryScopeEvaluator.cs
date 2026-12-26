@@ -49,6 +49,14 @@ internal static class InventoryScopeEvaluator
         return query;
     }
 
+    public static Task<int> CountExpectedLedgerRowsAsync(
+        AppDbContext db,
+        InventoryScope scope,
+        CancellationToken ct)
+    {
+        return ApplyLedgerEntryScope(db.LedgerEntries.AsNoTracking(), scope).CountAsync(ct);
+    }
+
     public static Task<int> CountRegisteredInScopeAssetsAsync(
         AppDbContext db,
         string? scopeMvo,
@@ -212,6 +220,105 @@ internal static class InventoryScopeEvaluator
         return ScanOutcome.Matched;
     }
 
+    public static LedgerEntryScopeInfo? ResolvePreferredEntry(
+        IReadOnlyList<LedgerEntryScopeInfo> linkedEntries,
+        string? scopeMvo,
+        string? scopeSubaccount,
+        Guid? registeredFromLedgerEntryId,
+        string? assetRegisteredForMvo)
+    {
+        return ResolvePreferredEntry(
+            linkedEntries,
+            InventoryScope.FromSingle(scopeMvo, scopeSubaccount),
+            registeredFromLedgerEntryId,
+            assetRegisteredForMvo);
+    }
+
+    public static LedgerEntryScopeInfo? ResolvePreferredEntry(
+        IReadOnlyList<LedgerEntryScopeInfo> linkedEntries,
+        InventoryScope scope,
+        Guid? registeredFromLedgerEntryId,
+        string? assetRegisteredForMvo)
+    {
+        if (linkedEntries.Count == 0)
+        {
+            return null;
+        }
+
+        var inScopeMatchingMvo = linkedEntries
+            .Where(e =>
+                IsLedgerEntryInScope(e.Mvo, e.Subaccount, scope) &&
+                MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo))
+            .OrderBy(e => e.SourceRowNumber)
+            .ThenBy(e => e.LedgerEntryId)
+            .ToList();
+
+        if (inScopeMatchingMvo.Count > 0)
+        {
+            if (registeredFromLedgerEntryId is { } preferredInScopeId)
+            {
+                var preferred = inScopeMatchingMvo.FirstOrDefault(e => e.LedgerEntryId == preferredInScopeId);
+                if (preferred is not null)
+                {
+                    return preferred;
+                }
+            }
+
+            return inScopeMatchingMvo[0];
+        }
+
+        if (!scope.IsGlobal)
+        {
+            var assetMvoMatches = linkedEntries
+                .Where(e => MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo))
+                .OrderBy(e => e.SourceRowNumber)
+                .ThenBy(e => e.LedgerEntryId)
+                .ToList();
+
+            if (assetMvoMatches.Count > 0)
+            {
+                if (registeredFromLedgerEntryId is { } preferredAssetMvoId)
+                {
+                    var preferred = assetMvoMatches.FirstOrDefault(e => e.LedgerEntryId == preferredAssetMvoId);
+                    if (preferred is not null)
+                    {
+                        return preferred;
+                    }
+                }
+
+                return assetMvoMatches[0];
+            }
+        }
+
+        if (registeredFromLedgerEntryId is { } registeredId)
+        {
+            var registered = linkedEntries.FirstOrDefault(e => e.LedgerEntryId == registeredId);
+            if (registered is not null)
+            {
+                return registered;
+            }
+        }
+
+        if (scope.HasMvos)
+        {
+            var scopeMvoMatch = linkedEntries
+                .Where(e => scope.ContainsMvo(e.Mvo))
+                .OrderBy(e => e.SourceRowNumber)
+                .ThenBy(e => e.LedgerEntryId)
+                .FirstOrDefault();
+
+            if (scopeMvoMatch is not null)
+            {
+                return scopeMvoMatch;
+            }
+        }
+
+        return linkedEntries
+            .OrderBy(e => e.SourceRowNumber)
+            .ThenBy(e => e.LedgerEntryId)
+            .First();
+    }
+
     public static string ResolveDisplayName(
         IReadOnlyList<LedgerEntryScopeInfo> linkedEntries,
         string? scopeMvo,
@@ -232,80 +339,11 @@ internal static class InventoryScopeEvaluator
         Guid? registeredFromLedgerEntryId,
         string? assetRegisteredForMvo)
     {
-        if (linkedEntries.Count == 0)
-        {
-            return FallbackItemName;
-        }
-
-        var inScope = linkedEntries
-            .Where(e =>
-                IsLedgerEntryInScope(e.Mvo, e.Subaccount, scope) &&
-                (scope.IsGlobal || MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo)))
-            .OrderBy(e => e.SourceRowNumber)
-            .ToList();
-
-        if (inScope.Count > 0)
-        {
-            if (registeredFromLedgerEntryId is { } preferredInScopeId)
-            {
-                var preferred = inScope.FirstOrDefault(e => e.LedgerEntryId == preferredInScopeId);
-                if (preferred is not null)
-                {
-                    return preferred.Name;
-                }
-            }
-
-            return inScope[0].Name;
-        }
-
-        if (scope.HasMvos && scope.ContainsMvo(assetRegisteredForMvo))
-        {
-            var assetMvoMatches = linkedEntries
-                .Where(e => MvoNormalizer.Equals(e.Mvo, assetRegisteredForMvo))
-                .OrderBy(e => e.SourceRowNumber)
-                .ToList();
-
-            if (assetMvoMatches.Count > 0)
-            {
-                if (registeredFromLedgerEntryId is { } preferredAssetMvoId)
-                {
-                    var preferred = assetMvoMatches.FirstOrDefault(e => e.LedgerEntryId == preferredAssetMvoId);
-                    if (preferred is not null)
-                    {
-                        return preferred.Name;
-                    }
-                }
-
-                return assetMvoMatches[0].Name;
-            }
-        }
-
-        if (registeredFromLedgerEntryId is { } registeredId)
-        {
-            var registered = linkedEntries.FirstOrDefault(e => e.LedgerEntryId == registeredId);
-            if (registered is not null)
-            {
-                return registered.Name;
-            }
-        }
-
-        if (scope.HasMvos)
-        {
-            var scopeMvoMatch = linkedEntries
-                .Where(e => scope.ContainsMvo(e.Mvo))
-                .OrderBy(e => e.SourceRowNumber)
-                .FirstOrDefault();
-
-            if (scopeMvoMatch is not null)
-            {
-                return scopeMvoMatch.Name;
-            }
-        }
-
-        return linkedEntries
-            .OrderBy(e => e.SourceRowNumber)
-            .First()
-            .Name;
+        return ResolvePreferredEntry(
+            linkedEntries,
+            scope,
+            registeredFromLedgerEntryId,
+            assetRegisteredForMvo)?.Name ?? FallbackItemName;
     }
 
     public static async Task<Dictionary<Guid, List<LedgerEntryScopeInfo>>> LoadLedgerEntriesByCodeGroupsAsync(

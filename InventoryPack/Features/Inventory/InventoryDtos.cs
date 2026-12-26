@@ -30,7 +30,8 @@ public record InventorySessionSummaryDto(
     int TotalScans,
     int MatchedScans,
     int OutOfScopeScans,
-    int RegisteredInScopeAssets = 0
+    int RegisteredInScopeAssets = 0,
+    int ExpectedLedgerRows = 0
 );
 
 public record InventoryScanItemDto(
@@ -42,7 +43,8 @@ public record InventoryScanItemDto(
     string? RegisteredForMvo,
     string Outcome,
     string ScannedByName,
-    DateTime ScannedAt
+    DateTime ScannedAt,
+    string? Subaccount = null
 );
 
 public record InventorySessionDetailDto(
