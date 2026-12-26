@@ -33,6 +33,7 @@ export interface InventorySessionSummaryDto {
   matchedScans: number;
   outOfScopeScans: number;
   registeredInScopeAssets: number;
+  expectedLedgerRows?: number;
 }
 
 export interface InventoryScanItemDto {
