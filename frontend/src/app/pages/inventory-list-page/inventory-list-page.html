@@ -296,10 +296,11 @@
                   data-progress-cell
                 >
                   @if (session.registeredInScopeAssets > 0) {
-                    <span
-                      [class]="isDone ? 'text-[#059669] font-semibold' : 'font-medium text-[#171717]'"
-                      class="font-mono text-[13px] tabular-nums"
-                    >{{ session.matchedScans | number }}<span class="text-[#737373] font-normal">/{{ session.registeredInScopeAssets | number }}</span></span>
+                    @if (isDone) {
+                      <span class="font-mono text-[13px] tabular-nums font-semibold text-[#059669]">{{ session.matchedScans | number }}/{{ session.registeredInScopeAssets | number }}</span>
+                    } @else {
+                      <span class="font-mono text-[13px] tabular-nums font-medium text-[#171717]">{{ session.matchedScans | number }}<span class="text-[#737373] font-normal">/{{ session.registeredInScopeAssets | number }}</span></span>
+                    }
                   } @else if ((session.expectedLedgerRows ?? 0) > 0) {
                     <span class="text-xs text-[#737373]">
                       Без міток

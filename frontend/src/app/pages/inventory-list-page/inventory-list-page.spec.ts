@@ -267,7 +267,10 @@ describe('InventoryListPage', () => {
 
     expect(progressCells[1].textContent?.replace(/\s+/g, ' ').trim()).toBe('3/4');
     expect(progressCells[2].textContent?.replace(/\s+/g, ' ').trim()).toBe('10/10');
-    expect(progressCells[2].querySelector('.text-\\[\\#059669\\].font-semibold')).not.toBeNull();
+    const doneProgressSpan = progressCells[2].querySelector('.text-\\[\\#059669\\].font-semibold');
+    expect(doneProgressSpan).not.toBeNull();
+    expect(doneProgressSpan!.textContent?.trim()).toBe('10/10');
+    expect(progressCells[2].querySelector('.text-\\[\\#737373\\]')).toBeNull();
 
     expect(progressCells[3].textContent?.replace(/\s+/g, ' ').trim()).toBe('Без міток (6)');
     expect(progressCells[4].textContent?.replace(/\s+/g, ' ').trim()).toBe('Без міток');
