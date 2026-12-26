@@ -18,6 +18,8 @@ import {
   LucideCamera,
   LucideCameraOff,
   LucideCheck,
+  LucideFlashlight,
+  LucideFlashlightOff,
   LucideQrCode,
   LucideRotateCw,
   LucideSwitchCamera,
@@ -69,6 +71,8 @@ export interface CameraDeviceOption {
     LucideCamera,
     LucideCameraOff,
     LucideCheck,
+    LucideFlashlight,
+    LucideFlashlightOff,
     LucideQrCode,
     LucideRotateCw,
     LucideSwitchCamera,
@@ -79,6 +83,7 @@ export interface CameraDeviceOption {
   host: {
     class: 'block w-full',
     '[class.h-full]': "mode() === 'fullscreen'",
+    '(document:visibilitychange)': 'onVisibilityChange()',
   },
 })
 export class QrCameraScanner implements OnInit, AfterViewInit {
@@ -111,6 +116,10 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
 
   readonly lensMenuOpen = signal(false);
   readonly lensToast = signal<string | null>(null);
+
+  readonly torchSupported = signal(false);
+  readonly torchEnabled = signal(false);
+  readonly torchBusy = signal(false);
 
   readonly canCapture = computed(
     () =>
@@ -152,6 +161,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
 
   private destroyed = false;
   private startGeneration = 0;
+  private torchGeneration = 0;
   private activeStream: MediaStream | null = null;
   private detectTimerId: ReturnType<typeof setTimeout> | null = null;
   private lensToastTimerId: ReturnType<typeof setTimeout> | null = null;
@@ -172,6 +182,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
         this.lensMenuOpen.set(false);
         this.detectedPayload.set(null);
         this.foreignQrDetected.set(false);
+        this.resetTorchOnPause();
       }
     });
 
@@ -255,6 +266,8 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
         this.selectedDeviceId.set(activeTrackDeviceId);
       }
 
+      const supportsTorch = this.detectTorchSupport(videoTrack);
+
       await this.loadAvailableCameras(activeTrackDeviceId);
       await this.ensureQrDetector();
 
@@ -263,6 +276,9 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
         return;
       }
 
+      this.torchSupported.set(supportsTorch);
+      this.torchEnabled.set(false);
+      this.torchBusy.set(false);
       this.cameraActive.set(true);
       this.starting.set(false);
       this.scheduleNextDetect();
@@ -278,6 +294,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
 
   stopCamera(): void {
     this.startGeneration++;
+    this.torchGeneration++;
 
     if (this.detectTimerId !== null) {
       clearTimeout(this.detectTimerId);
@@ -285,6 +302,9 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     }
 
     if (this.activeStream) {
+      if (this.torchEnabled()) {
+        void this.turnOffTrackTorch(this.activeStream.getVideoTracks()[0]);
+      }
       this.releaseStream(this.activeStream);
       this.activeStream = null;
     }
@@ -300,8 +320,69 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     }
 
     this.cameraActive.set(false);
+    this.torchSupported.set(false);
+    this.torchEnabled.set(false);
+    this.torchBusy.set(false);
     this.detectedPayload.set(null);
     this.foreignQrDetected.set(false);
+  }
+
+  async toggleTorch(event?: Event): Promise<void> {
+    event?.stopPropagation();
+    this.lensMenuOpen.set(false);
+
+    if (
+      this.destroyed ||
+      !this.cameraActive() ||
+      !this.torchSupported() ||
+      this.torchBusy() ||
+      this.paused()
+    ) {
+      return;
+    }
+
+    const track = this.activeStream?.getVideoTracks()[0];
+    if (!track || track.readyState === 'ended' || typeof track.applyConstraints !== 'function') {
+      this.torchSupported.set(false);
+      this.torchEnabled.set(false);
+      return;
+    }
+
+    const next = !this.torchEnabled();
+    const generation = ++this.torchGeneration;
+    const streamGeneration = this.startGeneration;
+    this.torchBusy.set(true);
+
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet],
+      });
+
+      if (
+        this.destroyed ||
+        generation !== this.torchGeneration ||
+        streamGeneration !== this.startGeneration
+      ) {
+        if (next) {
+          await this.turnOffTrackTorch(track);
+        }
+        return;
+      }
+
+      this.torchEnabled.set(next);
+    } catch {
+      // Non-fatal: some camera drivers advertise torch in capabilities but reject applyConstraints
+    } finally {
+      if (!this.destroyed && streamGeneration === this.startGeneration) {
+        this.torchBusy.set(false);
+      }
+    }
+  }
+
+  onVisibilityChange(): void {
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.resetTorchOnPause();
+    }
   }
 
   onCameraDeviceChange(deviceId: string): void {
@@ -512,6 +593,50 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       });
     } catch {
       // Non-fatal: many desktop/iOS drivers ignore or reject focusMode constraints
+    }
+  }
+
+  private detectTorchSupport(track: MediaStreamTrack | undefined): boolean {
+    if (
+      !track ||
+      typeof track.getCapabilities !== 'function' ||
+      typeof track.applyConstraints !== 'function'
+    ) {
+      return false;
+    }
+
+    try {
+      const capabilities = track.getCapabilities() as MediaTrackCapabilities & {
+        torch?: unknown;
+      };
+      return 'torch' in capabilities && Boolean(capabilities.torch);
+    } catch {
+      return false;
+    }
+  }
+
+  private resetTorchOnPause(): void {
+    this.torchGeneration++;
+
+    if (!this.torchEnabled()) {
+      return;
+    }
+
+    this.torchEnabled.set(false);
+    void this.turnOffTrackTorch(this.activeStream?.getVideoTracks()[0]);
+  }
+
+  private async turnOffTrackTorch(track: MediaStreamTrack | undefined): Promise<void> {
+    if (!track || track.readyState === 'ended' || typeof track.applyConstraints !== 'function') {
+      return;
+    }
+
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: false } as MediaTrackConstraintSet],
+      });
+    } catch {
+      // Best-effort cleanup; track stop / driver reset handles fallback
     }
   }
 

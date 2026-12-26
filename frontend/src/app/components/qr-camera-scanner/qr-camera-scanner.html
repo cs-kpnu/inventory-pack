@@ -123,8 +123,8 @@
         </div>
       }
 
-      <!-- Right-Side Borderless Camera Controls (Stop Camera + Switch Camera / Multi-Lens Picker) -->
-      @if (showStopButton() || cameras().length > 1) {
+      <!-- Right-Side Borderless Camera Controls (Stop Camera + Torch + Switch Camera / Multi-Lens Picker) -->
+      @if (showStopButton() || torchSupported() || cameras().length > 1) {
         <div
           (click)="$event.stopPropagation()"
           class="absolute right-3 top-1/2 -translate-y-1/2 -mt-4 z-20 flex flex-col items-end gap-2.5"
@@ -139,6 +139,30 @@
               type="button"
             >
               <svg [size]="18" lucideCameraOff></svg>
+            </button>
+          }
+
+          @if (torchSupported()) {
+            <button
+              (click)="toggleTorch($event)"
+              [attr.aria-label]="torchEnabled() ? 'Вимкнути ліхтарик' : 'Увімкнути ліхтарик'"
+              [attr.aria-pressed]="torchEnabled()"
+              [class]="
+                torchEnabled()
+                  ? 'bg-amber-400 text-[#14161A] hover:bg-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+                  : 'bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white'
+              "
+              [disabled]="starting() || paused() || torchBusy()"
+              [title]="torchEnabled() ? 'Вимкнути ліхтарик' : 'Увімкнути ліхтарик'"
+              class="w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-all cursor-pointer disabled:opacity-40"
+              data-torch-toggle-btn
+              type="button"
+            >
+              @if (torchEnabled()) {
+                <svg [size]="18" lucideFlashlight></svg>
+              } @else {
+                <svg [size]="18" lucideFlashlightOff></svg>
+              }
             </button>
           }
 
@@ -235,17 +259,44 @@
         }
       </div>
 
-      <label
-        class="inline-flex items-center gap-1.5 text-xs font-medium text-[#344054] cursor-pointer select-none whitespace-nowrap"
-      >
-        <input
-          (change)="onAutoScanToggle($any($event.target).checked)"
-          [checked]="autoScan()"
-          class="h-3.5 w-3.5 rounded border-[#C8D0D9] accent-[#202124] cursor-pointer"
-          type="checkbox"
-        />
-        <span>Авто-скан</span>
-      </label>
+      <div class="flex items-center gap-2.5">
+        @if (torchSupported()) {
+          <button
+            (click)="toggleTorch($event)"
+            [attr.aria-label]="torchEnabled() ? 'Вимкнути ліхтарик' : 'Увімкнути ліхтарик'"
+            [attr.aria-pressed]="torchEnabled()"
+            [class]="
+              torchEnabled()
+                ? 'bg-amber-100 border-amber-400 text-amber-900 hover:bg-amber-200/80'
+                : 'bg-white border-[#D7DCE2] text-[#344054] hover:bg-[#E9EDF2]'
+            "
+            [disabled]="starting() || paused() || torchBusy()"
+            [title]="torchEnabled() ? 'Вимкнути ліхтарик' : 'Увімкнути ліхтарик'"
+            class="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-medium transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+            data-torch-toggle-btn
+            type="button"
+          >
+            @if (torchEnabled()) {
+              <svg [size]="13" lucideFlashlight></svg>
+            } @else {
+              <svg [size]="13" lucideFlashlightOff></svg>
+            }
+            <span>Ліхтарик</span>
+          </button>
+        }
+
+        <label
+          class="inline-flex items-center gap-1.5 text-xs font-medium text-[#344054] cursor-pointer select-none whitespace-nowrap"
+        >
+          <input
+            (change)="onAutoScanToggle($any($event.target).checked)"
+            [checked]="autoScan()"
+            class="h-3.5 w-3.5 rounded border-[#C8D0D9] accent-[#202124] cursor-pointer"
+            type="checkbox"
+          />
+          <span>Авто-скан</span>
+        </label>
+      </div>
     </div>
 
     <!-- Error State -->
