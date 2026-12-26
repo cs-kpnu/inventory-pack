@@ -1,15 +1,19 @@
 using InventoryPack.Features.Auth;
 using InventoryPack.Features.Inventory.Handlers;
+using Microsoft.AspNetCore.Mvc;
 
 namespace InventoryPack.Features.Inventory;
 
 public static class InventoryEndpoints
 {
+    internal const int MaxFilterValues = 100;
+
     public static IServiceCollection AddInventoryFeature(this IServiceCollection services)
     {
         services.AddScoped<CreateInventorySessionHandler>();
         services.AddScoped<GetInventorySessionsHandler>();
         services.AddScoped<GetInventorySessionHandler>();
+        services.AddScoped<GetInventorySessionItemsHandler>();
         services.AddScoped<CompleteInventorySessionHandler>();
         services.AddScoped<RecordInventoryScanHandler>();
         return services;
@@ -29,6 +33,9 @@ public static class InventoryEndpoints
 
         group.MapGet("/{id:guid}", GetSessionAsync)
             .WithSummary("Get inventory session details, progress counters, and scan feed");
+
+        group.MapGet("/{id:guid}/items", GetSessionItemsAsync)
+            .WithSummary("Get paginated reconciliation items for an inventory session");
 
         group.MapPost("/{id:guid}/scans", RecordScanAsync)
             .WithSummary("Record a QR tag scan for an open inventory session");
@@ -78,6 +85,81 @@ public static class InventoryEndpoints
             : Results.NotFound(new { error = "Сесію інвентаризації не знайдено." });
     }
 
+    internal static async Task<IResult> GetSessionItemsAsync(
+        Guid id,
+        string? search,
+        string? status,
+        [FromQuery] string[]? mvo,
+        [FromQuery] string[]? subaccount,
+        string? sortBy,
+        string? sortDir,
+        int? page,
+        int? pageSize,
+        GetInventorySessionItemsHandler handler,
+        CancellationToken ct)
+    {
+        var pageNumber = page ?? 1;
+        var effectivePageSize = pageSize ?? 25;
+
+        if (pageNumber < 1 || effectivePageSize is < 1 or > 100)
+        {
+            return Results.BadRequest(new
+            {
+                error = "Параметр page має бути >= 1, а pageSize — від 1 до 100."
+            });
+        }
+
+        if (!TryParseReconciliationStatus(status, out var filterStatus))
+        {
+            return Results.BadRequest(new
+            {
+                error = "Параметр status має бути 'all' або одним із: missing, partial, found, unlabeled."
+            });
+        }
+
+        if (!TryParseReconciliationSortBy(sortBy, out var parsedSortBy))
+        {
+            return Results.BadRequest(new
+            {
+                error = "Параметр sortBy має бути одним із: code, status, progress, name, mvo, subaccount, quantity."
+            });
+        }
+
+        if (!TryParseSortDirection(sortDir, InventorySortDirection.Asc, out var parsedSortDir))
+        {
+            return Results.BadRequest(new
+            {
+                error = "Параметр sortDir має бути 'asc' або 'desc'."
+            });
+        }
+
+        var normalizedMvos = InventoryScope.NormalizeList(mvo);
+        var normalizedSubaccounts = InventoryScope.NormalizeList(subaccount);
+
+        if (normalizedMvos.Count > MaxFilterValues || normalizedSubaccounts.Count > MaxFilterValues)
+        {
+            return Results.BadRequest(new
+            {
+                error = $"Допускається не більше {MaxFilterValues} унікальних значень для одного фільтра."
+            });
+        }
+
+        var query = new InventoryReconciliationListQuery(
+            search,
+            filterStatus,
+            normalizedMvos,
+            normalizedSubaccounts,
+            parsedSortBy,
+            parsedSortDir,
+            pageNumber,
+            effectivePageSize);
+
+        var response = await handler.HandleAsync(id, query, ct);
+        return response is not null
+            ? Results.Ok(response)
+            : Results.NotFound(new { error = "Сесію інвентаризації не знайдено." });
+    }
+
     private static async Task<IResult> RecordScanAsync(
         Guid id,
         RecordInventoryScanRequest request,
@@ -113,5 +195,98 @@ public static class InventoryEndpoints
         return session is not null
             ? Results.Ok(session)
             : Results.NotFound(new { error = "Сесію інвентаризації не знайдено." });
+    }
+
+    private static bool TryParseReconciliationStatus(string? raw, out InventoryReconciliationStatus? status)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            status = null;
+            return true;
+        }
+
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "all":
+                status = null;
+                return true;
+            case "missing":
+                status = InventoryReconciliationStatus.Missing;
+                return true;
+            case "partial":
+                status = InventoryReconciliationStatus.Partial;
+                return true;
+            case "found":
+                status = InventoryReconciliationStatus.Found;
+                return true;
+            case "unlabeled":
+                status = InventoryReconciliationStatus.Unlabeled;
+                return true;
+            default:
+                status = null;
+                return false;
+        }
+    }
+
+    private static bool TryParseReconciliationSortBy(string? raw, out InventoryReconciliationSortBy sortBy)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            sortBy = InventoryReconciliationSortBy.Status;
+            return true;
+        }
+
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "code":
+                sortBy = InventoryReconciliationSortBy.Code;
+                return true;
+            case "status":
+                sortBy = InventoryReconciliationSortBy.Status;
+                return true;
+            case "progress":
+                sortBy = InventoryReconciliationSortBy.Progress;
+                return true;
+            case "name":
+                sortBy = InventoryReconciliationSortBy.Name;
+                return true;
+            case "mvo":
+                sortBy = InventoryReconciliationSortBy.Mvo;
+                return true;
+            case "subaccount":
+                sortBy = InventoryReconciliationSortBy.Subaccount;
+                return true;
+            case "quantity":
+                sortBy = InventoryReconciliationSortBy.Quantity;
+                return true;
+            default:
+                sortBy = default;
+                return false;
+        }
+    }
+
+    private static bool TryParseSortDirection(
+        string? raw,
+        InventorySortDirection defaultDirection,
+        out InventorySortDirection sortDir)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            sortDir = defaultDirection;
+            return true;
+        }
+
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "asc":
+                sortDir = InventorySortDirection.Asc;
+                return true;
+            case "desc":
+                sortDir = InventorySortDirection.Desc;
+                return true;
+            default:
+                sortDir = default;
+                return false;
+        }
     }
 }
