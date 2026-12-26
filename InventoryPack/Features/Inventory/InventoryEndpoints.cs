@@ -15,6 +15,7 @@ public static class InventoryEndpoints
         services.AddScoped<GetInventorySessionHandler>();
         services.AddScoped<GetInventorySessionItemsHandler>();
         services.AddScoped<GetInventoryItemTagsHandler>();
+        services.AddScoped<GetInventorySessionScansHandler>();
         services.AddScoped<CompleteInventorySessionHandler>();
         services.AddScoped<RecordInventoryScanHandler>();
         return services;
@@ -40,6 +41,9 @@ public static class InventoryEndpoints
 
         group.MapGet("/{id:guid}/items/{ledgerEntryId:guid}/tags", GetItemTagsAsync)
             .WithSummary("Get registered tags and scan statuses for a ledger entry in an inventory session");
+
+        group.MapGet("/{id:guid}/scans", GetSessionScansAsync)
+            .WithSummary("Get paginated scan feed for an inventory session");
 
         group.MapPost("/{id:guid}/scans", RecordScanAsync)
             .WithSummary("Record a QR tag scan for an open inventory session");
@@ -180,6 +184,86 @@ public static class InventoryEndpoints
         };
     }
 
+    internal static async Task<IResult> GetSessionScansAsync(
+        Guid id,
+        string? search,
+        string? outcome,
+        [FromQuery] string[]? scanner,
+        [FromQuery] string[]? mvo,
+        [FromQuery] string[]? subaccount,
+        string? sortBy,
+        string? sortDir,
+        int? page,
+        int? pageSize,
+        GetInventorySessionScansHandler handler,
+        CancellationToken ct)
+    {
+        var pageNumber = page ?? 1;
+        var effectivePageSize = pageSize ?? 25;
+
+        if (pageNumber < 1 || effectivePageSize is < 1 or > 100)
+        {
+            return Results.BadRequest(new
+            {
+                error = "Параметр page має бути >= 1, а pageSize — від 1 до 100."
+            });
+        }
+
+        if (!TryParseScanFeedOutcome(outcome, out var filterOutcome))
+        {
+            return Results.BadRequest(new
+            {
+                error = "Параметр outcome має бути 'all', 'matched' або 'outofscope'."
+            });
+        }
+
+        if (!TryParseScanFeedSortBy(sortBy, out var parsedSortBy))
+        {
+            return Results.BadRequest(new
+            {
+                error = "Параметр sortBy має бути 'scannedAt'."
+            });
+        }
+
+        if (!TryParseSortDirection(sortDir, InventorySortDirection.Desc, out var parsedSortDir))
+        {
+            return Results.BadRequest(new
+            {
+                error = "Параметр sortDir має бути 'asc' або 'desc'."
+            });
+        }
+
+        var normalizedScanners = InventoryScope.NormalizeList(scanner);
+        var normalizedMvos = InventoryScope.NormalizeList(mvo);
+        var normalizedSubaccounts = InventoryScope.NormalizeList(subaccount);
+
+        if (normalizedScanners.Count > MaxFilterValues ||
+            normalizedMvos.Count > MaxFilterValues ||
+            normalizedSubaccounts.Count > MaxFilterValues)
+        {
+            return Results.BadRequest(new
+            {
+                error = $"Допускається не більше {MaxFilterValues} унікальних значень для одного фільтра."
+            });
+        }
+
+        var query = new InventoryScanFeedQuery(
+            search,
+            filterOutcome,
+            normalizedScanners,
+            normalizedMvos,
+            normalizedSubaccounts,
+            parsedSortBy,
+            parsedSortDir,
+            pageNumber,
+            effectivePageSize);
+
+        var response = await handler.HandleAsync(id, query, ct);
+        return response is not null
+            ? Results.Ok(response)
+            : Results.NotFound(new { error = "Сесію інвентаризації не знайдено." });
+    }
+
     private static async Task<IResult> RecordScanAsync(
         Guid id,
         RecordInventoryScanRequest request,
@@ -278,6 +362,50 @@ public static class InventoryEndpoints
                 return true;
             case "quantity":
                 sortBy = InventoryReconciliationSortBy.Quantity;
+                return true;
+            default:
+                sortBy = default;
+                return false;
+        }
+    }
+
+    private static bool TryParseScanFeedOutcome(string? raw, out InventoryScanFeedOutcomeFilter? outcome)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            outcome = null;
+            return true;
+        }
+
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "all":
+                outcome = null;
+                return true;
+            case "matched":
+                outcome = InventoryScanFeedOutcomeFilter.Matched;
+                return true;
+            case "outofscope":
+                outcome = InventoryScanFeedOutcomeFilter.OutOfScope;
+                return true;
+            default:
+                outcome = null;
+                return false;
+        }
+    }
+
+    private static bool TryParseScanFeedSortBy(string? raw, out InventoryScanFeedSortBy sortBy)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            sortBy = InventoryScanFeedSortBy.ScannedAt;
+            return true;
+        }
+
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "scannedat":
+                sortBy = InventoryScanFeedSortBy.ScannedAt;
                 return true;
             default:
                 sortBy = default;

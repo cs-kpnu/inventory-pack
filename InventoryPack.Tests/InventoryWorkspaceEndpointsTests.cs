@@ -1,10 +1,22 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using InventoryPack.Data;
 using InventoryPack.Data.Entities;
 using InventoryPack.Features.Inventory;
 using InventoryPack.Features.Inventory.Handlers;
 using InventoryPack.Features.Printing;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace InventoryPack.Tests;
 
@@ -749,6 +761,660 @@ public sealed class InventoryWorkspaceEndpointsTests
         Assert.Equal([assetNullMvo.Id, assetBlankMvo.Id], nullCode.Assets.Select(a => a.AssetId).ToArray());
     }
 
+    [Fact]
+    public async Task GetInventorySessionScansHandler_FiltersSearchesSortsPaginatesAndComputesCountsFacetsAndLedgerEntryLinks()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var scannerAlpha = CreateUser("alpha@kpnu.edu.ua", "Андрій Коваль");
+        var scannerBeta = CreateUser("beta@kpnu.edu.ua", null); // Falls back to email
+
+        var codeMatched = new CodeGroup { Id = Guid.NewGuid(), Code = "10140001" };
+        var codeWrongSub = new CodeGroup { Id = Guid.NewGuid(), Code = "11130002" };
+        var codeWrongMvo = new CodeGroup { Id = Guid.NewGuid(), Code = "10140003" };
+
+        var entryMatched = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 1, Name = "Ноутбук Asus", Subaccount = "1014", Mvo = "Іванчук М.І.", Quantity = 1m };
+        var entryWrongSub = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 2, Name = "Стілець офісний", Subaccount = "1113", Mvo = "Іванчук М.І.", Quantity = 1m };
+        var entryWrongMvo = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 3, Name = "Принтер Canon", Subaccount = "1014", Mvo = "Петренко О.В.", Quantity = 1m };
+
+        var assetMatched1 = new Asset { Id = Guid.Parse("deadbeef-0000-0000-0000-000000000001"), CodeGroupId = codeMatched.Id, RegisteredForMvo = "  Іванчук М.І. ", RegisteredFromLedgerEntryId = entryMatched.Id, AllocatedAt = DateTime.UtcNow };
+        var assetWrongSub = new Asset { Id = Guid.NewGuid(), CodeGroupId = codeWrongSub.Id, RegisteredForMvo = "Іванчук М.І.", RegisteredFromLedgerEntryId = entryWrongSub.Id, AllocatedAt = DateTime.UtcNow };
+        var assetWrongMvo = new Asset { Id = Guid.NewGuid(), CodeGroupId = codeWrongMvo.Id, RegisteredForMvo = "Петренко О.В.", RegisteredFromLedgerEntryId = entryWrongMvo.Id, AllocatedAt = DateTime.UtcNow };
+
+        var session = new InventorySession
+        {
+            Id = Guid.NewGuid(),
+            Title = "Сесія Іванчук 1014",
+            ScopeMvo = "Іванчук М.І.",
+            ScopeSubaccount = "1014",
+            Status = InventorySessionStatus.Open,
+            CreatedByUserId = scannerAlpha.Id,
+            StartedAt = DateTime.UtcNow
+        };
+
+        var t1 = new DateTime(2026, 4, 1, 10, 0, 0, DateTimeKind.Utc);
+        var t2 = new DateTime(2026, 4, 1, 10, 5, 0, DateTimeKind.Utc);
+        var scanIdLow = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var scanIdHigh = Guid.Parse("00000000-0000-0000-0000-000000000002");
+
+        var scanMatched = new InventoryScan { Id = scanIdLow, SessionId = session.Id, AssetId = assetMatched1.Id, ScannedByUserId = scannerAlpha.Id, ScannedAt = t1 };
+        var scanWrongSub = new InventoryScan { Id = scanIdHigh, SessionId = session.Id, AssetId = assetWrongSub.Id, ScannedByUserId = scannerAlpha.Id, ScannedAt = t1 }; // Same timestamp as scanMatched!
+        var scanWrongMvo = new InventoryScan { Id = Guid.NewGuid(), SessionId = session.Id, AssetId = assetWrongMvo.Id, ScannedByUserId = scannerBeta.Id, ScannedAt = t2 };
+
+        db.Users.AddRange(scannerAlpha, scannerBeta);
+        db.CodeGroups.AddRange(codeMatched, codeWrongSub, codeWrongMvo);
+        db.LedgerEntries.AddRange(entryMatched, entryWrongSub, entryWrongMvo);
+        db.LedgerEntryCodes.AddRange(
+            new LedgerEntryCode { LedgerEntryId = entryMatched.Id, CodeGroupId = codeMatched.Id },
+            new LedgerEntryCode { LedgerEntryId = entryWrongSub.Id, CodeGroupId = codeWrongSub.Id },
+            new LedgerEntryCode { LedgerEntryId = entryWrongMvo.Id, CodeGroupId = codeWrongMvo.Id });
+        db.Assets.AddRange(assetMatched1, assetWrongSub, assetWrongMvo);
+        db.InventorySessions.Add(session);
+        db.InventoryScans.AddRange(scanMatched, scanWrongSub, scanWrongMvo);
+        await db.SaveChangesAsync();
+
+        var handler = new GetInventorySessionScansHandler(db);
+
+        Assert.Null(await handler.HandleAsync(Guid.NewGuid(), new InventoryScanFeedQuery()));
+
+        // Default sort: scannedAt desc (tie-break ScanId desc): scanWrongMvo(t2), scanWrongSub(t1, high), scanMatched(t1, low).
+        var allDesc = await handler.HandleAsync(session.Id, new InventoryScanFeedQuery());
+        Assert.NotNull(allDesc);
+        Assert.Equal([scanWrongMvo.Id, scanWrongSub.Id, scanMatched.Id], allDesc.Items.Select(i => i.ScanId).ToArray());
+        Assert.Equal(1, allDesc.Session.ExpectedLedgerRows);
+        Assert.Equal(1, allDesc.Session.RegisteredInScopeAssets);
+        Assert.Equal(1, allDesc.Session.MatchedScans);
+        Assert.Equal(2, allDesc.Session.OutOfScopeScans);
+        Assert.Equal(3, allDesc.Session.TotalScans);
+        Assert.Equal(new InventoryScanOutcomeCountsDto(All: 3, Matched: 1, OutOfScope: 2), allDesc.OutcomeCounts);
+
+        // Verify LedgerEntryId is set ONLY for Matched scans, and ActualMvo/Subaccount/Outcome/UTC are accurate.
+        var matchedDto = allDesc.Items.Single(i => i.ScanId == scanMatched.Id);
+        Assert.Equal(entryMatched.Id, matchedDto.LedgerEntryId);
+        Assert.Equal("Іванчук М.І.", matchedDto.ActualMvo);
+        Assert.Equal("1014", matchedDto.Subaccount);
+        Assert.Equal(nameof(ScanOutcome.Matched), matchedDto.Outcome);
+        Assert.Equal(DateTimeKind.Utc, matchedDto.ScannedAt.Kind);
+
+        var wrongSubDto = allDesc.Items.Single(i => i.ScanId == scanWrongSub.Id);
+        Assert.Null(wrongSubDto.LedgerEntryId);
+        Assert.Equal("Іванчук М.І.", wrongSubDto.ActualMvo);
+        Assert.Equal("1113", wrongSubDto.Subaccount);
+        Assert.Equal(nameof(ScanOutcome.OutOfScopeSubaccount), wrongSubDto.Outcome);
+
+        var wrongMvoDto = allDesc.Items.Single(i => i.ScanId == scanWrongMvo.Id);
+        Assert.Null(wrongMvoDto.LedgerEntryId);
+        Assert.Equal("Петренко О.В.", wrongMvoDto.ActualMvo);
+        Assert.Equal("1014", wrongMvoDto.Subaccount);
+        Assert.Equal(nameof(ScanOutcome.OutOfScopeMvo), wrongMvoDto.Outcome);
+        Assert.Equal("beta@kpnu.edu.ua", wrongMvoDto.ScannedByName);
+
+        // Sort asc: scanMatched(t1, low), scanWrongSub(t1, high), scanWrongMvo(t2).
+        var allAsc = await handler.HandleAsync(session.Id, new InventoryScanFeedQuery(SortDir: InventorySortDirection.Asc));
+        Assert.NotNull(allAsc);
+        Assert.Equal([scanMatched.Id, scanWrongSub.Id, scanWrongMvo.Id], allAsc.Items.Select(i => i.ScanId).ToArray());
+
+        // Outcome filter: OutOfScope matches BOTH OutOfScopeMvo and OutOfScopeSubaccount.
+        var outOfScopeOnly = await handler.HandleAsync(session.Id, new InventoryScanFeedQuery(Outcome: InventoryScanFeedOutcomeFilter.OutOfScope));
+        Assert.NotNull(outOfScopeOnly);
+        Assert.Equal(2, outOfScopeOnly.TotalCount);
+        Assert.Equal([scanWrongMvo.Id, scanWrongSub.Id], outOfScopeOnly.Items.Select(i => i.ScanId).ToArray());
+        Assert.Equal(new InventoryScanOutcomeCountsDto(All: 3, Matched: 1, OutOfScope: 2), outOfScopeOnly.OutcomeCounts);
+
+        // Base filters (scanner = Андрій Коваль) update OutcomeCounts (1 Matched + 1 OutOfScope) while Facets stay global across all 3 scans.
+        var byScanner = await handler.HandleAsync(
+            session.Id,
+            new InventoryScanFeedQuery(
+                Outcome: InventoryScanFeedOutcomeFilter.Matched,
+                Scanners: ["андрій коваль"]));
+        Assert.NotNull(byScanner);
+        Assert.Equal([scanMatched.Id], byScanner.Items.Select(i => i.ScanId).ToArray());
+        Assert.Equal(1, byScanner.TotalCount);
+        Assert.Equal(new InventoryScanOutcomeCountsDto(All: 2, Matched: 1, OutOfScope: 1), byScanner.OutcomeCounts);
+        Assert.Equal(2, byScanner.Facets.Scanners.Count);
+        Assert.Equal(2, byScanner.Facets.Mvos.Count);
+        Assert.Equal(2, byScanner.Facets.Subaccounts.Count);
+
+        // Mvos and Subaccounts filters narrow Items + OutcomeCounts while keeping Facets session-wide.
+        var byMvo = await handler.HandleAsync(
+            session.Id,
+            new InventoryScanFeedQuery(Mvos: ["петренко о.в."]));
+        Assert.NotNull(byMvo);
+        Assert.Equal([scanWrongMvo.Id], byMvo.Items.Select(i => i.ScanId).ToArray());
+        Assert.Equal(1, byMvo.TotalCount);
+        Assert.Equal(new InventoryScanOutcomeCountsDto(All: 1, Matched: 0, OutOfScope: 1), byMvo.OutcomeCounts);
+        Assert.Equal(2, byMvo.Facets.Mvos.Count);
+        Assert.Equal(2, byMvo.Facets.Subaccounts.Count);
+
+        var bySubaccount = await handler.HandleAsync(
+            session.Id,
+            new InventoryScanFeedQuery(Subaccounts: ["1014"]));
+        Assert.NotNull(bySubaccount);
+        Assert.Equal([scanWrongMvo.Id, scanMatched.Id], bySubaccount.Items.Select(i => i.ScanId).ToArray());
+        Assert.Equal(2, bySubaccount.TotalCount);
+        Assert.Equal(new InventoryScanOutcomeCountsDto(All: 2, Matched: 1, OutOfScope: 1), bySubaccount.OutcomeCounts);
+        Assert.Equal(2, bySubaccount.Facets.Subaccounts.Count);
+
+        var byMvoAndSubaccount = await handler.HandleAsync(
+            session.Id,
+            new InventoryScanFeedQuery(Mvos: ["Іванчук М.І."], Subaccounts: ["1014"]));
+        Assert.NotNull(byMvoAndSubaccount);
+        Assert.Equal([scanMatched.Id], byMvoAndSubaccount.Items.Select(i => i.ScanId).ToArray());
+        Assert.Equal(new InventoryScanOutcomeCountsDto(All: 1, Matched: 1, OutOfScope: 0), byMvoAndSubaccount.OutcomeCounts);
+
+        // Search across all 6 fields: Name, Code, Payload, ActualMvo, Subaccount, ScannedByName.
+        async Task AssertSearchMatchAsync(Guid expectedScanId, string term)
+        {
+            var res = await handler.HandleAsync(session.Id, new InventoryScanFeedQuery(Search: term));
+            Assert.NotNull(res);
+            Assert.Equal([expectedScanId], res.Items.Select(i => i.ScanId).ToArray());
+        }
+
+        await AssertSearchMatchAsync(scanMatched.Id, "asus");
+        await AssertSearchMatchAsync(scanWrongSub.Id, "11130002");
+        await AssertSearchMatchAsync(scanMatched.Id, "UA1:DEADBEEF");
+        await AssertSearchMatchAsync(scanWrongMvo.Id, "петренко");
+        await AssertSearchMatchAsync(scanWrongSub.Id, "1113");
+        await AssertSearchMatchAsync(scanWrongMvo.Id, "beta@kpnu");
+
+        // Pagination: page 2 of size 2 returns 1 item; page 3 returns empty.
+        var page2 = await handler.HandleAsync(session.Id, new InventoryScanFeedQuery(Page: 2, PageSize: 2));
+        var page3 = await handler.HandleAsync(session.Id, new InventoryScanFeedQuery(Page: 3, PageSize: 2));
+        Assert.NotNull(page2);
+        Assert.NotNull(page3);
+        Assert.Equal(3, page2.TotalCount);
+        Assert.Equal([scanMatched.Id], page2.Items.Select(i => i.ScanId).ToArray());
+        Assert.Empty(page3.Items);
+        Assert.Equal(3, page3.TotalCount);
+    }
+
+    [Fact]
+    public async Task EmptySessionAndDirectHandlerGuardrails_ReturnEmptyResponsesAndThrowOnInvalidBounds()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var user = CreateUser("auditor@kpnu.edu.ua", "Аудитор");
+        var session = new InventorySession
+        {
+            Id = Guid.NewGuid(),
+            Title = "Порожня сесія",
+            Status = InventorySessionStatus.Open,
+            CreatedByUserId = user.Id,
+            StartedAt = DateTime.UtcNow
+        };
+        db.Users.Add(user);
+        db.InventorySessions.Add(session);
+        await db.SaveChangesAsync();
+
+        var itemsHandler = new GetInventorySessionItemsHandler(db);
+        var emptyItems = await itemsHandler.HandleAsync(session.Id, new InventoryReconciliationListQuery());
+        Assert.NotNull(emptyItems);
+        Assert.Empty(emptyItems.Items);
+        Assert.Equal(0, emptyItems.TotalCount);
+        Assert.Equal(new InventoryReconciliationStatusCountsDto(0, 0, 0, 0, 0), emptyItems.StatusCounts);
+        Assert.Empty(emptyItems.Facets.Mvos);
+        Assert.Empty(emptyItems.Facets.Subaccounts);
+        Assert.Equal(0, emptyItems.Session.ExpectedLedgerRows);
+        Assert.Equal(0, emptyItems.Session.RegisteredInScopeAssets);
+        Assert.Equal(0, emptyItems.Session.TotalScans);
+
+        var scansHandler = new GetInventorySessionScansHandler(db);
+        var emptyScans = await scansHandler.HandleAsync(session.Id, new InventoryScanFeedQuery());
+        Assert.NotNull(emptyScans);
+        Assert.Empty(emptyScans.Items);
+        Assert.Equal(0, emptyScans.TotalCount);
+        Assert.Equal(new InventoryScanOutcomeCountsDto(0, 0, 0), emptyScans.OutcomeCounts);
+        Assert.Empty(emptyScans.Facets.Scanners);
+        Assert.Empty(emptyScans.Facets.Mvos);
+        Assert.Empty(emptyScans.Facets.Subaccounts);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            itemsHandler.HandleAsync(session.Id, new InventoryReconciliationListQuery(Page: 0)));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            itemsHandler.HandleAsync(session.Id, new InventoryReconciliationListQuery(PageSize: 0)));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            scansHandler.HandleAsync(session.Id, new InventoryScanFeedQuery(Page: 0)));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            scansHandler.HandleAsync(session.Id, new InventoryScanFeedQuery(PageSize: 0)));
+    }
+
+    [Fact]
+    public async Task GlobalSessionScanFeed_ClearsLedgerEntryIdForMismatchedMvoAndOrphanedAssets_AndExcludesNullsFromFacets()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var user = CreateUser("auditor@kpnu.edu.ua", "Аудитор");
+        var linkedCode = new CodeGroup { Id = Guid.NewGuid(), Code = "10140001" };
+        var orphanCode = new CodeGroup { Id = Guid.NewGuid(), Code = "99990001" };
+
+        var entry = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 1,
+            Name = "Ноутбук Іванчука",
+            Subaccount = "1014",
+            Mvo = "Іванчук М.І.",
+            Quantity = 1m
+        };
+
+        var matchedAsset = new Asset
+        {
+            Id = Guid.NewGuid(),
+            CodeGroupId = linkedCode.Id,
+            RegisteredForMvo = "іванчук м.і.",
+            RegisteredFromLedgerEntryId = entry.Id,
+            AllocatedAt = DateTime.UtcNow
+        };
+        var mismatchedMvoAsset = new Asset
+        {
+            Id = Guid.NewGuid(),
+            CodeGroupId = linkedCode.Id,
+            RegisteredForMvo = "Петренко О.В.",
+            RegisteredFromLedgerEntryId = null,
+            AllocatedAt = DateTime.UtcNow
+        };
+        var orphanNullMvoAsset = new Asset
+        {
+            Id = Guid.NewGuid(),
+            CodeGroupId = orphanCode.Id,
+            RegisteredForMvo = "   ",
+            RegisteredFromLedgerEntryId = null,
+            AllocatedAt = DateTime.UtcNow
+        };
+
+        var session = new InventorySession
+        {
+            Id = Guid.NewGuid(),
+            Title = "Глобальна перевірка",
+            Status = InventorySessionStatus.Open,
+            CreatedByUserId = user.Id,
+            StartedAt = DateTime.UtcNow
+        };
+
+        var t1 = new DateTime(2026, 4, 1, 10, 0, 0, DateTimeKind.Utc);
+        var t2 = new DateTime(2026, 4, 1, 10, 1, 0, DateTimeKind.Utc);
+        var t3 = new DateTime(2026, 4, 1, 10, 2, 0, DateTimeKind.Utc);
+
+        db.Users.Add(user);
+        db.CodeGroups.AddRange(linkedCode, orphanCode);
+        db.LedgerEntries.Add(entry);
+        db.LedgerEntryCodes.Add(new LedgerEntryCode { LedgerEntryId = entry.Id, CodeGroupId = linkedCode.Id });
+        db.Assets.AddRange(matchedAsset, mismatchedMvoAsset, orphanNullMvoAsset);
+        db.InventorySessions.Add(session);
+        db.InventoryScans.AddRange(
+            new InventoryScan { SessionId = session.Id, AssetId = matchedAsset.Id, ScannedByUserId = user.Id, ScannedAt = t1 },
+            new InventoryScan { SessionId = session.Id, AssetId = mismatchedMvoAsset.Id, ScannedByUserId = user.Id, ScannedAt = t2 },
+            new InventoryScan { SessionId = session.Id, AssetId = orphanNullMvoAsset.Id, ScannedByUserId = user.Id, ScannedAt = t3 });
+        await db.SaveChangesAsync();
+
+        var feed = await new GetInventorySessionScansHandler(db).HandleAsync(session.Id, new InventoryScanFeedQuery());
+        Assert.NotNull(feed);
+
+        // Global legacy counters stay unchanged: 2 linked assets registered in scope, 3 global matched scans.
+        Assert.Equal(1, feed.Session.ExpectedLedgerRows);
+        Assert.Equal(2, feed.Session.RegisteredInScopeAssets);
+        Assert.Equal(3, feed.Session.MatchedScans);
+        Assert.Equal(0, feed.Session.OutOfScopeScans);
+        Assert.Equal(3, feed.Session.TotalScans);
+
+        // Matched asset whose MVO matches E1 gets LedgerEntryId = E1.Id.
+        var matchedItem = feed.Items.Single(i => i.AssetId == matchedAsset.Id);
+        Assert.Equal(nameof(ScanOutcome.Matched), matchedItem.Outcome);
+        Assert.Equal(entry.Id, matchedItem.LedgerEntryId);
+
+        // Mismatched-MVO asset on linked CodeGroup stays Outcome=Matched with fallback Name/Subaccount,
+        // but LedgerEntryId MUST be null because /items/{entry.Id}/tags excludes Петренко's asset.
+        var mismatchedItem = feed.Items.Single(i => i.AssetId == mismatchedMvoAsset.Id);
+        Assert.Equal(nameof(ScanOutcome.Matched), mismatchedItem.Outcome);
+        Assert.Null(mismatchedItem.LedgerEntryId);
+        Assert.Equal("Ноутбук Іванчука", mismatchedItem.Name);
+        Assert.Equal("1014", mismatchedItem.Subaccount);
+        Assert.Equal("Петренко О.В.", mismatchedItem.ActualMvo);
+
+        // Orphaned asset with 0 linked entries and blank MVO: LedgerEntryId=null, Subaccount=null, ActualMvo=null.
+        var orphanItem = feed.Items.Single(i => i.AssetId == orphanNullMvoAsset.Id);
+        Assert.Equal(nameof(ScanOutcome.Matched), orphanItem.Outcome);
+        Assert.Null(orphanItem.LedgerEntryId);
+        Assert.Equal(InventoryScopeEvaluator.FallbackItemName, orphanItem.Name);
+        Assert.Null(orphanItem.Subaccount);
+        Assert.Null(orphanItem.ActualMvo);
+
+        // Null/blank ActualMvo and null Subaccount are excluded from Facets.
+        Assert.Equal(
+            [
+                new InventoryFacetOptionDto("іванчук м.і.", 1),
+                new InventoryFacetOptionDto("Петренко О.В.", 1)
+            ],
+            feed.Facets.Mvos);
+        Assert.Equal([new InventoryFacetOptionDto("1014", 2)], feed.Facets.Subaccounts);
+
+        // Verify /items/{entry.Id}/tags confirms only matchedAsset belongs to entry.
+        var tags = Assert.IsType<GetInventoryItemTagsResult.Success>(
+            await new GetInventoryItemTagsHandler(db).HandleAsync(session.Id, entry.Id)).Response;
+        var tagAsset = Assert.Single(Assert.Single(tags.Codes).Assets);
+        Assert.Equal(matchedAsset.Id, tagAsset.AssetId);
+    }
+
+    [Fact]
+    public async Task SharedCodeGroup_SameNamedMvoAcrossRowsAndSubaccounts_SharesTagCountsAndResolvesPreferredInScopeEntry()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var user = CreateUser("auditor@kpnu.edu.ua", "Аудитор");
+        var sharedCode = new CodeGroup { Id = Guid.NewGuid(), Code = "10140077" };
+
+        var row1 = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 1, Name = "Стілець (ряд 1)", Subaccount = "1014", Mvo = "Іванчук М.І.", Quantity = 1m };
+        var row2 = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 2, Name = "Стілець (ряд 2)", Subaccount = "1014", Mvo = "Іванчук М.І.", Quantity = 1m };
+        var rowOtherSub = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 3, Name = "Стілець (1113)", Subaccount = "1113", Mvo = "Іванчук М.І.", Quantity = 1m };
+
+        // Asset 1 was registered specifically from row2 (higher SourceRowNumber); Asset 2 was registered from rowOtherSub (out of 1014 scope).
+        var assetFromRow2 = new Asset { Id = Guid.NewGuid(), CodeGroupId = sharedCode.Id, RegisteredForMvo = "Іванчук М.І.", RegisteredFromLedgerEntryId = row2.Id, AllocatedAt = DateTime.UtcNow };
+        var assetFromOtherSub = new Asset { Id = Guid.NewGuid(), CodeGroupId = sharedCode.Id, RegisteredForMvo = "Іванчук М.І.", RegisteredFromLedgerEntryId = rowOtherSub.Id, AllocatedAt = DateTime.UtcNow };
+
+        var session = new InventorySession
+        {
+            Id = Guid.NewGuid(),
+            Title = "Спільний код (1014)",
+            ScopeSubaccount = "1014",
+            Status = InventorySessionStatus.Open,
+            CreatedByUserId = user.Id,
+            StartedAt = DateTime.UtcNow
+        };
+
+        db.Users.Add(user);
+        db.CodeGroups.Add(sharedCode);
+        db.LedgerEntries.AddRange(row1, row2, rowOtherSub);
+        db.LedgerEntryCodes.AddRange(
+            new LedgerEntryCode { LedgerEntryId = row1.Id, CodeGroupId = sharedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = row2.Id, CodeGroupId = sharedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = rowOtherSub.Id, CodeGroupId = sharedCode.Id });
+        db.Assets.AddRange(assetFromRow2, assetFromOtherSub);
+        db.InventorySessions.Add(session);
+        db.InventoryScans.AddRange(
+            new InventoryScan { SessionId = session.Id, AssetId = assetFromRow2.Id, ScannedByUserId = user.Id, ScannedAt = DateTime.UtcNow.AddMinutes(-1) },
+            new InventoryScan { SessionId = session.Id, AssetId = assetFromOtherSub.Id, ScannedByUserId = user.Id, ScannedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+
+        // /items includes only the two 1014 rows (rowOtherSub is excluded), both sharing the 2 tags and SourceRowCount=3.
+        var itemsResp = await new GetInventorySessionItemsHandler(db).HandleAsync(session.Id, new InventoryReconciliationListQuery());
+        Assert.NotNull(itemsResp);
+        Assert.Equal(2, itemsResp.Session.ExpectedLedgerRows);
+        Assert.Equal(2, itemsResp.Session.RegisteredInScopeAssets);
+        Assert.Equal([row1.Id, row2.Id], itemsResp.Items.OrderBy(i => i.SourceRowNumber).Select(i => i.LedgerEntryId).ToArray());
+        Assert.All(itemsResp.Items, item =>
+        {
+            Assert.Equal("Found", item.Status);
+            Assert.Equal(2, item.RegisteredTagCount);
+            Assert.Equal(2, item.ScannedTagCount);
+            Assert.Equal(3, Assert.Single(item.Codes).SourceRowCount);
+        });
+
+        // /tags rejects out-of-scope rowOtherSub with 404.
+        Assert.IsType<GetInventoryItemTagsResult.NotFound>(
+            await new GetInventoryItemTagsHandler(db).HandleAsync(session.Id, rowOtherSub.Id));
+
+        // /scans:
+        // - assetFromRow2 prefers row2 via RegisteredFromLedgerEntryId tie-break (over row1's lower SourceRowNumber).
+        // - assetFromOtherSub is Matched on the shared code, and its LedgerEntryId resolves to an IN-SCOPE row (row1), NOT rowOtherSub!
+        var scansResp = await new GetInventorySessionScansHandler(db).HandleAsync(session.Id, new InventoryScanFeedQuery());
+        Assert.NotNull(scansResp);
+
+        var scanRow2 = scansResp.Items.Single(i => i.AssetId == assetFromRow2.Id);
+        Assert.Equal(nameof(ScanOutcome.Matched), scanRow2.Outcome);
+        Assert.Equal(row2.Id, scanRow2.LedgerEntryId);
+        Assert.Equal("Стілець (ряд 2)", scanRow2.Name);
+        Assert.Equal("1014", scanRow2.Subaccount);
+
+        var scanOtherSub = scansResp.Items.Single(i => i.AssetId == assetFromOtherSub.Id);
+        Assert.Equal(nameof(ScanOutcome.Matched), scanOtherSub.Outcome);
+        Assert.Equal(row1.Id, scanOtherSub.LedgerEntryId);
+        Assert.Equal("1014", scanOtherSub.Subaccount);
+    }
+
+    [Fact]
+    public async Task Endpoints_ValidateQueryParameters_AndBindRepeatedParamsOverHttp()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var user = CreateUser("auditor@kpnu.edu.ua", "Аудитор");
+        var code = new CodeGroup { Id = Guid.NewGuid(), Code = "10140001" };
+        var entry1 = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 1, Name = "Ноутбук", Subaccount = "1014", Mvo = "Іванчук М.І.", Quantity = 1m };
+        var entry2 = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 2, Name = "Стіл", Subaccount = "1016", Mvo = "Петренко О.В.", Quantity = 2m };
+        var entryOut = new LedgerEntry { Id = Guid.NewGuid(), SourceRowNumber = 3, Name = "Поза межами", Subaccount = "9999", Mvo = "Сидоренко І.П.", Quantity = 1m };
+
+        var asset1 = new Asset { Id = Guid.NewGuid(), CodeGroupId = code.Id, RegisteredForMvo = "Іванчук М.І.", RegisteredFromLedgerEntryId = entry1.Id, AllocatedAt = DateTime.UtcNow };
+        var session = new InventorySession
+        {
+            Id = Guid.NewGuid(),
+            Title = "HTTP Тест",
+            ScopeMvosJson = "[\"Іванчук М.І.\",\"Петренко О.В.\"]",
+            ScopeSubaccountsJson = "[\"1014\",\"1016\"]",
+            Status = InventorySessionStatus.Open,
+            CreatedByUserId = user.Id,
+            StartedAt = DateTime.UtcNow
+        };
+        var scan1 = new InventoryScan { SessionId = session.Id, AssetId = asset1.Id, ScannedByUserId = user.Id, ScannedAt = DateTime.UtcNow };
+
+        db.Users.Add(user);
+        db.CodeGroups.Add(code);
+        db.LedgerEntries.AddRange(entry1, entry2, entryOut);
+        db.LedgerEntryCodes.Add(new LedgerEntryCode { LedgerEntryId = entry1.Id, CodeGroupId = code.Id });
+        db.Assets.Add(asset1);
+        db.InventorySessions.Add(session);
+        db.InventoryScans.Add(scan1);
+        await db.SaveChangesAsync();
+
+        var itemsHandler = new GetInventorySessionItemsHandler(db);
+        var tagsHandler = new GetInventoryItemTagsHandler(db);
+        var scansHandler = new GetInventorySessionScansHandler(db);
+
+        // Direct endpoint validation tests (400 / 404).
+        static int? StatusCodeOf(IResult result) => (result as IStatusCodeHttpResult)?.StatusCode;
+
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, null, null, null, null, null, 0, 25, itemsHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, null, null, null, null, null, 1, 101, itemsHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, "0", null, null, null, null, 1, 25, itemsHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, "invalid", null, null, null, null, 1, 25, itemsHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, null, null, null, "0", null, 1, 25, itemsHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, null, null, null, "unknown", null, 1, 25, itemsHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, null, null, null, "name", "sideways", 1, 25, itemsHandler, CancellationToken.None)));
+
+        var tooMany = Enumerable.Range(1, InventoryEndpoints.MaxFilterValues + 1).Select(i => $"V{i}").ToArray();
+        var exactLimit = Enumerable.Range(1, InventoryEndpoints.MaxFilterValues).Select(i => $"V{i}").ToArray();
+        var duplicates = Enumerable.Repeat("Іванчук М.І.", InventoryEndpoints.MaxFilterValues + 25).ToArray();
+
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, null, tooMany, null, null, null, 1, 25, itemsHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, null, null, tooMany, null, null, 1, 25, itemsHandler, CancellationToken.None)));
+        Assert.Equal(200, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, "ALL", exactLimit, null, "PROGRESS", "DESC", 1, 25, itemsHandler, CancellationToken.None)));
+        Assert.Equal(200, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(session.Id, null, "FOUND", duplicates, null, "CODE", "ASC", 1, 25, itemsHandler, CancellationToken.None)));
+        Assert.Equal(404, StatusCodeOf(await InventoryEndpoints.GetSessionItemsAsync(Guid.NewGuid(), null, null, null, null, null, null, 1, 25, itemsHandler, CancellationToken.None)));
+
+        Assert.Equal(404, StatusCodeOf(await InventoryEndpoints.GetItemTagsAsync(Guid.NewGuid(), entry1.Id, tagsHandler, CancellationToken.None)));
+        Assert.Equal(404, StatusCodeOf(await InventoryEndpoints.GetItemTagsAsync(session.Id, entryOut.Id, tagsHandler, CancellationToken.None)));
+        Assert.Equal(200, StatusCodeOf(await InventoryEndpoints.GetItemTagsAsync(session.Id, entry1.Id, tagsHandler, CancellationToken.None)));
+
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(session.Id, null, null, null, null, null, null, null, 0, 25, scansHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(session.Id, null, null, null, null, null, null, null, 1, 101, scansHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(session.Id, null, "0", null, null, null, null, null, 1, 25, scansHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(session.Id, null, "unknown", null, null, null, null, null, 1, 25, scansHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(session.Id, null, null, null, null, null, "name", null, 1, 25, scansHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(session.Id, null, null, null, null, null, "scannedAt", "sideways", 1, 25, scansHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(session.Id, null, null, tooMany, null, null, null, null, 1, 25, scansHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(session.Id, null, null, null, tooMany, null, null, null, 1, 25, scansHandler, CancellationToken.None)));
+        Assert.Equal(400, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(session.Id, null, null, null, null, tooMany, null, null, 1, 25, scansHandler, CancellationToken.None)));
+        Assert.Equal(200, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(session.Id, null, "OutOfScope", exactLimit, null, null, "SCANNEDAT", "ASC", 1, 25, scansHandler, CancellationToken.None)));
+        Assert.Equal(404, StatusCodeOf(await InventoryEndpoints.GetSessionScansAsync(Guid.NewGuid(), null, null, null, null, null, null, null, 1, 25, scansHandler, CancellationToken.None)));
+
+        // Full HTTP integration test verifying DI (AddInventoryFeature), routing, Cyrillic query binding, and error payloads.
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(fixture.Connection));
+        builder.Services.AddInventoryFeature();
+        builder.Services
+            .AddAuthentication(TestAuthHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+        builder.Services.AddAuthorization();
+
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapInventoryEndpoints();
+        await app.StartAsync();
+
+        try
+        {
+            using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+            var mvo1 = Uri.EscapeDataString("Іванчук М.І.");
+            var mvo2 = Uri.EscapeDataString("Петренко О.В.");
+            var scannerParam = Uri.EscapeDataString("Аудитор");
+
+            // 1. GET /api/inventory-sessions/{id}/items
+            var itemsResp = await client.GetFromJsonAsync<InventoryReconciliationListResponse>(
+                $"/api/inventory-sessions/{session.Id}/items?mvo={mvo1}&mvo={mvo2}&subaccount=1014&subaccount=1016&sortBy=quantity&sortDir=desc");
+            Assert.NotNull(itemsResp);
+            Assert.Equal([entry2.Id, entry1.Id], itemsResp.Items.Select(i => i.LedgerEntryId).ToArray());
+            Assert.Equal("Unlabeled", itemsResp.Items[0].Status);
+            Assert.Equal("Found", itemsResp.Items[1].Status);
+
+            // 2. GET /api/inventory-sessions/{id}/items/{ledgerEntryId}/tags
+            var tagsResp = await client.GetFromJsonAsync<InventoryItemTagsResponse>(
+                $"/api/inventory-sessions/{session.Id}/items/{entry1.Id}/tags");
+            Assert.NotNull(tagsResp);
+            var tagAsset = Assert.Single(Assert.Single(tagsResp.Codes).Assets);
+            Assert.Equal(asset1.Id, tagAsset.AssetId);
+            Assert.True(tagAsset.IsScanned);
+
+            // 3. GET /api/inventory-sessions/{id}/scans
+            var scansResp = await client.GetFromJsonAsync<InventoryScanFeedResponse>(
+                $"/api/inventory-sessions/{session.Id}/scans?scanner={scannerParam}&mvo={mvo1}&outcome=matched&sortBy=scannedAt&sortDir=asc");
+            Assert.NotNull(scansResp);
+            var feedItem = Assert.Single(scansResp.Items);
+            Assert.Equal(entry1.Id, feedItem.LedgerEntryId);
+            Assert.Equal("1014", feedItem.Subaccount);
+
+            // 4. Backwards-compatible GET /api/inventory-sessions & GET /api/inventory-sessions/{id}
+            var summaries = await client.GetFromJsonAsync<List<InventorySessionSummaryDto>>("/api/inventory-sessions");
+            Assert.NotNull(summaries);
+            Assert.Equal(2, Assert.Single(summaries).ExpectedLedgerRows);
+
+            var detail = await client.GetFromJsonAsync<InventorySessionDetailDto>($"/api/inventory-sessions/{session.Id}");
+            Assert.NotNull(detail);
+            Assert.Equal("1014", Assert.Single(detail.Scans).Subaccount);
+
+            // 5. 400 and 404 return JSON { error: "..." }
+            var badResp = await client.GetAsync($"/api/inventory-sessions/{session.Id}/items?status=bogus");
+            Assert.Equal(HttpStatusCode.BadRequest, badResp.StatusCode);
+            using (var doc = JsonDocument.Parse(await badResp.Content.ReadAsStringAsync()))
+            {
+                Assert.False(string.IsNullOrWhiteSpace(doc.RootElement.GetProperty("error").GetString()));
+            }
+
+            var notFoundResp = await client.GetAsync($"/api/inventory-sessions/{Guid.NewGuid()}/items");
+            Assert.Equal(HttpStatusCode.NotFound, notFoundResp.StatusCode);
+            using (var doc = JsonDocument.Parse(await notFoundResp.Content.ReadAsStringAsync()))
+            {
+                Assert.Equal("Сесію інвентаризації не знайдено.", doc.RootElement.GetProperty("error").GetString());
+            }
+
+            var outOfScopeTagsResp = await client.GetAsync($"/api/inventory-sessions/{session.Id}/items/{entryOut.Id}/tags");
+            Assert.Equal(HttpStatusCode.NotFound, outOfScopeTagsResp.StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
+    public void NewInventoryQueries_TranslateCleanlyAndParameterize_ForPostgreSqlAndSqlite()
+    {
+        var npgsqlOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql("Host=localhost;Database=inventory_pack_test;Username=postgres;Password=postgres")
+            .Options;
+
+        using var pgDb = new AppDbContext(npgsqlOptions);
+
+        var sessionId = Guid.NewGuid();
+        var entryId = Guid.NewGuid();
+        Guid[] codeGroupIds = [Guid.NewGuid(), Guid.NewGuid()];
+        Guid[] assetIds = [Guid.NewGuid(), Guid.NewGuid()];
+        InventoryScope[] scopes =
+        [
+            InventoryScope.Global,
+            InventoryScope.Create(null, ["1014", "1016"]),
+            InventoryScope.Create(["O'Brien", "Іванчук М.І."], null),
+            InventoryScope.Create(["O'Brien", "Іванчук М.І."], ["1014", "1016"])
+        ];
+
+        // 1. PostgreSQL query translation & parameterization checks.
+        Assert.Contains("InventorySessions", GetInventorySessionItemsHandler.BuildSessionHeaderQuery(pgDb, sessionId).ToQueryString(), StringComparison.Ordinal);
+        Assert.Contains("InventoryScans", GetInventorySessionItemsHandler.BuildSessionScansQuery(pgDb, sessionId).ToQueryString(), StringComparison.Ordinal);
+        Assert.Contains("InventoryScans", GetInventorySessionScansHandler.BuildSessionScansQuery(pgDb, sessionId).ToQueryString(), StringComparison.Ordinal);
+        Assert.Contains("LedgerEntryCodes", GetInventoryItemTagsHandler.BuildEntryCodesQuery(pgDb, entryId).ToQueryString(), StringComparison.Ordinal);
+        Assert.Contains("InventoryScans", GetInventoryItemTagsHandler.BuildAssetScansQuery(pgDb, sessionId, assetIds).ToQueryString(), StringComparison.Ordinal);
+
+        foreach (var scope in scopes)
+        {
+            var entriesSql = GetInventorySessionItemsHandler.BuildInScopeEntriesQuery(pgDb, scope).ToQueryString();
+            var codesSql = GetInventorySessionItemsHandler.BuildInScopeEntryCodesQuery(pgDb, scope).ToQueryString();
+            var assetsSql = GetInventorySessionItemsHandler.BuildRegisteredInScopeAssetsProjectionQuery(pgDb, scope).ToQueryString();
+
+            Assert.Contains("LedgerEntries", entriesSql, StringComparison.Ordinal);
+            Assert.Contains("LedgerEntryCodes", codesSql, StringComparison.Ordinal);
+            Assert.Contains("Assets", assetsSql, StringComparison.Ordinal);
+
+            if (scope.HasMvos)
+            {
+                AssertDoesNotInlineLiteral(entriesSql, "O'Brien");
+                AssertDoesNotInlineLiteral(codesSql, "O'Brien");
+                AssertDoesNotInlineLiteral(assetsSql, "O'Brien");
+            }
+        }
+
+        // GetInventoryItemTagsHandler MVO-matching queries (null, whitespace, and named with apostrophe).
+        var pgNullMvoTagsSql = GetInventoryItemTagsHandler.BuildMatchingAssetsForEntryQuery(pgDb, codeGroupIds, null).ToQueryString();
+        Assert.Contains("Assets", pgNullMvoTagsSql, StringComparison.Ordinal);
+        Assert.Contains("IS NULL", pgNullMvoTagsSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("btrim", pgNullMvoTagsSql, StringComparison.OrdinalIgnoreCase);
+
+        var pgBlankMvoTagsSql = GetInventoryItemTagsHandler.BuildMatchingAssetsForEntryQuery(pgDb, codeGroupIds, "   ").ToQueryString();
+        Assert.Contains("Assets", pgBlankMvoTagsSql, StringComparison.Ordinal);
+        Assert.Contains("IS NULL", pgBlankMvoTagsSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("btrim", pgBlankMvoTagsSql, StringComparison.OrdinalIgnoreCase);
+
+        var pgNamedMvoTagsSql = GetInventoryItemTagsHandler.BuildMatchingAssetsForEntryQuery(pgDb, codeGroupIds, "O'Brien").ToQueryString();
+        Assert.Contains("equals_ignore_case", pgNamedMvoTagsSql, StringComparison.OrdinalIgnoreCase);
+        AssertDoesNotInlineLiteral(pgNamedMvoTagsSql, "O'Brien");
+
+        // 2. SQLite query translation verification across the same query builders.
+        using var sqliteConn = new SqliteConnection("Data Source=:memory:");
+        sqliteConn.Open();
+        var sqliteOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(sqliteConn)
+            .Options;
+        using var sqliteDb = new AppDbContext(sqliteOptions);
+
+        Assert.Contains("InventorySessions", GetInventorySessionItemsHandler.BuildSessionHeaderQuery(sqliteDb, sessionId).ToQueryString(), StringComparison.Ordinal);
+        Assert.Contains("LedgerEntryCodes", GetInventorySessionItemsHandler.BuildInScopeEntryCodesQuery(sqliteDb, scopes[3]).ToQueryString(), StringComparison.Ordinal);
+        Assert.Contains("equals_ignore_case", GetInventoryItemTagsHandler.BuildMatchingAssetsForEntryQuery(sqliteDb, codeGroupIds, "O'Brien").ToQueryString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("InventoryScans", GetInventorySessionScansHandler.BuildSessionScansQuery(sqliteDb, sessionId).ToQueryString(), StringComparison.Ordinal);
+    }
+
+    private static void AssertDoesNotInlineLiteral(string queryString, string literal)
+    {
+        var lines = queryString.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var body = string.Join('\n', lines.SkipWhile(l => l.StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(l)));
+        Assert.DoesNotContain(literal, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(literal.Replace("'", "''", StringComparison.Ordinal), body, StringComparison.Ordinal);
+    }
+
     private static AppUser CreateUser(string email, string? displayName) => new()
     {
         Id = Guid.NewGuid(),
@@ -758,6 +1424,22 @@ public sealed class InventoryWorkspaceEndpointsTests
         IsActive = true,
         CreatedAt = DateTime.UtcNow
     };
+
+    private sealed class TestAuthHandler(
+        IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger,
+        UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        public const string SchemeName = "Test";
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())], SchemeName);
+            var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
+            return Task.FromResult(AuthenticateResult.Success(ticket));
+        }
+    }
 
     private sealed class SqliteTestFixture : IAsyncDisposable
     {
