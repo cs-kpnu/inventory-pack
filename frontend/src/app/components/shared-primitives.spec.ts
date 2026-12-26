@@ -269,6 +269,151 @@ describe('Shared Table & Filter Primitives', () => {
       fixture.detectChanges();
       expect(fixture.nativeElement.textContent).toContain('Нічого не знайдено');
     });
+
+    it('prevents focus loss on option label mousedown inside a tabindex=-1 dialog while preserving scrollbar focus, keyboard navigation, and outside dismissal', () => {
+      TestBed.configureTestingModule({ imports: [MultiSelect] });
+      const fixture = TestBed.createComponent(MultiSelect);
+      const dialog = document.createElement('section');
+      dialog.tabIndex = -1;
+      dialog.appendChild(fixture.nativeElement);
+      document.body.appendChild(dialog);
+
+      try {
+        fixture.componentRef.setInput('label', 'МВО');
+        fixture.componentRef.setInput('options', [
+          { value: 'Косінов С.В.', label: 'Косінов С.В.', count: 4 },
+          { value: 'Іванчук М.І.', label: 'Іванчук М.І.', count: 2 },
+        ]);
+        fixture.componentRef.setInput('selected', []);
+        fixture.detectChanges();
+
+        const emitted: string[][] = [];
+        fixture.componentInstance.selectedChange.subscribe((values) => {
+          emitted.push(values);
+          fixture.componentRef.setInput('selected', values);
+          fixture.detectChanges();
+        });
+
+        const input = fixture.nativeElement.querySelector('input[type="text"]') as HTMLInputElement;
+        fixture.componentInstance.openAndFocus();
+        fixture.detectChanges();
+        expect(document.activeElement).toBe(input);
+        expect(fixture.componentInstance.open()).toBe(true);
+
+        // Simulate browser focus-shift behavior on mousedown over option text <span>:
+        // if mousedown is NOT default-prevented, focus moves to the nearest focusable ancestor (dialog tabindex=-1).
+        const optionLabel = fixture.nativeElement.querySelector(
+          '[data-ms-option]',
+        ) as HTMLLabelElement;
+        const optionText = optionLabel.querySelector('span') as HTMLSpanElement;
+        const mouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        optionText.dispatchEvent(mouseDown);
+        expect(mouseDown.defaultPrevented).toBe(true);
+        if (!mouseDown.defaultPrevented) {
+          input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: dialog }));
+          dialog.focus();
+          fixture.detectChanges();
+        }
+
+        expect(fixture.componentInstance.open()).toBe(true);
+        expect(document.activeElement).toBe(input);
+
+        // Click on the option text toggles the nested checkbox and emits selection while keeping panel open
+        optionText.click();
+        fixture.detectChanges();
+        expect(emitted.at(-1)).toEqual(['Косінов С.В.']);
+        expect(fixture.componentInstance.open()).toBe(true);
+        expect(document.activeElement).toBe(input);
+
+        // Clicking count badge span also prevents focus loss and untoggles the checkbox
+        const countSpan = optionLabel.querySelectorAll('span')[1] as HTMLSpanElement;
+        const countMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        countSpan.dispatchEvent(countMouseDown);
+        expect(countMouseDown.defaultPrevented).toBe(true);
+        countSpan.click();
+        fixture.detectChanges();
+        expect(emitted.at(-1)).toEqual([]);
+        expect(fixture.componentInstance.open()).toBe(true);
+
+        // Direct checkbox mousedown + click also works without losing focus to the dialog
+        const firstCheckbox = optionLabel.querySelector('input[type="checkbox"]') as HTMLInputElement;
+        const cbMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        firstCheckbox.dispatchEvent(cbMouseDown);
+        expect(cbMouseDown.defaultPrevented).toBe(true);
+        firstCheckbox.click();
+        fixture.detectChanges();
+        expect(emitted.at(-1)).toEqual(['Косінов С.В.']);
+        expect(fixture.componentInstance.open()).toBe(true);
+
+        // Clicking chip text, wrapper padding, or field label keeps open() and query() intact,
+        // while mousedown directly on #searchInput is NOT default-prevented (caret/selection works)
+        input.value = 'Кос';
+        input.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+        const chipText = fixture.nativeElement.querySelector('[data-ms-chip] > span') as HTMLSpanElement;
+        const chipMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        chipText.dispatchEvent(chipMouseDown);
+        expect(chipMouseDown.defaultPrevented).toBe(true);
+        expect(fixture.componentInstance.open()).toBe(true);
+        expect(fixture.componentInstance.query()).toBe('Кос');
+
+        const inputBox = input.parentElement as HTMLDivElement;
+        const boxMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        inputBox.dispatchEvent(boxMouseDown);
+        expect(boxMouseDown.defaultPrevented).toBe(true);
+
+        const fieldLabel = fixture.nativeElement.querySelector(`label[for="${fixture.componentInstance.inputId}"]`) as HTMLLabelElement;
+        const labelMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        fieldLabel.dispatchEvent(labelMouseDown);
+        expect(labelMouseDown.defaultPrevented).toBe(true);
+
+        const inputMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        input.dispatchEvent(inputMouseDown);
+        expect(inputMouseDown.defaultPrevented).toBe(false);
+        expect(fixture.componentInstance.query()).toBe('Кос');
+
+        // Clear query so all checkboxes are visible for keyboard navigation test
+        input.value = '';
+        input.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+
+        // Panel itself has explicit tabindex="-1" inside host so scrollbar drag / padding click stays focused inside host
+        const panel = fixture.nativeElement.querySelector('[data-ms-panel]') as HTMLElement;
+        expect(panel.getAttribute('tabindex')).toBe('-1');
+        input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: panel }));
+        panel.focus();
+        fixture.detectChanges();
+        expect(document.activeElement).toBe(panel);
+        expect(fixture.componentInstance.open()).toBe(true);
+
+        // Keyboard navigation still works from panel
+        const checkboxes = Array.from(
+          fixture.nativeElement.querySelectorAll(
+            '[data-ms-option] input[type="checkbox"]',
+          ) as NodeListOf<HTMLInputElement>,
+        );
+        panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        expect(document.activeElement).toBe(checkboxes[0]);
+
+        // Focusout to the enclosing dialog (outside MultiSelect) still closes the dropdown
+        checkboxes[0].dispatchEvent(
+          new FocusEvent('focusout', { bubbles: true, relatedTarget: dialog }),
+        );
+        dialog.focus();
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(false);
+
+        // Re-open and verify outside click on dialog still closes the dropdown
+        fixture.componentInstance.openAndFocus();
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(true);
+        dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        fixture.detectChanges();
+        expect(fixture.componentInstance.open()).toBe(false);
+      } finally {
+        dialog.remove();
+      }
+    });
   });
 
   describe('TablePagination', () => {
