@@ -1132,4 +1132,82 @@ describe('InventoryListPage', () => {
     expect(footer).not.toBeNull();
     expect(footer!.classList.contains('opacity-40')).toBe(true);
   });
+
+  it('toggles MVO and subaccount options when clicking option label text inside create modal dialog', () => {
+    const { fixture, component } = setup({
+      windowWidth: 1280,
+      mvos: [
+        { mvo: 'Іванчук М.І.', ledgerEntryCount: 12 },
+        { mvo: 'Косінов С.В.', ledgerEntryCount: 8 },
+      ],
+      subaccountsByKey: {
+        '': [
+          { subaccount: '1014', ledgerEntryCount: 10 },
+          { subaccount: '1113', ledgerEntryCount: 10 },
+        ],
+        'Іванчук М.І.': [
+          { subaccount: '1014', ledgerEntryCount: 7 },
+          { subaccount: '1113', ledgerEntryCount: 5 },
+        ],
+      },
+    });
+    const host = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(host);
+
+    try {
+      component.openCreateModal();
+      fixture.detectChanges();
+
+      const dialog = host.querySelector<HTMLElement>('section[role="dialog"]')!;
+      expect(dialog.getAttribute('tabindex')).toBe('-1');
+
+      const mvoSelect = host.querySelector<HTMLElement>('[data-modal-mvo-select]')!;
+      const mvoInput = mvoSelect.querySelector<HTMLInputElement>('input[type="text"]')!;
+      mvoInput.focus();
+      mvoInput.dispatchEvent(new FocusEvent('focus'));
+      fixture.detectChanges();
+
+      const mvoLabel = mvoSelect.querySelector<HTMLLabelElement>('[data-ms-option]')!;
+      const mvoText = mvoLabel.querySelector<HTMLSpanElement>('span')!;
+      const mvoMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      mvoText.dispatchEvent(mvoMouseDown);
+      expect(mvoMouseDown.defaultPrevented).toBe(true);
+      if (!mvoMouseDown.defaultPrevented) {
+        mvoInput.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: dialog }));
+        dialog.focus();
+        fixture.detectChanges();
+      }
+      mvoText.click();
+      fixture.detectChanges();
+
+      expect(component.modalSelectedMvos()).toEqual(['Іванчук М.І.']);
+      expect(mvoSelect.querySelector('[data-ms-panel]')).not.toBeNull();
+
+      // Same check for the subaccount MultiSelect inside the same focusable dialog
+      const subSelect = host.querySelector<HTMLElement>('[data-modal-subaccount-select]')!;
+      const subInput = subSelect.querySelector<HTMLInputElement>('input[type="text"]')!;
+      subInput.focus();
+      subInput.dispatchEvent(new FocusEvent('focus'));
+      fixture.detectChanges();
+
+      const subLabel = subSelect.querySelector<HTMLLabelElement>('[data-ms-option]')!;
+      const subText = subLabel.querySelector<HTMLSpanElement>('span')!;
+      const subMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      subText.dispatchEvent(subMouseDown);
+      expect(subMouseDown.defaultPrevented).toBe(true);
+      subText.click();
+      fixture.detectChanges();
+
+      expect(component.modalSelectedSubaccounts()).toEqual(['1014']);
+      expect(subSelect.querySelector('[data-ms-panel]')).not.toBeNull();
+
+      // Clicking the dialog outside MultiSelect still dismisses the open dropdown
+      subInput.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: dialog }));
+      dialog.focus();
+      fixture.detectChanges();
+      expect(subSelect.querySelector('[data-ms-panel]')).toBeNull();
+    } finally {
+      host.remove();
+    }
+  });
 });
