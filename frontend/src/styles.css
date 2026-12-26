@@ -85,6 +85,45 @@ body {
   animation: fade-in 0.15s ease-out forwards;
 }
 
+@keyframes row-flash {
+  0% {
+    background-color: #dcfce7;
+  }
+  30% {
+    background-color: #ecfdf5;
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@utility animate-row-flash {
+  animation: row-flash 1.2s ease-out;
+}
+
+@keyframes live-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.25);
+  }
+}
+
+.session-live-dot {
+  animation: live-dot 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-live-dot,
+  .animate-row-flash {
+    animation: none;
+  }
+}
+
 @media print {
   @page {
     margin: 0;

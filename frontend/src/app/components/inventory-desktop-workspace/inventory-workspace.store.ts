@@ -1,14 +1,16 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Subject, Subscription } from 'rxjs';
 import {
   InventoryItemTagsResponse,
   InventoryItemTagsState,
   InventoryReconciliationFacetsDto,
   InventoryReconciliationItemDto,
+  InventoryReconciliationListResponse,
   InventoryReconciliationStatusCountsDto,
   InventoryScanFeedFacetsDto,
   InventoryScanFeedItemDto,
+  InventoryScanFeedResponse,
   InventoryScanOutcomeCountsDto,
   InventorySessionProgressSummaryDto,
   InventorySessionSummaryDto,
@@ -21,6 +23,20 @@ import {
   DEFAULT_REC_SORT_BY,
   InventoryWorkspaceUrlState,
 } from '../../utils/inventory-workspace-url.util';
+
+export type WorkspaceLiveEvent =
+  | {
+      readonly kind: 'outOfScopeIncrease';
+      readonly delta: number;
+      readonly total: number;
+    }
+  | {
+      readonly kind: 'remoteCompleted';
+      readonly session: InventorySessionProgressSummaryDto;
+    };
+
+const LIVE_POLL_INTERVAL_MS = 3000;
+const ROW_FLASH_DURATION_MS = 1200;
 
 const EMPTY_REC_COUNTS: InventoryReconciliationStatusCountsDto = {
   all: 0,
@@ -93,24 +109,48 @@ export class InventoryWorkspaceStore {
 
   readonly expandedIds = signal<ReadonlySet<string>>(new Set());
   readonly tagsByEntryId = signal<ReadonlyMap<string, InventoryItemTagsState>>(new Map());
+  readonly flashedIds = signal<ReadonlySet<string>>(new Set());
+
+  private readonly _liveEvents = new Subject<WorkspaceLiveEvent>();
+  readonly liveEvents$ = this._liveEvents.asObservable();
 
   private activeSessionId: string | null = null;
+  private activeState: InventoryWorkspaceUrlState | null = null;
   private activeFetchSub: Subscription | null = null;
+  private silentPollSub: Subscription | null = null;
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly tagSubs = new Map<string, Subscription>();
+  private readonly flashTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private baselineOutOfScope: number | null = null;
+  private pendingAutoExpandId: string | null = null;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
+      this.stopPolling();
       this.cancelActiveFetch();
       this.clearTagsCache(true);
+      this.clearFlashes();
+      this._liveEvents.complete();
     });
+  }
+
+  requestAutoExpand(ledgerEntryId: string): void {
+    this.pendingAutoExpandId = ledgerEntryId;
   }
 
   loadTab(sessionId: string | null, state: InventoryWorkspaceUrlState): void {
     this.cancelActiveFetch();
+    this.stopPolling();
+    this.clearFlashes();
 
     if (sessionId !== this.activeSessionId) {
       this.activeSessionId = sessionId;
       this.resetSessionState();
+    }
+    this.activeState = state;
+
+    if (state.tab !== 'reconciliation') {
+      this.pendingAutoExpandId = null;
     }
 
     if (!sessionId) {
@@ -120,82 +160,50 @@ export class InventoryWorkspaceStore {
       return;
     }
 
+    const autoExpandId = state.tab === 'reconciliation' ? this.pendingAutoExpandId : null;
+    this.pendingAutoExpandId = null;
+
     this.loading.set(true);
     this.loadError.set(null);
     this.notFound.set(false);
 
-    const sub =
-      state.tab === 'reconciliation'
-        ? this.api
-            .getSessionItems(sessionId, {
-              search: state.search,
-              status: state.status,
-              mvo: state.mvo,
-              subaccount: state.subaccount,
-              sortBy: state.sortBy === 'scannedAt' ? DEFAULT_REC_SORT_BY : state.sortBy,
-              sortDir: state.sortDir,
-              page: state.page,
-              pageSize: state.pageSize,
-            })
-            .subscribe({
-              next: (resp) => {
-                this.activeFetchSub = null;
-                if (this.activeSessionId !== sessionId) {
-                  return;
-                }
-                this.session.set(resp.session);
-                this.reconciliationItems.set(resp.items);
-                this.totalCount.set(resp.totalCount);
-                this.statusCounts.set(resp.statusCounts);
-                this.recFacets.set(resp.facets);
-                this.loadedTab.set('reconciliation');
-                this.loading.set(false);
-                this.syncExpandedTags(resp.items);
-              },
-              error: (err) => {
-                this.activeFetchSub = null;
-                if (this.activeSessionId !== sessionId) {
-                  return;
-                }
-                this.handleLoadError(err);
-              },
-            })
-        : this.api
-            .getSessionScans(sessionId, {
-              search: state.search,
-              outcome: state.outcome,
-              scanner: state.scanner,
-              mvo: state.mvo,
-              subaccount: state.subaccount,
-              sortBy: DEFAULT_FEED_SORT_BY,
-              sortDir: state.sortDir,
-              page: state.page,
-              pageSize: state.pageSize,
-            })
-            .subscribe({
-              next: (resp) => {
-                this.activeFetchSub = null;
-                if (this.activeSessionId !== sessionId) {
-                  return;
-                }
-                this.session.set(resp.session);
-                this.scanFeedItems.set(resp.items);
-                this.totalCount.set(resp.totalCount);
-                this.outcomeCounts.set(resp.outcomeCounts);
-                this.feedFacets.set(resp.facets);
-                this.loadedTab.set('feed');
-                this.loading.set(false);
-              },
-              error: (err) => {
-                this.activeFetchSub = null;
-                if (this.activeSessionId !== sessionId) {
-                  return;
-                }
-                this.handleLoadError(err);
-              },
-            });
-
+    const sub = this.executeTabRequest(sessionId, state, false, autoExpandId);
     this.activeFetchSub = sub.closed ? null : sub;
+  }
+
+  silentRefresh(): void {
+    const sessionId = this.activeSessionId;
+    const state = this.activeState;
+    if (
+      !sessionId ||
+      !state ||
+      this.notFound() ||
+      this.activeFetchSub !== null ||
+      this.session()?.status !== 'Open'
+    ) {
+      return;
+    }
+
+    this.clearPollTimer();
+    this.cancelSilentPoll();
+
+    const sub = this.executeTabRequest(sessionId, state, true, null);
+    this.silentPollSub = sub.closed ? null : sub;
+  }
+
+  onVisibilityChange(): void {
+    if (!this.isDocumentVisible()) {
+      this.clearPollTimer();
+      return;
+    }
+    if (
+      this.session()?.status === 'Open' &&
+      !this.notFound() &&
+      this.activeFetchSub === null &&
+      this.silentPollSub === null
+    ) {
+      this.silentRefresh();
+    }
   }
 
   toggleExpand(entryId: string): void {
@@ -256,6 +264,7 @@ export class InventoryWorkspaceStore {
   }
 
   markCompleted(updated: InventorySessionSummaryDto): void {
+    this.stopPolling();
     this.session.update((current) =>
       current
         ? {
@@ -266,6 +275,255 @@ export class InventoryWorkspaceStore {
         : current,
     );
     this.clearTagsCache(false);
+  }
+
+  private executeTabRequest(
+    sessionId: string,
+    state: InventoryWorkspaceUrlState,
+    silent: boolean,
+    autoExpandId: string | null,
+  ): Subscription {
+    const onDone = () => {
+      if (silent) {
+        this.silentPollSub = null;
+      } else {
+        this.activeFetchSub = null;
+      }
+    };
+
+    const isStale = () =>
+      this.activeSessionId !== sessionId || (silent && this.activeState !== state);
+
+    const onError = (err: unknown) => {
+      onDone();
+      if (isStale()) return;
+      if (!silent) {
+        this.handleLoadError(err);
+        return;
+      }
+      if (err instanceof HttpErrorResponse && err.status === 401) {
+        this.stopPolling();
+        return;
+      }
+      if (err instanceof HttpErrorResponse && err.status === 404) {
+        this.stopPolling();
+        this.handleLoadError(err);
+        return;
+      }
+      this.scheduleNextPoll();
+    };
+
+    if (state.tab === 'reconciliation') {
+      return this.api
+        .getSessionItems(sessionId, {
+          search: state.search,
+          status: state.status,
+          mvo: state.mvo,
+          subaccount: state.subaccount,
+          sortBy: state.sortBy === 'scannedAt' ? DEFAULT_REC_SORT_BY : state.sortBy,
+          sortDir: state.sortDir,
+          page: state.page,
+          pageSize: state.pageSize,
+        })
+        .subscribe({
+          next: (resp) => {
+            onDone();
+            if (isStale()) return;
+            this.applyReconciliationResponse(resp, silent, autoExpandId);
+          },
+          error: onError,
+        });
+    }
+
+    return this.api
+      .getSessionScans(sessionId, {
+        search: state.search,
+        outcome: state.outcome,
+        scanner: state.scanner,
+        mvo: state.mvo,
+        subaccount: state.subaccount,
+        sortBy: DEFAULT_FEED_SORT_BY,
+        sortDir: state.sortDir,
+        page: state.page,
+        pageSize: state.pageSize,
+      })
+      .subscribe({
+        next: (resp) => {
+          onDone();
+          if (isStale()) return;
+          this.applyScanFeedResponse(resp, silent);
+        },
+        error: onError,
+      });
+  }
+
+  private applyReconciliationResponse(
+    resp: InventoryReconciliationListResponse,
+    silent: boolean,
+    autoExpandId: string | null,
+  ): void {
+    const prevStatus = this.session()?.status ?? null;
+    const flashed: string[] = [];
+
+    if (silent) {
+      const prevCounts = new Map(
+        this.reconciliationItems().map((it) => [it.ledgerEntryId, it.scannedTagCount]),
+      );
+      for (const item of resp.items) {
+        const prev = prevCounts.get(item.ledgerEntryId);
+        if (prev !== undefined && item.scannedTagCount > prev) {
+          flashed.push(item.ledgerEntryId);
+        }
+      }
+    }
+
+    this.session.set(resp.session);
+    this.reconciliationItems.set(resp.items);
+    this.totalCount.set(resp.totalCount);
+    this.statusCounts.set(resp.statusCounts);
+    this.recFacets.set(resp.facets);
+    this.loadedTab.set('reconciliation');
+    if (!silent) {
+      this.loading.set(false);
+    }
+
+    if (flashed.length > 0) {
+      this.flashRows(flashed);
+    }
+
+    if (autoExpandId && resp.items.some((item) => item.ledgerEntryId === autoExpandId)) {
+      this.expandedIds.update((prev) => {
+        if (prev.has(autoExpandId)) return prev;
+        const next = new Set(prev);
+        next.add(autoExpandId);
+        return next;
+      });
+    }
+
+    this.syncExpandedTags(resp.items);
+    this.reconcileSessionSideEffects(resp.session, prevStatus, silent);
+  }
+
+  private applyScanFeedResponse(resp: InventoryScanFeedResponse, silent: boolean): void {
+    const prevStatus = this.session()?.status ?? null;
+
+    this.session.set(resp.session);
+    this.scanFeedItems.set(resp.items);
+    this.totalCount.set(resp.totalCount);
+    this.outcomeCounts.set(resp.outcomeCounts);
+    this.feedFacets.set(resp.facets);
+    this.loadedTab.set('feed');
+    if (!silent) {
+      this.loading.set(false);
+    }
+
+    this.reconcileSessionSideEffects(resp.session, prevStatus, silent);
+  }
+
+  private reconcileSessionSideEffects(
+    nextSession: InventorySessionProgressSummaryDto,
+    prevStatus: InventorySessionProgressSummaryDto['status'] | null,
+    silent: boolean,
+  ): void {
+    if (
+      silent &&
+      this.baselineOutOfScope !== null &&
+      nextSession.outOfScopeScans > this.baselineOutOfScope
+    ) {
+      const delta = nextSession.outOfScopeScans - this.baselineOutOfScope;
+      this.baselineOutOfScope = nextSession.outOfScopeScans;
+      this._liveEvents.next({
+        kind: 'outOfScopeIncrease',
+        delta,
+        total: nextSession.outOfScopeScans,
+      });
+    } else {
+      this.baselineOutOfScope = nextSession.outOfScopeScans;
+    }
+
+    if (silent && prevStatus === 'Open' && nextSession.status === 'Completed') {
+      this.stopPolling();
+      this._liveEvents.next({ kind: 'remoteCompleted', session: nextSession });
+    } else {
+      this.scheduleNextPoll();
+    }
+  }
+
+  private flashRows(ids: readonly string[]): void {
+    this.flashedIds.update((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+
+    for (const id of ids) {
+      const existing = this.flashTimers.get(id);
+      if (existing !== undefined) {
+        clearTimeout(existing);
+      }
+      const handle = setTimeout(() => {
+        this.flashTimers.delete(id);
+        this.flashedIds.update((prev) => {
+          if (!prev.has(id)) return prev;
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }, ROW_FLASH_DURATION_MS);
+      this.flashTimers.set(id, handle);
+    }
+  }
+
+  private clearFlashes(): void {
+    for (const timer of this.flashTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.flashTimers.clear();
+    if (this.flashedIds().size > 0) {
+      this.flashedIds.set(new Set());
+    }
+  }
+
+  private scheduleNextPoll(): void {
+    this.clearPollTimer();
+    if (
+      !this.activeSessionId ||
+      !this.activeState ||
+      this.notFound() ||
+      this.session()?.status !== 'Open' ||
+      !this.isDocumentVisible() ||
+      this.activeFetchSub !== null ||
+      this.silentPollSub !== null
+    ) {
+      return;
+    }
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = null;
+      this.silentRefresh();
+    }, LIVE_POLL_INTERVAL_MS);
+  }
+
+  private stopPolling(): void {
+    this.clearPollTimer();
+    this.cancelSilentPoll();
+  }
+
+  private clearPollTimer(): void {
+    if (this.pollTimer !== null) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  private cancelSilentPoll(): void {
+    if (this.silentPollSub) {
+      this.silentPollSub.unsubscribe();
+      this.silentPollSub = null;
+    }
+  }
+
+  private isDocumentVisible(): boolean {
+    return typeof document === 'undefined' || document.visibilityState === 'visible';
   }
 
   private syncExpandedTags(items: readonly InventoryReconciliationItemDto[]): void {
@@ -282,7 +540,7 @@ export class InventoryWorkspaceStore {
       const existing = this.tagsByEntryId().get(item.ledgerEntryId);
       if (!existing) {
         this.loadItemTags(item.ledgerEntryId, false);
-      } else if (existing.data && isCachedTagsStale(item, existing.data)) {
+      } else if (!existing.loading && existing.data && isCachedTagsStale(item, existing.data)) {
         this.loadItemTags(item.ledgerEntryId, true);
       }
     }
@@ -367,6 +625,9 @@ export class InventoryWorkspaceStore {
 
   private resetSessionState(): void {
     this.clearTagsCache(true);
+    this.clearFlashes();
+    this.baselineOutOfScope = null;
+    this.pendingAutoExpandId = null;
     this.session.set(null);
     this.reconciliationItems.set([]);
     this.scanFeedItems.set([]);
