@@ -48,6 +48,7 @@ describe('InventorySessionInfoPopover', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-trigger-progress]')).toBeNull();
     const titleSpan = el.querySelector<HTMLElement>('[data-session-title]')!;
     Object.defineProperty(titleSpan, 'scrollWidth', { value: 300, configurable: true });
     Object.defineProperty(titleSpan, 'clientWidth', { value: 180, configurable: true });
@@ -63,6 +64,13 @@ describe('InventorySessionInfoPopover', () => {
     );
     expect(popover.querySelector('[data-popover-no-tags]')).not.toBeNull();
     expect(popover.querySelector('[data-popover-completed-at]')).not.toBeNull();
+
+    // Resizing viewport wide enough while open hides full title inside popover
+    Object.defineProperty(titleSpan, 'scrollWidth', { value: 180, configurable: true });
+    Object.defineProperty(titleSpan, 'clientWidth', { value: 180, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+    fixture.detectChanges();
+    expect(popover.querySelector('[data-popover-full-title]')).toBeNull();
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();

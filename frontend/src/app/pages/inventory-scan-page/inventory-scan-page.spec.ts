@@ -570,4 +570,61 @@ describe('InventoryScanPage', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('2 МВО · 2 рах.');
   });
+
+  it('silently refreshes mobile session after mobile -> desktop -> mobile viewport resize', () => {
+    let mediaChangeListener: ((event: MediaQueryListEvent) => void) | null = null;
+    const originalSetupMatchMedia = window.matchMedia;
+    const { fixture, component, spies } = setup();
+
+    // Re-create with a controllable matchMedia listener
+    fixture.destroy();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('max-width: 767px'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn((_type: string, cb: (e: MediaQueryListEvent) => void) => {
+          mediaChangeListener = cb;
+        }),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    const f2 = TestBed.createComponent(InventoryScanPage);
+    f2.detectChanges();
+    const initialCalls = spies.getSession.mock.calls.length;
+    expect(f2.componentInstance.isMobileViewport()).toBe(true);
+    expect(f2.componentInstance.session()?.status).toBe('Open');
+
+    // Resize to desktop (session gets completed on desktop)
+    mediaChangeListener!({ matches: false } as MediaQueryListEvent);
+    f2.detectChanges();
+    expect(f2.componentInstance.isMobileViewport()).toBe(false);
+    expect(spies.getSession).toHaveBeenCalledTimes(initialCalls);
+
+    // Resize back to mobile: must silently refetch even though session() is already populated
+    spies.getSession.mockReturnValueOnce(
+      of({
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T12:00:00Z',
+      }),
+    );
+    mediaChangeListener!({ matches: true } as MediaQueryListEvent);
+    f2.detectChanges();
+
+    expect(spies.getSession).toHaveBeenCalledTimes(initialCalls + 1);
+    expect(f2.componentInstance.session()?.status).toBe('Completed');
+    expect(component).toBeDefined();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: originalSetupMatchMedia,
+    });
+  });
 });

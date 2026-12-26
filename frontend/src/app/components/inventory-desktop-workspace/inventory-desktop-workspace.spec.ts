@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Params, provideRouter, Router } from '@angular/router';
-import { BehaviorSubject, of, throwError } from 'rxjs';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryDesktopWorkspace } from './inventory-desktop-workspace';
 import { InventoryApiService } from '../../services/inventory-api.service';
@@ -9,11 +9,15 @@ import { ReportsApiService } from '../../services/reports-api.service';
 import { ToastService } from '../../services/toast.service';
 import {
   makeItemTagsResponse,
+  makeReconciliationItem,
   makeReconciliationResponse,
   makeScanFeedResponse,
   makeSessionProgress,
 } from '../../testing/inventory-workspace.fixtures';
-import { InventorySessionSummaryDto } from '../../models/inventory.model';
+import {
+  InventoryScanFeedResponse,
+  InventorySessionSummaryDto,
+} from '../../models/inventory.model';
 
 describe('InventoryDesktopWorkspace', () => {
   afterEach(() => {
@@ -202,5 +206,270 @@ describe('InventoryDesktopWorkspace', () => {
     fixture.detectChanges();
 
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-session-not-found]')).not.toBeNull();
+  });
+
+  it('refetches stale cached tags when /items returns updated counts and avoids refetch loops on error', () => {
+    const { fixture, spies } = setup();
+    const el = fixture.nativeElement as HTMLElement;
+
+    // Expand entry-1 (1/2 Partial)
+    el.querySelector<HTMLTableRowElement>('[data-reconciliation-row]')!.click();
+    fixture.detectChanges();
+    expect(spies.getItemTags).toHaveBeenCalledTimes(1);
+
+    // Switch Звірка -> Стрічка -> Звірка with updated counts (2/2 Found)
+    el.querySelector<HTMLButtonElement>('[data-tab="feed"]')!.click();
+    fixture.detectChanges();
+
+    const updatedItem = makeReconciliationItem({
+      status: 'Found',
+      scannedTagCount: 2,
+      codes: [
+        {
+          codeGroupId: 'cg-1',
+          code: '10140001',
+          registeredTagCount: 2,
+          scannedTagCount: 2,
+          sourceRowCount: 1,
+        },
+      ],
+    });
+    const updatedTags = makeItemTagsResponse({
+      codes: [
+        {
+          ...makeItemTagsResponse().codes[0],
+          scannedTagCount: 2,
+        },
+      ],
+    });
+    spies.getSessionItems.mockReturnValue(of(makeReconciliationResponse({ items: [updatedItem] })));
+    spies.getItemTags.mockReturnValueOnce(of(updatedTags));
+
+    el.querySelector<HTMLButtonElement>('[data-tab="reconciliation"]')!.click();
+    fixture.detectChanges();
+    expect(spies.getItemTags).toHaveBeenCalledTimes(2);
+
+    // Another /items response with identical 2/2 counts reuses cache without refetch
+    el.querySelector<HTMLButtonElement>('[data-tab="feed"]')!.click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-tab="reconciliation"]')!.click();
+    fixture.detectChanges();
+    expect(spies.getItemTags).toHaveBeenCalledTimes(2);
+
+    // If a tag retry fails, a subsequent /items fetch with unchanged counts does not infinite-loop
+    spies.getItemTags.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 500 })),
+    );
+    fixture.componentInstance.retryItemTags('entry-1');
+    fixture.detectChanges();
+    expect(spies.getItemTags).toHaveBeenCalledTimes(3);
+
+    el.querySelector<HTMLButtonElement>('[data-tab="feed"]')!.click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-tab="reconciliation"]')!.click();
+    fixture.detectChanges();
+    expect(spies.getItemTags).toHaveBeenCalledTimes(3);
+  });
+
+  it('hides stale pagination while first tab switch shows skeleton', () => {
+    const { fixture, spies } = setup(
+      {},
+      { recResp: makeReconciliationResponse({ totalCount: 100 }) },
+    );
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('app-table-pagination')).not.toBeNull();
+
+    const pendingFeed$ = new Subject<InventoryScanFeedResponse>();
+    spies.getSessionScans.mockReturnValueOnce(pendingFeed$);
+
+    el.querySelector<HTMLButtonElement>('[data-tab="feed"]')!.click();
+    fixture.detectChanges();
+
+    expect(el.querySelector('app-table-skeleton')).not.toBeNull();
+    expect(el.querySelector('app-table-pagination')).toBeNull();
+
+    pendingFeed$.next(makeScanFeedResponse());
+    pendingFeed$.complete();
+    fixture.detectChanges();
+
+    expect(el.querySelector('app-table-skeleton')).toBeNull();
+    expect(el.querySelector('app-table-pagination')).not.toBeNull();
+  });
+
+  it('preserves trailing spaces mid-typing and flushes pending search debounce on filter click', () => {
+    vi.useFakeTimers();
+    const { fixture, component, spies } = setup();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const input = el.querySelector<HTMLInputElement>('[data-workspace-search]')!;
+    input.value = 'Ноутбук ';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    vi.advanceTimersByTime(200);
+    fixture.detectChanges();
+
+    expect(spies.getSessionItems).toHaveBeenLastCalledWith(
+      'session-1',
+      expect.objectContaining({ search: 'Ноутбук', page: 1 }),
+    );
+    expect(component.searchDraft()).toBe('Ноутбук ');
+
+    // Typing and clicking a filter within 200ms flushes search once without stale timer double-fetch
+    const callsBefore = spies.getSessionItems.mock.calls.length;
+    input.value = 'Dell';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(50);
+
+    el.querySelector<HTMLButtonElement>('[data-radio-option="missing"]')!.click();
+    fixture.detectChanges();
+
+    expect(spies.getSessionItems).toHaveBeenCalledTimes(callsBefore + 1);
+    expect(spies.getSessionItems).toHaveBeenLastCalledWith(
+      'session-1',
+      expect.objectContaining({ search: 'Dell', status: 'missing', page: 1 }),
+    );
+
+    vi.advanceTimersByTime(300);
+    fixture.detectChanges();
+    expect(spies.getSessionItems).toHaveBeenCalledTimes(callsBefore + 1);
+  });
+
+  it('renders non-404 error state with retry and handles empty-state variants and toggleExpandAll', () => {
+    const items = [
+      makeReconciliationItem({ ledgerEntryId: 'entry-1' }),
+      makeReconciliationItem({ ledgerEntryId: 'entry-2', name: 'Монітор Dell' }),
+    ];
+    const { fixture, component, spies } = setup(
+      {},
+      { recResp: makeReconciliationResponse({ items }) },
+    );
+    const el = fixture.nativeElement as HTMLElement;
+
+    // toggleExpandAll expands all rows and loads tags for each, then collapses all
+    el.querySelector<HTMLButtonElement>('[data-toggle-expand-all]')!.click();
+    fixture.detectChanges();
+    expect(component.expandedIds().size).toBe(2);
+    expect(spies.getItemTags).toHaveBeenCalledTimes(2);
+
+    el.querySelector<HTMLButtonElement>('[data-toggle-expand-all]')!.click();
+    fixture.detectChanges();
+    expect(component.expandedIds().size).toBe(0);
+
+    // Non-404 error shows TableErrorState and Retry refetches
+    spies.getSessionItems.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 500 })),
+    );
+    component.refresh();
+    fixture.detectChanges();
+    expect(el.querySelector('app-table-error-state')).not.toBeNull();
+
+    spies.getSessionItems.mockReturnValueOnce(
+      of(makeReconciliationResponse({ items: [], totalCount: 10 })),
+    );
+    el.querySelector<HTMLButtonElement>('app-table-error-state button')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-go-first-page]')).not.toBeNull();
+
+    // Filtered empty state shows reset button
+    spies.getSessionItems.mockReturnValue(
+      of(makeReconciliationResponse({ items: [], totalCount: 0 })),
+    );
+    el.querySelector<HTMLButtonElement>('[data-radio-option="missing"]')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-reset-filters-empty]')).not.toBeNull();
+
+    // Truly empty state after reset hides reset button
+    el.querySelector<HTMLButtonElement>('[data-reset-filters-empty]')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-workspace-empty]')?.textContent).toContain(
+      'У межах сесії позицій обліку немає',
+    );
+    expect(el.querySelector('[data-reset-filters-empty]')).toBeNull();
+  });
+
+  it('supports keyboard navigation on [⋯] menu, tablist arrows, popover Escape precedence, and focus after completion', async () => {
+    const { fixture, component, spies } = setup();
+    document.body.appendChild(fixture.nativeElement);
+    try {
+      const el = fixture.nativeElement as HTMLElement;
+      const actionsBtn = el.querySelector<HTMLButtonElement>('[data-session-actions-btn]')!;
+      actionsBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const menu = el.querySelector<HTMLElement>('[data-session-actions-menu]')!;
+      expect(menu.querySelector('[role="separator"]')).not.toBeNull();
+      const exportItem = menu.querySelector<HTMLButtonElement>('[data-action-export]')!;
+      const completeItem = menu.querySelector<HTMLButtonElement>('[data-action-complete]')!;
+      expect(document.activeElement).toBe(exportItem);
+
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(completeItem);
+
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(exportItem);
+
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(completeItem);
+
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(exportItem);
+
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      fixture.detectChanges();
+      expect(el.querySelector('[data-session-actions-menu]')).toBeNull();
+
+      // Tablist ArrowRight switches from reconciliation to feed and moves focus
+      const recTab = el.querySelector<HTMLButtonElement>('[data-tab="reconciliation"]')!;
+      const feedTab = el.querySelector<HTMLButtonElement>('[data-tab="feed"]')!;
+      expect(recTab.tabIndex).toBe(0);
+      expect(feedTab.tabIndex).toBe(-1);
+
+      recTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+      expect(component.tab()).toBe('feed');
+      expect(document.activeElement).toBe(feedTab);
+
+      // Escape with open Session Info Popover at <1024px closes popover without closing sidebar
+      const originalInnerWidth = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { value: 900, configurable: true });
+      try {
+        component.sidebarOpen.set(true);
+        fixture.detectChanges();
+        el.querySelector<HTMLButtonElement>('[data-session-info-trigger]')!.click();
+        fixture.detectChanges();
+        expect(el.querySelector('[data-session-info-popover]')).not.toBeNull();
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        fixture.detectChanges();
+        expect(el.querySelector('[data-session-info-popover]')).toBeNull();
+        expect(component.sidebarOpen()).toBe(true);
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { value: originalInnerWidth, configurable: true });
+      }
+
+      // Completing session focuses the newly mounted direct Export button
+      spies.getSessionScans.mockReturnValue(
+        of(
+          makeScanFeedResponse({
+            session: makeSessionProgress({
+              status: 'Completed',
+              completedAt: '2026-12-26T12:00:00Z',
+            }),
+          }),
+        ),
+      );
+      component.openCompleteDialog();
+      fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const directExportBtn = el.querySelector<HTMLButtonElement>('[data-direct-export-btn]')!;
+      expect(document.activeElement).toBe(directExportBtn);
+    } finally {
+      fixture.nativeElement.remove();
+    }
   });
 });

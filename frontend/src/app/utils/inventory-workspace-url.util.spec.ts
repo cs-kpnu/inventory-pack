@@ -71,4 +71,25 @@ describe('inventory-workspace-url.util', () => {
     expect(serializeWorkspaceQueryParams(parsed.state)).toEqual(feedParams);
     expect(areWorkspaceStatesEqual(parsed.state, { ...parsed.state })).toBe(true);
   });
+
+  it('flags explicit defaults and negative or non-numeric page values as dirty', () => {
+    const explicitDefaults = parseWorkspaceQueryParams(
+      convertToParamMap({
+        tab: 'reconciliation',
+        status: 'all',
+        sortBy: 'status',
+        sortDir: 'asc',
+        page: '1',
+        pageSize: '25',
+      }),
+    );
+    expect(explicitDefaults.dirty).toBe(true);
+    expect(serializeWorkspaceQueryParams(explicitDefaults.state)).toEqual({});
+
+    for (const badPage of ['-3', 'abc', '1.5']) {
+      const parsed = parseWorkspaceQueryParams(convertToParamMap({ page: badPage }));
+      expect(parsed.dirty).toBe(true);
+      expect(parsed.state.page).toBe(1);
+    }
+  });
 });

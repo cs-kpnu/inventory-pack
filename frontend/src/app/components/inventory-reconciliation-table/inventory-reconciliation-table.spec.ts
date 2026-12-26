@@ -39,6 +39,10 @@ describe('InventoryReconciliationTable', () => {
     expect(el.querySelector('[role="progressbar"]')).toBeNull();
     expect(el.textContent).not.toContain('%');
 
+    const statusCells = el.querySelectorAll('[data-status-cell]');
+    expect(statusCells[0].querySelector('span > span')?.getAttribute('aria-hidden')).toBe('true');
+    expect(statusCells[1].querySelector('span > span')?.getAttribute('aria-hidden')).toBe('true');
+
     const chips = el.querySelectorAll('[data-code-chip]');
     expect(chips[0].className).toContain('bg-[#F0FDF4]');
     expect(chips[1].className).not.toContain('bg-[#F0FDF4]');
@@ -115,6 +119,13 @@ describe('InventoryReconciliationTable', () => {
     el.querySelector<HTMLElement>('[data-code-group-header]')!.click();
     fixture.detectChanges();
     expect(el.querySelectorAll('[data-tag-row]').length).toBe(0);
+
+    // Collapsing and re-expanding the parent row prunes collapsedCodeKeys so assets auto-expand again
+    fixture.componentRef.setInput('expandedIds', new Set<string>());
+    fixture.detectChanges();
+    fixture.componentRef.setInput('expandedIds', new Set(['entry-1']));
+    fixture.detectChanges();
+    expect(el.querySelectorAll('[data-tag-row]').length).toBe(2);
   });
 
   it('shows loading and retryable error states inside expanded panel', () => {
