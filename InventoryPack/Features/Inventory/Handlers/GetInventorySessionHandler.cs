@@ -38,11 +38,10 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
             session.ScopeSubaccount,
             session.ScopeSubaccountsJson);
 
-        var inScopeLedgerEntries = InventoryScopeEvaluator.ApplyLedgerEntryScope(
-            db.LedgerEntries.AsNoTracking(),
-            scope);
-
-        var expectedLedgerRows = await inScopeLedgerEntries.CountAsync(ct);
+        var expectedLedgerRows = await InventoryScopeEvaluator.CountExpectedLedgerRowsAsync(
+            db,
+            scope,
+            ct);
 
         var registeredInScopeAssets = await InventoryScopeEvaluator.CountRegisteredInScopeAssetsAsync(
             db,
@@ -102,11 +101,14 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
                 outOfScopeScans++;
             }
 
-            var itemName = InventoryScopeEvaluator.ResolveDisplayName(
+            var preferredEntry = InventoryScopeEvaluator.ResolvePreferredEntry(
                 linkedEntries,
                 scope,
                 scan.RegisteredFromLedgerEntryId,
                 scan.RegisteredForMvo);
+
+            var itemName = preferredEntry?.Name ?? InventoryScopeEvaluator.FallbackItemName;
+            var subaccount = MvoNormalizer.Normalize(preferredEntry?.Subaccount);
 
             scanItems.Add(new InventoryScanItemDto(
                 scan.ScanId,
@@ -117,7 +119,8 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
                 scan.RegisteredForMvo,
                 outcome.ToString(),
                 InventoryScopeEvaluator.FormatUserName(scan.ScannedByDisplayName, scan.ScannedByEmail),
-                InventoryScopeEvaluator.SpecifyUtc(scan.ScannedAt)));
+                InventoryScopeEvaluator.SpecifyUtc(scan.ScannedAt),
+                subaccount));
         }
 
         return new InventorySessionDetailDto(

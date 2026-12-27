@@ -95,11 +95,14 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
             linkedEntries,
             scope);
 
-        var itemName = InventoryScopeEvaluator.ResolveDisplayName(
+        var preferredEntry = InventoryScopeEvaluator.ResolvePreferredEntry(
             linkedEntries,
             scope,
             asset.RegisteredFromLedgerEntryId,
             asset.RegisteredForMvo);
+
+        var itemName = preferredEntry?.Name ?? InventoryScopeEvaluator.FallbackItemName;
+        var subaccount = MvoNormalizer.Normalize(preferredEntry?.Subaccount);
 
         var formattedPayload = TagPayloadFormatter.Format(asset.Id);
 
@@ -113,6 +116,7 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
                 asset.Code,
                 itemName,
                 asset.RegisteredForMvo,
+                subaccount,
                 scopeOutcome);
         }
 
@@ -155,6 +159,7 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
                     asset.Code,
                     itemName,
                     asset.RegisteredForMvo,
+                    subaccount,
                     scopeOutcome);
             }
 
@@ -170,7 +175,8 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
             asset.RegisteredForMvo,
             scopeOutcome.ToString(),
             InventoryScopeEvaluator.FormatUserName(scanner.DisplayName, scanner.Email),
-            InventoryScopeEvaluator.SpecifyUtc(newScan.ScannedAt));
+            InventoryScopeEvaluator.SpecifyUtc(newScan.ScannedAt),
+            subaccount);
 
         return new RecordInventoryScanResult.Created(
             new RecordInventoryScanResponse(scopeOutcome.ToString(), scanDto));
@@ -199,6 +205,7 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
         string code,
         string itemName,
         string? registeredForMvo,
+        string? subaccount,
         ScanOutcome scopeOutcome)
     {
         var dto = new InventoryScanItemDto(
@@ -210,7 +217,8 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
             registeredForMvo,
             scopeOutcome.ToString(),
             InventoryScopeEvaluator.FormatUserName(existingScan.ScannedByDisplayName, existingScan.ScannedByEmail),
-            InventoryScopeEvaluator.SpecifyUtc(existingScan.ScannedAt));
+            InventoryScopeEvaluator.SpecifyUtc(existingScan.ScannedAt),
+            subaccount);
 
         return new RecordInventoryScanResult.Duplicate(
             new RecordInventoryScanResponse(nameof(ScanOutcome.Duplicate), dto));
