@@ -1,0 +1,488 @@
+<div class="flex-1 flex flex-col min-w-0 min-h-0">
+  <!-- Single White Toolbar (exact /catalog 3-bar silhouette) -->
+  <div
+    class="px-4 lg:px-5 py-3 bg-white border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0"
+  >
+    <div class="flex items-center gap-2 min-w-[200px] flex-1">
+      <a
+        aria-label="До списку сесій"
+        class="w-8 h-8 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#525252] hover:text-[#171717] inline-flex items-center justify-center shrink-0 transition-colors"
+        data-back-to-inventory
+        routerLink="/inventory"
+        title="До списку сесій"
+      >
+        <svg [size]="16" lucideArrowLeft></svg>
+      </a>
+      @if (store.session(); as current) {
+        <app-inventory-session-info-popover [session]="current" />
+      } @else {
+        <span class="text-sm font-semibold text-[#171717] truncate">Інвентаризація</span>
+      }
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <div class="relative w-44 xl:w-56 min-[1440px]:w-64 min-w-0">
+        <span
+          aria-hidden="true"
+          class="absolute left-3 top-1/2 -translate-y-1/2 text-[#737373] pointer-events-none inline-flex"
+        >
+          <svg [size]="15" lucideSearch></svg>
+        </span>
+        <input
+          #searchInput
+          (input)="onSearchInput($any($event.target).value)"
+          (keydown.escape)="onSearchEscape($event)"
+          [value]="searchDraft()"
+          aria-label="Пошук у сесії інвентаризації"
+          class="w-full pl-8 pr-7 py-1.5 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors"
+          data-workspace-search
+          placeholder="Назва, код, UA1…"
+          type="text"
+        />
+        @if (searchDraft().length > 0) {
+          <button
+            (click)="clearSearch(true)"
+            aria-label="Очистити пошук"
+            class="absolute right-2 top-1/2 -translate-y-1/2 text-[#737373] hover:text-[#171717] cursor-pointer inline-flex"
+            data-clear-search
+            type="button"
+          >
+            <svg [size]="14" lucideX></svg>
+          </button>
+        }
+      </div>
+
+      <div
+        aria-label="Режим перегляду"
+        class="inline-flex p-0.5 rounded-md bg-[#F5F5F5] border border-[#E5E5E5]"
+        role="tablist"
+      >
+        <button
+          (click)="switchTab('reconciliation')"
+          (keydown)="onTabKeydown($event)"
+          [attr.aria-selected]="tab() === 'reconciliation'"
+          [class]="
+            tab() === 'reconciliation'
+              ? 'bg-white text-[#171717] shadow-xs'
+              : 'text-[#525252] hover:text-[#171717]'
+          "
+          [tabindex]="tab() === 'reconciliation' ? 0 : -1"
+          class="px-2.5 py-1 rounded text-xs font-semibold transition-all cursor-pointer whitespace-nowrap"
+          data-tab="reconciliation"
+          role="tab"
+          type="button"
+        >
+          Звірка
+        </button>
+        <button
+          (click)="switchTab('feed')"
+          (keydown)="onTabKeydown($event)"
+          [attr.aria-selected]="tab() === 'feed'"
+          [class]="
+            tab() === 'feed'
+              ? 'bg-white text-[#171717] shadow-xs'
+              : 'text-[#525252] hover:text-[#171717]'
+          "
+          [tabindex]="tab() === 'feed' ? 0 : -1"
+          class="px-2.5 py-1 rounded text-xs font-semibold transition-all cursor-pointer whitespace-nowrap"
+          data-tab="feed"
+          role="tab"
+          type="button"
+        >
+          Стрічка
+        </button>
+      </div>
+
+      @if (store.session(); as current) {
+        @if (current.status === 'Open') {
+          <div
+            #actionsMenuRoot
+            (focusout)="onActionsMenuFocusOut($event, actionsMenuRoot)"
+            class="relative"
+            data-session-actions-root
+          >
+            <button
+              #actionsBtn
+              (click)="toggleActionsMenu()"
+              (keydown)="onActionsTriggerKeydown($event)"
+              [attr.aria-expanded]="actionsMenuOpen()"
+              [class]="
+                actionsMenuOpen()
+                  ? 'bg-[#F5F5F5] text-[#171717]'
+                  : 'bg-white text-[#525252] hover:bg-[#F5F5F5] hover:text-[#171717]'
+              "
+              aria-haspopup="menu"
+              aria-label="Дії сесії"
+              class="w-8 h-8 rounded-md border border-[#D4D4D4] inline-flex items-center justify-center cursor-pointer transition-colors"
+              data-session-actions-btn
+              title="Дії сесії"
+              type="button"
+            >
+              <svg [size]="16" lucideEllipsis></svg>
+            </button>
+            @if (actionsMenuOpen()) {
+              <div
+                #actionsMenu
+                (keydown)="onActionsMenuKeydown($event)"
+                aria-label="Дії сесії"
+                class="absolute right-0 top-full mt-1.5 z-40 w-60 rounded-md border border-[#E5E5E5] bg-white p-1 shadow-xl text-left"
+                data-session-actions-menu
+                role="menu"
+              >
+                <button
+                  (click)="openScanModal()"
+                  class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none cursor-pointer"
+                  data-action-scan
+                  role="menuitem"
+                  type="button"
+                >
+                  <svg [size]="15" aria-hidden="true" class="text-[#171717] shrink-0" lucideQrCode></svg>
+                  <span>Сканувати QR / USB…</span>
+                </button>
+                <button
+                  (click)="openExportDialog(true)"
+                  class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none cursor-pointer"
+                  data-action-export
+                  role="menuitem"
+                  type="button"
+                >
+                  <svg [size]="15" aria-hidden="true" class="text-[#737373] shrink-0" lucideDownload></svg>
+                  <span>Експорт звіту…</span>
+                </button>
+                <div class="my-1 border-t border-[#EFEFEF]" role="separator"></div>
+                <button
+                  (click)="openCompleteDialog()"
+                  class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none cursor-pointer"
+                  data-action-complete
+                  role="menuitem"
+                  type="button"
+                >
+                  <svg [size]="15" aria-hidden="true" class="text-[#059669] shrink-0" lucideCircleCheck></svg>
+                  <span>Завершити інвентаризацію</span>
+                </button>
+              </div>
+            }
+          </div>
+        } @else {
+          <button
+            #exportBtn
+            (click)="openExportDialog(false)"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-[#171717] text-sm font-semibold cursor-pointer whitespace-nowrap transition-colors"
+            data-direct-export-btn
+            type="button"
+          >
+            <svg [size]="15" aria-hidden="true" lucideDownload></svg>
+            <span>Експорт</span>
+          </button>
+        }
+      }
+
+      <div aria-hidden="true" class="h-5 w-px bg-[#E5E5E5] mx-0.5"></div>
+
+      <button
+        (click)="refresh()"
+        [disabled]="store.loading()"
+        aria-label="Оновити дані"
+        class="w-8 h-8 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-[#525252] hover:text-[#171717] cursor-pointer disabled:opacity-40 inline-flex items-center justify-center transition-colors"
+        data-refresh-btn
+        title="Оновити дані"
+        type="button"
+      >
+        <svg [class.animate-spin]="store.loading()" [size]="15" lucideRotateCw></svg>
+      </button>
+
+      <button
+        #toggleSidebarBtn
+        (click)="toggleSidebar()"
+        [attr.aria-controls]="sidebarOpen() ? 'workspace-filter-sidebar' : null"
+        [attr.aria-expanded]="sidebarOpen()"
+        [class]="
+          sidebarOpen()
+            ? 'bg-[#171717] text-white border border-[#171717]'
+            : 'bg-white text-[#171717] border border-[#D4D4D4] hover:bg-[#F5F5F5]'
+        "
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-semibold whitespace-nowrap cursor-pointer transition-colors"
+        data-toggle-filters
+        type="button"
+      >
+        <svg [size]="15" aria-hidden="true" lucideFilter></svg>
+        <span>Фільтри@if (activeFilterCount() > 0) { ({{ activeFilterCount() }}) }</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Body: Skeleton / NotFound / Error / Empty / Active Table -->
+  @if (showSkeleton()) {
+    <app-table-skeleton />
+  } @else if (store.notFound()) {
+    <div
+      class="flex-1 bg-white flex flex-col items-center justify-center p-8 text-center"
+      data-session-not-found
+    >
+      <div class="w-full max-w-md rounded-md border border-[#E5E5E5] bg-[#FAFAFA] p-6 space-y-3">
+        <div
+          class="inline-flex w-11 h-11 rounded-md border border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] items-center justify-center"
+        >
+          <svg [size]="20" aria-hidden="true" lucideAlertCircle></svg>
+        </div>
+        <div class="text-base font-semibold text-[#171717]">Сесію не знайдено</div>
+        <p class="text-sm text-[#525252]">{{ store.loadError() }}</p>
+        <div class="pt-2">
+          <a
+            class="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold transition-colors"
+            routerLink="/inventory"
+          >
+            До списку сесій
+          </a>
+        </div>
+      </div>
+    </div>
+  } @else if (store.loadError(); as error) {
+    <app-table-error-state (retry)="refresh()" [message]="error" />
+  } @else if (activeRowCount() === 0) {
+    <div
+      class="flex-1 bg-white flex flex-col items-center justify-center p-8 text-center"
+      data-workspace-empty
+    >
+      @if (store.totalCount() > 0) {
+        <div class="text-base font-semibold text-[#171717]">На цій сторінці записів немає</div>
+        <button
+          (click)="goToFirstPage()"
+          class="mt-4 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer"
+          data-go-first-page
+          type="button"
+        >
+          На першу сторінку
+        </button>
+      } @else if (hasActiveFiltersOrSearch()) {
+        <div class="text-base font-semibold text-[#171717]">
+          {{
+            tab() === 'reconciliation'
+              ? 'За обраними фільтрами позицій не знайдено'
+              : 'За обраними фільтрами подій не знайдено'
+          }}
+        </div>
+        <button
+          (click)="resetFilters()"
+          class="mt-4 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer"
+          data-reset-filters-empty
+          type="button"
+        >
+          Скинути фільтри
+        </button>
+      } @else {
+        <div class="text-base font-semibold text-[#171717]">
+          {{
+            tab() === 'reconciliation'
+              ? 'У межах сесії позицій обліку немає'
+              : 'Подій сканування ще немає'
+          }}
+        </div>
+      }
+    </div>
+  } @else if (tab() === 'reconciliation') {
+    <app-inventory-reconciliation-table
+      (retryTags)="retryItemTags($event)"
+      (rowContextMenu)="openRowContextMenu($event)"
+      (sortChange)="toggleReconciliationSort($event)"
+      (toggleExpand)="onToggleExpand($event)"
+      (toggleExpandAll)="onToggleExpandAll()"
+      [expandedIds]="expandedIds()"
+      [flashedIds]="flashedIds()"
+      [items]="store.reconciliationItems()"
+      [loading]="store.loading()"
+      [sortBy]="recSortBy()"
+      [sortDir]="queryState().sortDir"
+      [tagsByEntryId]="tagsByEntryId()"
+    />
+  } @else {
+    <app-inventory-scan-feed-table
+      (rowContextMenu)="openRowContextMenu($event)"
+      (sortToggle)="toggleScanFeedSort()"
+      [items]="store.scanFeedItems()"
+      [loading]="store.loading()"
+      [sortDir]="queryState().sortDir"
+    />
+  }
+
+  @if (showPagination()) {
+    <app-table-pagination
+      (pageChange)="setPage($event)"
+      (pageSizeChange)="setPageSize($event)"
+      [dimmed]="store.loading()"
+      [page]="queryState().page"
+      [pageSize]="queryState().pageSize"
+      [pageSizes]="pageSizes"
+      [rangeEnd]="rangeEnd()"
+      [rangeStart]="rangeStart()"
+      [totalCount]="store.totalCount()"
+    />
+  }
+</div>
+
+@if (sidebarOpen()) {
+  <aside
+    aria-label="Фільтри сесії інвентаризації"
+    class="absolute inset-y-0 right-0 z-20 w-72 max-w-full shrink-0 h-full border-l border-[#E5E5E5] bg-[#FAFAFA] shadow-xl lg:static lg:z-auto lg:shadow-none"
+    data-workspace-filter-sidebar
+    id="workspace-filter-sidebar"
+  >
+    <app-filter-sidebar
+      (closePanel)="closeSidebar()"
+      (resetAll)="resetFilters()"
+      [activeCount]="activeFilterCount()"
+    >
+      @if (activeFilterChips().length > 0) {
+        <div class="space-y-1.5" data-active-filter-chips>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-[#525252]">
+              Активні
+            </span>
+            <button
+              (click)="resetFilters()"
+              class="text-xs text-[#737373] hover:text-[#171717] underline cursor-pointer"
+              data-clear-chips-btn
+              type="button"
+            >
+              Скинути
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            @for (chip of activeFilterChips(); track chip.id) {
+              <span
+                class="inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded bg-white border border-[#E5E5E5] text-xs font-medium text-[#171717]"
+                data-filter-chip
+              >
+                <span class="truncate">{{ chip.label }}</span>
+                <button
+                  (click)="chip.remove()"
+                  [attr.aria-label]="'Прибрати фільтр ' + chip.label"
+                  class="text-[#737373] hover:text-[#171717] cursor-pointer inline-flex shrink-0"
+                  type="button"
+                >
+                  <svg [size]="12" lucideX></svg>
+                </button>
+              </span>
+            }
+          </div>
+        </div>
+        <div class="border-t border-[#E5E5E5]"></div>
+      }
+
+      @let radio = sidebarRadio();
+      <div class="space-y-2">
+        <div class="text-xs font-semibold uppercase tracking-wider text-[#525252]">
+          {{ radio.title }}
+        </div>
+        <div [attr.aria-label]="radio.title" class="space-y-1" role="radiogroup">
+          @for (opt of radio.options; track opt.value) {
+            @let active = radio.activeValue === opt.value;
+            <button
+              (click)="selectSidebarRadio(opt.value)"
+              (keydown)="onRadioKeydown($event, $index)"
+              [attr.aria-checked]="active"
+              [attr.data-radio-option]="opt.value"
+              [tabindex]="active ? 0 : -1"
+              class="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded text-sm cursor-pointer hover:bg-black/[0.03] transition-colors"
+              role="radio"
+              type="button"
+            >
+              <span class="flex items-center gap-2.5 min-w-0">
+                <span
+                  [class]="
+                    active
+                      ? 'border-[5px] border-[#059669] bg-white'
+                      : 'border border-[#A3A3A3] bg-white'
+                  "
+                  class="w-4 h-4 rounded-full shrink-0"
+                ></span>
+                <span
+                  [class]="active ? 'text-[#171717] font-semibold' : 'text-[#525252]'"
+                  class="truncate"
+                >
+                  {{ opt.label }}
+                </span>
+              </span>
+              <span
+                [class]="active ? 'text-[#171717] font-semibold' : 'text-[#737373]'"
+                class="font-mono text-[13px] shrink-0"
+              >
+                {{ opt.count }}
+              </span>
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (tab() === 'feed') {
+        <div class="border-t border-[#E5E5E5]"></div>
+        <app-multi-select
+          (selectedChange)="setScanners($event)"
+          [options]="scannerOptions()"
+          [selected]="queryState().scanner"
+          emptyText="Учасників не знайдено"
+          label="Сканував"
+          placeholder="Пошук учасника…"
+        />
+      }
+
+      <div class="border-t border-[#E5E5E5]"></div>
+      <app-multi-select
+        (selectedChange)="setMvos($event)"
+        [options]="mvoOptions()"
+        [selected]="queryState().mvo"
+        emptyText="МВО не знайдено"
+        label="МВО"
+        placeholder="Пошук МВО…"
+      />
+      <app-multi-select
+        (selectedChange)="setSubaccounts($event)"
+        [mono]="true"
+        [options]="subaccountOptions()"
+        [selected]="queryState().subaccount"
+        emptyText="Рахунків не знайдено"
+        label="Рахунок"
+        placeholder="Пошук рахунку…"
+      />
+    </app-filter-sidebar>
+  </aside>
+}
+
+@if (contextMenu(); as menu) {
+  <app-inventory-detail-context-menu
+    (closed)="closeContextMenu()"
+    (copyCode)="onContextCopy($event, 'code')"
+    (copyPayload)="onContextCopy($event, 'payload')"
+    (showInReconciliation)="onShowInReconciliation($event)"
+    (toggleExpand)="onContextToggleExpand($event)"
+    [position]="{ x: menu.x, y: menu.y }"
+    [returnFocusTo]="menu.returnFocusTo"
+    [target]="menu.target"
+  />
+}
+
+@if (scanModalOpen() && store.session(); as target) {
+  <app-inventory-scan-modal
+    (closed)="closeScanModal()"
+    (scanRecorded)="onScanRecorded()"
+    (sessionConflict)="onScanSessionConflict()"
+    [returnFocusTo]="scanReturnFocus()"
+    [sessionId]="target.id"
+    [sessionTitle]="target.title"
+  />
+}
+@if (completeDialogOpen() && store.session(); as target) {
+  <app-inventory-complete-dialog
+    (closed)="closeCompleteDialog()"
+    (completed)="onSessionCompleted($event)"
+    [returnFocusTo]="completeReturnFocus()"
+    [session]="target"
+  />
+}
+@if (exportDialogOpen() && store.session(); as target) {
+  <app-inventory-export-dialog
+    (dismiss)="closeExportDialog()"
+    [sessionId]="target.id"
+    [sessionTitle]="target.title"
+  />
+}

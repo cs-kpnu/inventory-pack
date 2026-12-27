@@ -294,8 +294,8 @@ public sealed class GetInventorySessionsBatchingTests
         var summaries = await new GetInventorySessionsHandler(db).HandleAsync();
         var executedSqlCount = commandCounter.ExecutedCommandCount;
 
-        // 1 (sessions + scans) + 1 (ledger links for scanned code groups) + 2 (grouped assets + distinct ledger links) = 4
-        Assert.Equal(4, executedSqlCount);
+        // 1 (sessions + scans) + 1 (ledger links for scanned code groups) + 2 (grouped assets + distinct ledger links) + 1 (grouped expected ledger rows) = 5
+        Assert.Equal(5, executedSqlCount);
         Assert.Equal(seededSessions.Count, summaries.Count);
 
         var summaryById = summaries.ToDictionary(s => s.Id);
@@ -306,6 +306,12 @@ public sealed class GetInventorySessionsBatchingTests
                 scope,
                 CancellationToken.None);
             Assert.Equal(expected, summaryById[session.Id].RegisteredInScopeAssets);
+
+            var expectedRows = await InventoryScopeEvaluator.CountExpectedLedgerRowsAsync(
+                db,
+                scope,
+                CancellationToken.None);
+            Assert.Equal(expectedRows, summaryById[session.Id].ExpectedLedgerRows);
         }
     }
 
@@ -381,10 +387,14 @@ public sealed class GetInventorySessionsBatchingTests
 
         commandCounter.Reset();
         var singleScopeSummaries = await new GetInventorySessionsHandler(db).HandleAsync();
-        // 1 (sessions) + 1 (single-scope CountRegisteredInScopeAssetsAsync fast path) = 2
-        Assert.Equal(2, commandCounter.ExecutedCommandCount);
+        // 1 (sessions) + 1 (single-scope CountRegisteredInScopeAssetsAsync) + 1 (single-scope CountExpectedLedgerRowsAsync) = 3
+        Assert.Equal(3, commandCounter.ExecutedCommandCount);
         Assert.Equal(3, singleScopeSummaries.Count);
-        Assert.All(singleScopeSummaries, s => Assert.Equal(2, s.RegisteredInScopeAssets));
+        Assert.All(singleScopeSummaries, s =>
+        {
+            Assert.Equal(2, s.RegisteredInScopeAssets);
+            Assert.Equal(2, s.ExpectedLedgerRows);
+        });
 
         // 3. Add a global session (now 2 distinct scopes) and remove all LedgerEntryCodes while keeping Assets ->
         // hits rawLedgerLinks.Count == 0 early return in batched path and returns 0 for all scopes including Global
@@ -401,18 +411,18 @@ public sealed class GetInventorySessionsBatchingTests
 
         commandCounter.Reset();
         var noLinksSummaries = await new GetInventorySessionsHandler(db).HandleAsync();
-        // 1 (sessions) + 1 (non-empty grouped assets) + 1 (empty distinct ledger links) = 3
-        Assert.Equal(3, commandCounter.ExecutedCommandCount);
+        // 1 (sessions) + 1 (non-empty grouped assets) + 1 (empty distinct ledger links) + 1 (grouped expected rows) = 4
+        Assert.Equal(4, commandCounter.ExecutedCommandCount);
         Assert.Equal(4, noLinksSummaries.Count);
         Assert.All(noLinksSummaries, s => Assert.Equal(0, s.RegisteredInScopeAssets));
 
-        // 4. Remove all Assets with 2 distinct scopes -> skips LedgerEntryCodes query completely (2 SQL queries)
+        // 4. Remove all Assets with 2 distinct scopes -> skips LedgerEntryCodes query completely (3 SQL queries)
         db.Assets.RemoveRange(db.Assets);
         await db.SaveChangesAsync();
 
         commandCounter.Reset();
         var noAssetsSummaries = await new GetInventorySessionsHandler(db).HandleAsync();
-        Assert.Equal(2, commandCounter.ExecutedCommandCount);
+        Assert.Equal(3, commandCounter.ExecutedCommandCount);
         Assert.Equal(4, noAssetsSummaries.Count);
         Assert.All(noAssetsSummaries, s => Assert.Equal(0, s.RegisteredInScopeAssets));
     }
@@ -434,6 +444,11 @@ public sealed class GetInventorySessionsBatchingTests
         Assert.Contains("DISTINCT", linksSql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("LedgerEntryCodes", linksSql, StringComparison.Ordinal);
         Assert.Contains("LedgerEntries", linksSql, StringComparison.Ordinal);
+
+        var expectedRowsSql = InventoryScopeEvaluator.BuildGroupedExpectedLedgerRowCountsQuery(db).ToQueryString();
+        Assert.Contains("GROUP BY", expectedRowsSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("COUNT(*)", expectedRowsSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("LedgerEntries", expectedRowsSql, StringComparison.Ordinal);
     }
 
     private static LedgerEntry CreateEntry(int rowNumber, string? mvo, string subaccount, string name)

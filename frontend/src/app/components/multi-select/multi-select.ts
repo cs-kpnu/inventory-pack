@@ -31,6 +31,7 @@ let nextMultiSelectId = 0;
     <div class="space-y-1.5 relative">
       <div class="flex items-center justify-between gap-2">
         <label
+          (mousedown)="$event.preventDefault()"
           [attr.for]="inputId"
           [class]="
             optionalHint()
@@ -59,6 +60,7 @@ let nextMultiSelectId = 0;
 
       <div
         (click)="openAndFocus()"
+        (mousedown)="onBoxMouseDown($event)"
         [class]="open() ? 'border-[#171717]' : 'border-[#D4D4D4]'"
         class="min-h-[38px] px-2 py-1.5 rounded-md bg-white border flex flex-wrap items-center gap-1.5 cursor-text transition-colors"
       >
@@ -101,9 +103,10 @@ let nextMultiSelectId = 0;
           [attr.aria-label]="label()"
           [id]="panelId"
           (keydown)="onPanelKeydown($event)"
-          class="absolute left-0 right-0 top-full mt-1 z-40 rounded-md border border-[#E5E5E5] bg-white shadow-lg max-h-44 overflow-y-auto p-1 space-y-0.5"
+          class="absolute left-0 right-0 top-full mt-1 z-40 rounded-md border border-[#E5E5E5] bg-white shadow-lg max-h-44 overflow-y-auto p-1 space-y-0.5 outline-none"
           data-ms-panel
           role="group"
+          tabindex="-1"
         >
           @if (loading()) {
             <div class="py-2 text-center text-xs text-[#737373]">Завантаження…</div>
@@ -113,6 +116,7 @@ let nextMultiSelectId = 0;
             @for (opt of filteredOptions(); track opt.value) {
               @let checked = isSelected(opt.value);
               <label
+                (mousedown)="$event.preventDefault()"
                 [class]="
                   checked
                     ? 'bg-[#FAFAFA] font-semibold text-[#171717]'
@@ -223,6 +227,12 @@ export class MultiSelect {
   openAndFocus(): void {
     this.open.set(true);
     this.searchInput()?.nativeElement.focus();
+  }
+
+  onBoxMouseDown(event: MouseEvent): void {
+    if (event.target !== this.searchInput()?.nativeElement) {
+      event.preventDefault();
+    }
   }
 
   onQueryInput(event: Event): void {

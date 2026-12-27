@@ -60,12 +60,19 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
             sessionScopes,
             ct);
 
+        var expectedRowsByScope = await InventoryScopeEvaluator.CountExpectedLedgerRowsByScopeAsync(
+            db,
+            sessionScopes,
+            ct);
+
         List<InventorySessionSummaryDto> result = new(sessions.Count);
         for (var i = 0; i < sessions.Count; i++)
         {
             var session = sessions[i];
             var scope = sessionScopes[i];
-            var registeredInScopeAssets = registeredCountsByScope.GetValueOrDefault(scope.GetCacheKey());
+            var scopeKey = scope.GetCacheKey();
+            var registeredInScopeAssets = registeredCountsByScope.GetValueOrDefault(scopeKey);
+            var expectedLedgerRows = expectedRowsByScope.GetValueOrDefault(scopeKey);
 
             var matched = 0;
             var outOfScope = 0;
@@ -105,7 +112,8 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
                 session.Scans.Count,
                 matched,
                 outOfScope,
-                registeredInScopeAssets));
+                registeredInScopeAssets,
+                expectedLedgerRows));
         }
 
         return result;

@@ -1,11 +1,11 @@
 import { Component, inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { LucideAlertCircle, LucideCheck, LucideX } from '@lucide/angular';
+import { LucideAlertCircle, LucideAlertTriangle, LucideCheck, LucideX } from '@lucide/angular';
 import { ToastItem, ToastService } from '../../services/toast.service';
 
 @Component({
   selector: 'app-toast-container',
-  imports: [LucideAlertCircle, LucideCheck, LucideX],
+  imports: [LucideAlertCircle, LucideAlertTriangle, LucideCheck, LucideX],
   template: `
     @if (toastService.toasts().length > 0) {
       <div
@@ -13,14 +13,18 @@ import { ToastItem, ToastService } from '../../services/toast.service';
       >
         @for (toast of toastService.toasts(); track toast.id) {
           <div
-            (focusin)="toastService.pause(toast.id)"
+            (focusin)="toastService.pause(toast.id, 'focus')"
             (focusout)="onToastFocusOut($event, toast.id)"
-            (mouseenter)="toastService.pause(toast.id)"
-            (mouseleave)="toastService.resume(toast.id)"
+            (mouseenter)="toastService.pause(toast.id, 'hover')"
+            (mouseleave)="toastService.resume(toast.id, 'hover')"
             [attr.aria-live]="toast.kind === 'error' ? 'assertive' : 'polite'"
             [attr.role]="toast.kind === 'error' ? 'alert' : 'status'"
             [class]="
-              toast.kind === 'error' ? 'border-red-500/50' : 'border-white/15'
+              toast.kind === 'error'
+                ? 'border-red-500/50'
+                : toast.kind === 'warning'
+                  ? 'border-amber-500/50'
+                  : 'border-white/15'
             "
             class="pointer-events-auto rounded-md bg-[#0F1115] border text-white px-4 py-3 shadow-2xl flex items-start justify-between gap-3 animate-fade-in"
             data-toast-item
@@ -29,6 +33,8 @@ import { ToastItem, ToastService } from '../../services/toast.service';
               <div class="text-sm font-semibold flex items-center gap-2">
                 @if (toast.kind === 'error') {
                   <svg [size]="16" class="text-red-400 shrink-0" lucideAlertCircle></svg>
+                } @else if (toast.kind === 'warning') {
+                  <svg [size]="16" class="text-amber-400 shrink-0" lucideAlertTriangle></svg>
                 } @else {
                   <svg [size]="16" class="text-emerald-400 shrink-0" lucideCheck></svg>
                 }
@@ -37,10 +43,11 @@ import { ToastItem, ToastService } from '../../services/toast.service';
               @if (toast.detail) {
                 <div class="text-[13px] text-zinc-300 mt-0.5 break-words">{{ toast.detail }}</div>
               }
-              @if (toast.actionLabel && toast.actionRoute) {
+              @if (toast.actionLabel && (toast.actionRoute || toast.onAction)) {
                 <button
                   (click)="runAction(toast)"
-                  class="mt-2 text-xs font-semibold text-emerald-400 hover:underline cursor-pointer"
+                  [class]="toast.kind === 'warning' ? 'text-amber-400' : 'text-emerald-400'"
+                  class="mt-2 text-xs font-semibold hover:underline cursor-pointer"
                   data-toast-action
                   type="button"
                 >
@@ -73,14 +80,16 @@ export class ToastContainer {
     if (container && nextTarget && container.contains(nextTarget)) {
       return;
     }
-    this.toastService.resume(toastId);
+    this.toastService.resume(toastId, 'focus');
   }
 
   runAction(toast: ToastItem): void {
-    const route = toast.actionRoute;
+    const { actionRoute, onAction } = toast;
     this.toastService.dismiss(toast.id);
-    if (route) {
-      void this.router.navigateByUrl(route);
+    if (onAction) {
+      onAction();
+    } else if (actionRoute) {
+      void this.router.navigateByUrl(actionRoute);
     }
   }
 }
