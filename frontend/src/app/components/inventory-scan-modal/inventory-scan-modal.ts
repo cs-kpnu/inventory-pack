@@ -210,7 +210,7 @@ export class InventoryScanModal {
   }
 
   outcomeLabel = (banner: Exclude<ScanFeedbackBanner, { kind: 'Error' }>): string =>
-    getScanOutcomeLabel(banner.scan);
+    banner.kind === 'Duplicate' ? 'Дублікат' : getScanOutcomeLabel(banner.scan);
 
   isOutOfScope = (banner: Exclude<ScanFeedbackBanner, { kind: 'Error' }>): boolean =>
     isOutOfScopeScan(banner.scan);

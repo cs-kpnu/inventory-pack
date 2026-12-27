@@ -94,13 +94,22 @@ describe('InventoryScanModal', () => {
         'Петренко П.П.',
       );
 
-      recordScan.mockReturnValueOnce(of(makeScanResponse('Duplicate', OTHER_PAYLOAD)));
+      // Real backend returns response.outcome = 'Duplicate' while scan.outcome retains original ('Matched')
+      recordScan.mockReturnValueOnce(
+        of({
+          ...makeScanResponse('Matched', OTHER_PAYLOAD),
+          outcome: 'Duplicate',
+        }),
+      );
       input.value = OTHER_PAYLOAD;
       input.dispatchEvent(new Event('input'));
       el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
       fixture.detectChanges();
       expect(el.querySelector('[data-scan-feedback="Duplicate"]')?.textContent).toContain(
         'Дублікат',
+      );
+      expect(el.querySelector('[data-scan-feedback="Duplicate"]')?.textContent).not.toContain(
+        'Знайдено',
       );
       expect(component.recordedCount()).toBe(2);
     } finally {
