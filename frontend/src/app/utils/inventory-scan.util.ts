@@ -1,5 +1,7 @@
 import { InventoryScanItemDto } from '../models/inventory.model';
 
+export const UA1_PAYLOAD_REGEX = /^UA1:[0-9A-Fa-f]{32}$/i;
+
 export type MobileScanSheet = 'scans' | 'manual' | 'actions' | null;
 
 export type ScanFeedbackBanner =

@@ -61,8 +61,11 @@
         @let expanded = isExpanded(item.ledgerEntryId);
         <tr
           (click)="onRowClick(item.ledgerEntryId)"
+          (contextmenu)="onEntryContextMenu($event, item)"
           [attr.data-entry-id]="item.ledgerEntryId"
+          [attr.data-row-flashed]="isFlashed(item.ledgerEntryId) ? 'true' : null"
           [class]="expanded ? 'bg-[#F5F5F5]' : 'bg-white hover:bg-[#FAFAFA]'"
+          [class.animate-row-flash]="isFlashed(item.ledgerEntryId)"
           class="cursor-pointer transition-colors"
           data-reconciliation-row
         >
@@ -182,6 +185,7 @@
                     <div data-code-group>
                       <div
                         (click)="toggleCode(item.ledgerEntryId, code.codeGroupId, code.assets.length)"
+                        (contextmenu)="onCodeContextMenu($event, code)"
                         [class]="hasAssets ? 'hover:bg-black/[0.04] cursor-pointer' : ''"
                         class="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md transition-colors"
                         data-code-group-header
@@ -224,7 +228,11 @@
                       @if (codeOpen) {
                         <div class="pl-8 space-y-0.5 mt-0.5">
                           @for (asset of code.assets; track asset.assetId) {
-                            <div class="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] transition-colors" data-tag-row>
+                            <div
+                              (contextmenu)="onAssetContextMenu($event, code.code, asset.payload)"
+                              class="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] transition-colors"
+                              data-tag-row
+                            >
                               <div class="flex items-center gap-2.5 min-w-0">
                                 @if (asset.isScanned) {
                                   <span aria-hidden="true" class="text-[#059669] text-xs font-semibold shrink-0">✓</span>

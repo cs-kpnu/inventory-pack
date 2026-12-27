@@ -7,11 +7,6 @@ import { formatScopeFullList, getScopeMvos, getScopeSubaccounts } from '../../ut
 @Component({
   selector: 'app-inventory-session-info-popover',
   imports: [DatePipe, LucideCheck, LucideChevronDown],
-  styles: [
-    `@keyframes live-dot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(1.25)}}
-     .session-live-dot{animation:live-dot 1.8s ease-in-out infinite}
-     @media(prefers-reduced-motion:reduce){.session-live-dot{animation:none}}`,
-  ],
   host: {
     class: 'relative min-w-0 max-w-[360px] min-[1440px]:max-w-[520px] 2xl:max-w-[680px]',
     '(document:click)': 'onDocumentClick($event)',

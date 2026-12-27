@@ -44,7 +44,11 @@
 
     <tbody class="divide-y divide-[#F0F0F0] bg-white">
       @for (scan of items(); track scan.scanId) {
-        <tr class="bg-white hover:bg-[#FAFAFA] transition-colors" data-scan-feed-row>
+        <tr
+          (contextmenu)="onScanContextMenu($event, scan)"
+          class="bg-white hover:bg-[#FAFAFA] transition-colors"
+          data-scan-feed-row
+        >
           <td class="py-3 pl-4 pr-2 whitespace-nowrap" data-outcome-cell>
             <span
               [class]="

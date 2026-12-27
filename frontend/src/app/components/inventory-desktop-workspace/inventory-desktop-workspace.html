@@ -130,6 +130,16 @@
                 role="menu"
               >
                 <button
+                  (click)="openScanModal()"
+                  class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none cursor-pointer"
+                  data-action-scan
+                  role="menuitem"
+                  type="button"
+                >
+                  <svg [size]="15" aria-hidden="true" class="text-[#171717] shrink-0" lucideQrCode></svg>
+                  <span>Сканувати QR / USB…</span>
+                </button>
+                <button
                   (click)="openExportDialog(true)"
                   class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none cursor-pointer"
                   data-action-export
@@ -273,10 +283,12 @@
   } @else if (tab() === 'reconciliation') {
     <app-inventory-reconciliation-table
       (retryTags)="retryItemTags($event)"
+      (rowContextMenu)="openRowContextMenu($event)"
       (sortChange)="toggleReconciliationSort($event)"
       (toggleExpand)="onToggleExpand($event)"
       (toggleExpandAll)="onToggleExpandAll()"
       [expandedIds]="expandedIds()"
+      [flashedIds]="flashedIds()"
       [items]="store.reconciliationItems()"
       [loading]="store.loading()"
       [sortBy]="recSortBy()"
@@ -285,6 +297,7 @@
     />
   } @else {
     <app-inventory-scan-feed-table
+      (rowContextMenu)="openRowContextMenu($event)"
       (sortToggle)="toggleScanFeedSort()"
       [items]="store.scanFeedItems()"
       [loading]="store.loading()"
@@ -435,6 +448,29 @@
   </aside>
 }
 
+@if (contextMenu(); as menu) {
+  <app-inventory-detail-context-menu
+    (closed)="closeContextMenu()"
+    (copyCode)="onContextCopy($event, 'code')"
+    (copyPayload)="onContextCopy($event, 'payload')"
+    (showInReconciliation)="onShowInReconciliation($event)"
+    (toggleExpand)="onContextToggleExpand($event)"
+    [position]="{ x: menu.x, y: menu.y }"
+    [returnFocusTo]="menu.returnFocusTo"
+    [target]="menu.target"
+  />
+}
+
+@if (scanModalOpen() && store.session(); as target) {
+  <app-inventory-scan-modal
+    (closed)="closeScanModal()"
+    (scanRecorded)="onScanRecorded()"
+    (sessionConflict)="onScanSessionConflict()"
+    [returnFocusTo]="scanReturnFocus()"
+    [sessionId]="target.id"
+    [sessionTitle]="target.title"
+  />
+}
 @if (completeDialogOpen() && store.session(); as target) {
   <app-inventory-complete-dialog
     (closed)="closeCompleteDialog()"

@@ -6,7 +6,7 @@ import { vi } from 'vitest';
 import { InventoryDesktopWorkspace } from './inventory-desktop-workspace';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ReportsApiService } from '../../services/reports-api.service';
-import { ToastService } from '../../services/toast.service';
+import { ToastInput, ToastService } from '../../services/toast.service';
 import {
   makeItemTagsResponse,
   makeReconciliationItem,
@@ -15,8 +15,10 @@ import {
   makeSessionProgress,
 } from '../../testing/inventory-workspace.fixtures';
 import {
+  InventoryReconciliationListResponse,
   InventoryScanFeedResponse,
   InventorySessionSummaryDto,
+  RecordInventoryScanResponse,
 } from '../../models/inventory.model';
 
 describe('InventoryDesktopWorkspace', () => {
@@ -33,6 +35,16 @@ describe('InventoryDesktopWorkspace', () => {
     const getSessionItems = vi.fn().mockReturnValue(of(overrides?.recResp ?? makeReconciliationResponse()));
     const getSessionScans = vi.fn().mockReturnValue(of(overrides?.feedResp ?? makeScanFeedResponse()));
     const getItemTags = vi.fn().mockReturnValue(of(makeItemTagsResponse()));
+    const recordScan = vi.fn().mockReturnValue(
+      of<RecordInventoryScanResponse>({
+        outcome: 'Matched',
+        scan: {
+          scanId: 'scan-new', assetId: 'asset-2', payload: 'UA1:AAAAAAAABBBBBBBBCCCCCCCCDDDDDDDD',
+          code: '10140001', name: 'Ноутбук Lenovo ThinkPad', registeredForMvo: 'Іванчук М.І.',
+          outcome: 'Matched', scannedByName: 'Коваль І.В.', scannedAt: '2026-12-26T10:20:00Z',
+        },
+      }),
+    );
     const completeSession = vi.fn().mockReturnValue(
       of<InventorySessionSummaryDto>({
         id: 'session-1', title: 'Інвентаризація — Іванчук М.І.', scopeMvo: 'Іванчук М.І.',
@@ -41,6 +53,11 @@ describe('InventoryDesktopWorkspace', () => {
         totalScans: 3, matchedScans: 2, outOfScopeScans: 1, registeredInScopeAssets: 4,
       }),
     );
+    let nextToastId = 10;
+    const showSuccess = vi.fn((_input: ToastInput) => ++nextToastId);
+    const showWarning = vi.fn((_input: ToastInput) => ++nextToastId);
+    const showError = vi.fn((_input: Omit<ToastInput, 'durationMs'>) => ++nextToastId);
+    const dismiss = vi.fn();
 
     TestBed.configureTestingModule({
       imports: [InventoryDesktopWorkspace],
@@ -49,10 +66,10 @@ describe('InventoryDesktopWorkspace', () => {
         { provide: ActivatedRoute, useValue: { queryParamMap: queryMap$.asObservable() } },
         {
           provide: InventoryApiService,
-          useValue: { getSessionItems, getSessionScans, getItemTags, completeSession },
+          useValue: { getSessionItems, getSessionScans, getItemTags, recordScan, completeSession },
         },
         { provide: ReportsApiService, useValue: { downloadSessionReport: vi.fn().mockReturnValue(of('r.xlsx')) } },
-        { provide: ToastService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
+        { provide: ToastService, useValue: { showSuccess, showWarning, showError, dismiss } },
       ],
     });
 
@@ -70,7 +87,18 @@ describe('InventoryDesktopWorkspace', () => {
       fixture,
       component: fixture.componentInstance,
       queryMap$,
-      spies: { getSessionItems, getSessionScans, getItemTags, completeSession, navigateSpy },
+      spies: {
+        getSessionItems,
+        getSessionScans,
+        getItemTags,
+        recordScan,
+        completeSession,
+        navigateSpy,
+        showSuccess,
+        showWarning,
+        showError,
+        dismiss,
+      },
     };
   }
 
@@ -164,16 +192,21 @@ describe('InventoryDesktopWorkspace', () => {
     );
   });
 
-  it('shows Open [⋯] menu (export + complete, no scan item) and reloads active tab on complete, vs Completed direct Export button', () => {
+  it('shows Open [⋯] menu (scan + export + complete) and reloads active tab on complete, vs Completed direct Export button', () => {
     const { fixture, spies } = setup();
     const el = fixture.nativeElement as HTMLElement;
 
     el.querySelector<HTMLButtonElement>('[data-session-actions-btn]')!.click();
     fixture.detectChanges();
     const menu = el.querySelector('[data-session-actions-menu]')!;
-    expect(menu.textContent).toContain('Експорт звіту…');
-    expect(menu.textContent).toContain('Завершити інвентаризацію');
-    expect(menu.textContent).not.toContain('Сканувати');
+    const menuItems = Array.from(menu.querySelectorAll('[role="menuitem"]')).map((i) =>
+      i.textContent?.trim(),
+    );
+    expect(menuItems).toEqual([
+      'Сканувати QR / USB…',
+      'Експорт звіту…',
+      'Завершити інвентаризацію',
+    ]);
 
     // Open Complete dialog and confirm
     menu.querySelector<HTMLButtonElement>('[data-action-complete]')!.click();
@@ -400,21 +433,22 @@ describe('InventoryDesktopWorkspace', () => {
 
       const menu = el.querySelector<HTMLElement>('[data-session-actions-menu]')!;
       expect(menu.querySelector('[role="separator"]')).not.toBeNull();
+      const scanItem = menu.querySelector<HTMLButtonElement>('[data-action-scan]')!;
       const exportItem = menu.querySelector<HTMLButtonElement>('[data-action-export]')!;
       const completeItem = menu.querySelector<HTMLButtonElement>('[data-action-complete]')!;
-      expect(document.activeElement).toBe(exportItem);
+      expect(document.activeElement).toBe(scanItem);
 
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-      expect(document.activeElement).toBe(completeItem);
-
-      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
       expect(document.activeElement).toBe(exportItem);
 
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
       expect(document.activeElement).toBe(completeItem);
 
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(scanItem);
+
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
-      expect(document.activeElement).toBe(exportItem);
+      expect(document.activeElement).toBe(completeItem);
 
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
       fixture.detectChanges();
@@ -471,5 +505,380 @@ describe('InventoryDesktopWorkspace', () => {
     } finally {
       fixture.nativeElement.remove();
     }
+  });
+
+  it('opens scan modal from [⋯] menu and triggers immediate silent refresh on recorded scan', () => {
+    const { fixture, component, spies } = setup();
+    const el = fixture.nativeElement as HTMLElement;
+
+    el.querySelector<HTMLButtonElement>('[data-session-actions-btn]')!.click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-action-scan]')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('app-inventory-scan-modal')).not.toBeNull();
+
+    const pendingSilent$ = new Subject<InventoryReconciliationListResponse>();
+    spies.getSessionItems.mockReturnValueOnce(pendingSilent$);
+
+    const input = el.querySelector<HTMLInputElement>('[data-scan-payload-input]')!;
+    input.value = 'UA1:AAAAAAAABBBBBBBBCCCCCCCCDDDDDDDD';
+    input.dispatchEvent(new Event('input'));
+    el.querySelector('app-inventory-scan-modal form')!.dispatchEvent(
+      new Event('submit', { cancelable: true }),
+    );
+    fixture.detectChanges();
+
+    expect(spies.recordScan).toHaveBeenCalledTimes(1);
+    expect(spies.getSessionItems).toHaveBeenCalledTimes(2);
+    // Silent refresh NEVER sets loading=true or spins [↻]
+    expect(component.store.loading()).toBe(false);
+    expect(el.querySelector('[data-refresh-btn] svg')?.classList.contains('animate-spin')).toBe(false);
+
+    pendingSilent$.next(
+      makeReconciliationResponse({
+        items: [makeReconciliationItem({ status: 'Found', scannedTagCount: 2 })],
+      }),
+    );
+    pendingSilent$.complete();
+    fixture.detectChanges();
+    expect(component.flashedIds().has('entry-1')).toBe(true);
+  });
+
+  it('supports right-click context menus with clipboard copy, "Показати у «Звірці»" auto-expand, and scroll close', async () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { fixture, component, spies } = setup({
+      tab: 'feed',
+      outcome: 'matched',
+      mvo: ['Іванчук М.І.'],
+      subaccount: ['1014'],
+    });
+    document.body.appendChild(fixture.nativeElement);
+
+    try {
+      const el = fixture.nativeElement as HTMLElement;
+
+      // Right-click scan feed row -> copy code
+      const feedRow = el.querySelector<HTMLElement>('[data-scan-feed-row]')!;
+      feedRow.dispatchEvent(
+        new MouseEvent('contextmenu', { clientX: 120, clientY: 140, bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(el.querySelector('[data-detail-context-menu]')).not.toBeNull();
+
+      el.querySelector<HTMLButtonElement>('[data-ctx-copy-code]')!.click();
+      fixture.detectChanges();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(writeText).toHaveBeenCalledWith('10140001');
+      expect(spies.showSuccess).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Код скопійовано', detail: '10140001' }),
+      );
+      expect(el.querySelector('[data-detail-context-menu]')).toBeNull();
+
+      // Right-click again -> Показати у «Звірці» resets conflicting filters, sets search, and auto-expands entry-1
+      feedRow.dispatchEvent(
+        new MouseEvent('contextmenu', { clientX: 120, clientY: 140, bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[data-ctx-show-in-reconciliation]')!.click();
+      fixture.detectChanges();
+
+      expect(component.tab()).toBe('reconciliation');
+      expect(component.queryState()).toMatchObject({
+        tab: 'reconciliation',
+        status: 'all',
+        mvo: [],
+        subaccount: [],
+        search: '10140001',
+      });
+      expect(component.expandedIds().has('entry-1')).toBe(true);
+      expect(spies.getItemTags).toHaveBeenCalledWith('session-1', 'entry-1');
+
+      // Context menu closes on table scroll via capture-phase listener
+      const recRow = el.querySelector<HTMLElement>('[data-reconciliation-row]')!;
+      recRow.dispatchEvent(
+        new MouseEvent('contextmenu', { clientX: 90, clientY: 110, bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(el.querySelector('[data-detail-context-menu]')).not.toBeNull();
+      el.querySelector<HTMLElement>('[data-reconciliation-table-area]')!.dispatchEvent(new Event('scroll'));
+      fixture.detectChanges();
+      expect(el.querySelector('[data-detail-context-menu]')).toBeNull();
+    } finally {
+      fixture.nativeElement.remove();
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      } else {
+        delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+      }
+    }
+  });
+
+  it('establishes outOfScopeScans baseline, replaces stacking warning toasts, opens filtered feed, and dismisses on destroy', () => {
+    vi.useFakeTimers();
+    const { fixture, component, spies } = setup();
+
+    // Initial load has outOfScopeScans=1 -> NEVER fires warning toast
+    expect(spies.showWarning).not.toHaveBeenCalled();
+
+    // First silent increase fires warning toast
+    spies.getSessionItems.mockReturnValueOnce(
+      of(makeReconciliationResponse({ session: makeSessionProgress({ outOfScopeScans: 2 }) })),
+    );
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+    expect(spies.showWarning).toHaveBeenCalledTimes(1);
+    const firstToastId = spies.showWarning.mock.results[0].value as number;
+
+    // Second consecutive silent increase dismisses previous warning toast before pushing updated one
+    spies.getSessionItems.mockReturnValueOnce(
+      of(makeReconciliationResponse({ session: makeSessionProgress({ outOfScopeScans: 3 }) })),
+    );
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+    expect(spies.dismiss).toHaveBeenCalledWith(firstToastId);
+    expect(spies.showWarning).toHaveBeenCalledTimes(2);
+    const secondToastId = spies.showWarning.mock.results[1].value as number;
+
+    // Clicking action switches to Стрічка with outcome=outofscope and clears filters
+    spies.showWarning.mock.calls[1][0].onAction?.();
+    fixture.detectChanges();
+    expect(component.queryState()).toMatchObject({
+      tab: 'feed',
+      outcome: 'outofscope',
+      search: '',
+      mvo: [],
+      subaccount: [],
+    });
+
+    // Another warning toast is dismissed on component destroy and stale closure becomes no-op
+    spies.getSessionScans.mockReturnValueOnce(
+      of(makeScanFeedResponse({ session: makeSessionProgress({ outOfScopeScans: 4 }) })),
+    );
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+    const thirdToastId = spies.showWarning.mock.results[2].value as number;
+    expect(thirdToastId).toBeGreaterThan(secondToastId);
+
+    const thirdAction = spies.showWarning.mock.calls[2][0].onAction;
+    fixture.destroy();
+    expect(spies.dismiss).toHaveBeenCalledWith(thirdToastId);
+    const navCallsBefore = spies.navigateSpy.mock.calls.length;
+    thirdAction?.();
+    expect(spies.navigateSpy).toHaveBeenCalledTimes(navCallsBefore);
+  });
+
+  it('runs non-overlapping 3s silent polling, replays repeat row flashes, and dedupes mismatched /tags fetches', () => {
+    vi.useFakeTimers();
+    const { fixture, component, spies } = setup();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(component.flashedIds().size).toBe(0);
+    el.querySelector<HTMLElement>('[data-reconciliation-row]')!.click();
+    fixture.detectChanges();
+    expect(spies.getItemTags).toHaveBeenCalledTimes(1);
+
+    // Slow silent poll does NOT overlap even after 6s
+    const slowPoll$ = new Subject<InventoryReconciliationListResponse>();
+    spies.getSessionItems.mockReturnValueOnce(slowPoll$);
+    vi.advanceTimersByTime(3000);
+    expect(spies.getSessionItems).toHaveBeenCalledTimes(2);
+    expect(component.store.loading()).toBe(false);
+    vi.advanceTimersByTime(6000);
+    expect(spies.getSessionItems).toHaveBeenCalledTimes(2);
+
+    // Resolving with increased scannedTagCount flashes row and fetches /tags once
+    const updatedResp = makeReconciliationResponse({
+      items: [
+        makeReconciliationItem({
+          status: 'Partial',
+          registeredTagCount: 3,
+          scannedTagCount: 2,
+          codes: [
+            {
+              codeGroupId: 'cg-1',
+              code: '10140001',
+              registeredTagCount: 3,
+              scannedTagCount: 2,
+              sourceRowCount: 1,
+            },
+          ],
+        }),
+      ],
+    });
+    // Return stale/mismatched 200 /tags payload to verify signature dedupe prevents 3s refetch loop
+    spies.getItemTags.mockReturnValue(of(makeItemTagsResponse()));
+    slowPoll$.next(updatedResp);
+    slowPoll$.complete();
+    fixture.detectChanges();
+
+    expect(component.flashedIds().has('entry-1')).toBe(true);
+    expect(spies.getItemTags).toHaveBeenCalledTimes(2);
+
+    // Rapid repeat scan within 1200ms replays flash (removes then re-adds after 1 frame)
+    spies.getSessionItems.mockReturnValueOnce(
+      of(
+        makeReconciliationResponse({
+          items: [
+            makeReconciliationItem({
+              status: 'Found',
+              registeredTagCount: 3,
+              scannedTagCount: 3,
+              codes: [
+                {
+                  codeGroupId: 'cg-1',
+                  code: '10140001',
+                  registeredTagCount: 3,
+                  scannedTagCount: 3,
+                  sourceRowCount: 1,
+                },
+              ],
+            }),
+          ],
+        }),
+      ),
+    );
+    component.onScanRecorded();
+    fixture.detectChanges();
+    expect(component.flashedIds().has('entry-1')).toBe(false);
+    vi.advanceTimersByTime(20);
+    expect(component.flashedIds().has('entry-1')).toBe(true);
+    expect(spies.getItemTags).toHaveBeenCalledTimes(3);
+
+    // Subsequent 3s poll with identical signature does NOT re-fetch /tags even though payload is mismatched
+    spies.getSessionItems.mockReturnValueOnce(
+      of(
+        makeReconciliationResponse({
+          items: [
+            makeReconciliationItem({
+              status: 'Found',
+              registeredTagCount: 3,
+              scannedTagCount: 3,
+              codes: [
+                {
+                  codeGroupId: 'cg-1',
+                  code: '10140001',
+                  registeredTagCount: 3,
+                  scannedTagCount: 3,
+                  sourceRowCount: 1,
+                },
+              ],
+            }),
+          ],
+        }),
+      ),
+    );
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+    expect(spies.getItemTags).toHaveBeenCalledTimes(3);
+    expect(component.flashedIds().size).toBe(0);
+  });
+
+  it('pauses silent polling when tab is hidden and triggers immediate silent refresh on visibility resume', () => {
+    vi.useFakeTimers();
+    const { fixture, spies } = setup();
+    const callsBeforeHide = spies.getSessionItems.mock.calls.length;
+
+    try {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(9000);
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(callsBeforeHide);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      fixture.detectChanges();
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(callsBeforeHide + 1);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
+  });
+
+  it('handles remote completion (closes modals, focuses Export, 7s warning toast, stops polling) and clears modals on silent 404', async () => {
+    vi.useFakeTimers();
+    const { fixture, component, spies } = setup();
+    document.body.appendChild(fixture.nativeElement);
+
+    try {
+      const el = fixture.nativeElement as HTMLElement;
+      component.openScanModal();
+      component.openCompleteDialog();
+      fixture.detectChanges();
+
+      spies.getSessionItems.mockReturnValueOnce(
+        of(
+          makeReconciliationResponse({
+            session: makeSessionProgress({
+              status: 'Completed',
+              completedAt: '2026-12-26T12:00:00Z',
+            }),
+          }),
+        ),
+      );
+      vi.advanceTimersByTime(3000);
+      fixture.detectChanges();
+
+      expect(component.scanModalOpen()).toBe(false);
+      expect(component.completeDialogOpen()).toBe(false);
+      expect(spies.showWarning).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Сесію завершено', durationMs: 7000 }),
+      );
+      const directExportBtn = el.querySelector<HTMLButtonElement>('[data-direct-export-btn]')!;
+      expect(document.activeElement).toBe(directExportBtn);
+
+      // No further polling after Completed
+      const callsAfterComplete = spies.getSessionItems.mock.calls.length;
+      vi.advanceTimersByTime(9000);
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(callsAfterComplete);
+
+      // Silent 404 on a fresh Open session also clears modal flags
+      fixture.componentRef.setInput('sessionId', 'session-2');
+      spies.getSessionItems.mockReturnValueOnce(of(makeReconciliationResponse()));
+      fixture.detectChanges();
+      component.openScanModal();
+      fixture.detectChanges();
+      expect(component.scanModalOpen()).toBe(true);
+
+      spies.getSessionItems.mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status: 404 })),
+      );
+      vi.advanceTimersByTime(3000);
+      fixture.detectChanges();
+      expect(component.store.notFound()).toBe(true);
+      expect(component.scanModalOpen()).toBe(false);
+    } finally {
+      fixture.nativeElement.remove();
+    }
+  });
+
+  it('cancels in-flight silent poll when a user filter fetch starts so stale poll cannot clobber it', () => {
+    vi.useFakeTimers();
+    const { fixture, spies } = setup();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const stalePoll$ = new Subject<InventoryReconciliationListResponse>();
+    spies.getSessionItems.mockReturnValueOnce(stalePoll$);
+    vi.advanceTimersByTime(3000);
+    expect(spies.getSessionItems).toHaveBeenCalledTimes(2);
+
+    const missingItem = makeReconciliationItem({ ledgerEntryId: 'entry-missing', status: 'Missing', scannedTagCount: 0 });
+    spies.getSessionItems.mockReturnValueOnce(
+      of(makeReconciliationResponse({ items: [missingItem] })),
+    );
+    el.querySelector<HTMLButtonElement>('[data-radio-option="missing"]')!.click();
+    fixture.detectChanges();
+
+    // Emitting on stale poll after filter fetch cannot overwrite filtered items
+    stalePoll$.next(makeReconciliationResponse({ items: [makeReconciliationItem({ ledgerEntryId: 'stale-row' })] }));
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.store.reconciliationItems().map((i) => i.ledgerEntryId)).toEqual([
+      'entry-missing',
+    ]);
   });
 });

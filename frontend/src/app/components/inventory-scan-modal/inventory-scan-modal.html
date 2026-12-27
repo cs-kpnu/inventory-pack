@@ -1,0 +1,187 @@
+<div
+  (click)="onBackdropClick($event)"
+  class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fade-in"
+  data-scan-modal-backdrop
+>
+  <section
+    #dialogEl
+    (keydown)="onDialogKeydown($event)"
+    aria-labelledby="inventory-scan-modal-title"
+    aria-modal="true"
+    class="w-full max-w-lg rounded-md border border-[#E5E5E5] bg-white shadow-2xl overflow-hidden outline-none"
+    role="dialog"
+    tabindex="-1"
+  >
+    <header class="flex items-center justify-between gap-3 border-b border-[#EFEFEF] px-5 py-3.5">
+      <div class="flex items-center gap-2 min-w-0">
+        <svg [size]="18" aria-hidden="true" class="text-[#171717] shrink-0" lucideQrCode></svg>
+        <div class="min-w-0">
+          <h2 class="text-base font-semibold text-[#171717] truncate" id="inventory-scan-modal-title">
+            Сканування QR-міток
+          </h2>
+          @if (sessionTitle()) {
+            <div class="text-xs text-[#737373] truncate">{{ sessionTitle() }}</div>
+          }
+        </div>
+      </div>
+      <button
+        (click)="requestClose()"
+        [disabled]="submitting()"
+        aria-label="Закрити"
+        class="rounded-md p-1.5 text-[#737373] hover:text-[#171717] hover:bg-[#F5F5F5] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+        data-scan-modal-close
+        type="button"
+      >
+        <svg [size]="18" lucideX></svg>
+      </button>
+    </header>
+
+    <div class="px-5 pt-4 pb-5 space-y-4">
+      <div aria-label="Спосіб сканування" class="grid grid-cols-2 p-0.5 rounded-md bg-[#F5F5F5] border border-[#E5E5E5]" role="tablist">
+        <button
+          (click)="switchTab('usb')"
+          (keydown)="onTabKeydown($event)"
+          [attr.aria-selected]="activeTab() === 'usb'"
+          [class]="activeTab() === 'usb' ? 'bg-white text-[#171717] shadow-xs' : 'text-[#525252] hover:text-[#171717]'"
+          [disabled]="submitting() && activeTab() !== 'usb'"
+          [tabindex]="activeTab() === 'usb' ? 0 : -1"
+          class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          data-scan-tab="usb"
+          role="tab"
+          type="button"
+        >
+          <svg [size]="14" aria-hidden="true" lucideKeyboard></svg>
+          <span>QR / USB-сканер</span>
+        </button>
+        <button
+          (click)="switchTab('camera')"
+          (keydown)="onTabKeydown($event)"
+          [attr.aria-selected]="activeTab() === 'camera'"
+          [class]="activeTab() === 'camera' ? 'bg-white text-[#171717] shadow-xs' : 'text-[#525252] hover:text-[#171717]'"
+          [disabled]="submitting() && activeTab() !== 'camera'"
+          [tabindex]="activeTab() === 'camera' ? 0 : -1"
+          class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          data-scan-tab="camera"
+          role="tab"
+          type="button"
+        >
+          <svg [size]="14" aria-hidden="true" lucideCamera></svg>
+          <span>Веб-камера</span>
+        </button>
+      </div>
+
+      @if (activeTab() === 'usb') {
+        <form (submit)="submitManual($event)" class="space-y-2.5" data-scan-usb-panel>
+          <label class="block text-xs font-medium text-[#525252]" for="scan-modal-payload">
+            QR-код мітки (USB-сканер або ручний ввід)
+          </label>
+          <div class="flex items-center gap-2">
+            <input
+              #scanInputEl
+              (input)="onPayloadInput($any($event.target).value)"
+              [disabled]="sessionLocked()"
+              [readOnly]="submitting()"
+              [value]="payloadInput()"
+              autocomplete="off"
+              class="flex-1 min-w-0 px-3 py-2 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] font-mono text-sm text-[#171717] placeholder-[#A3A3A3] outline-none transition-colors disabled:bg-[#F5F5F5] disabled:text-[#737373]"
+              data-scan-payload-input
+              id="scan-modal-payload"
+              placeholder="UA1:11111111222233334444555566667777"
+              spellcheck="false"
+              type="text"
+            />
+            <button
+              [disabled]="!canSubmitManual()"
+              class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+              data-scan-submit-btn
+              type="submit"
+            >
+              @if (submitting()) {
+                <svg [size]="14" class="animate-spin" lucideRotateCw></svg>
+              }
+              <span>Зафіксувати</span>
+            </button>
+          </div>
+          <p class="text-xs text-[#737373]">
+            Наведіть USB-сканер на етикетку або введіть код і натисніть Enter — поле очиститься автоматично.
+          </p>
+        </form>
+      } @else if (!sessionLocked()) {
+        <app-qr-camera-scanner
+          (requestManualInput)="switchTab('usb')"
+          (scanned)="onCameraScan($event)"
+          [defaultAutoScan]="true"
+          [disabled]="submitting()"
+          [reticleFeedback]="reticleFlash()"
+          persistAutoScanKey="inventory-desktop-camera-autoscan"
+        />
+      } @else {
+        <div class="rounded-md border border-[#E5E5E5] bg-[#FAFAFA] px-4 py-6 text-center text-xs text-[#525252]">
+          Сканування заблоковано, оскільки сесію вже завершено.
+        </div>
+      }
+
+      @if (feedback(); as fb) {
+        @if (fb.kind === 'Error') {
+          <div class="flex items-start gap-2.5 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]" data-scan-feedback="Error" role="alert">
+            <svg [size]="15" class="shrink-0 mt-0.5 text-[#DC2626]" lucideAlertCircle></svg>
+            <div class="min-w-0 space-y-0.5">
+              <div class="font-semibold">{{ fb.message }}</div>
+              @if (fb.payload) {
+                <div class="font-mono text-[11px] text-[#7F1D1D] truncate">{{ fb.payload }}</div>
+              }
+            </div>
+          </div>
+        } @else {
+          <div
+            [attr.data-scan-feedback]="fb.kind"
+            [class]="
+              fb.kind === 'Matched'
+                ? 'border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]'
+                : fb.kind === 'Duplicate'
+                  ? 'border-[#BAE6FD] bg-[#F0F9FF] text-[#075985]'
+                  : 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
+            "
+            class="flex items-start gap-2.5 rounded-md border px-3.5 py-2.5 text-xs"
+            role="status"
+          >
+            @if (fb.kind === 'Matched') {
+              <svg [size]="15" class="shrink-0 mt-0.5 text-[#059669]" lucideCheck></svg>
+            } @else if (fb.kind === 'Duplicate') {
+              <svg [size]="15" class="shrink-0 mt-0.5 text-[#0284C7]" lucideInfo></svg>
+            } @else {
+              <svg [size]="15" class="shrink-0 mt-0.5 text-[#D97706]" lucideAlertTriangle></svg>
+            }
+            <div class="min-w-0 space-y-0.5">
+              <div class="font-semibold">{{ outcomeLabel(fb) }}</div>
+              <div class="text-[#171717] font-medium truncate">{{ fb.scan.name }}</div>
+              <div class="font-mono text-[11px] opacity-80 truncate">
+                {{ fb.scan.code }} · {{ fb.scan.payload }}
+                @if (isOutOfScope(fb) && fb.scan.subaccount) {
+                  <span> · Рах. {{ fb.scan.subaccount }}</span>
+                }
+              </div>
+            </div>
+          </div>
+        }
+      }
+    </div>
+
+    <footer class="flex items-center justify-between gap-3 border-t border-[#EFEFEF] bg-[#FAFAFA] px-5 py-3">
+      <div class="text-xs text-[#737373] tabular-nums">
+        @if (recordedCount() > 0) {
+          <span>Зафіксовано за сеанс: <strong class="font-mono text-[#171717]">{{ recordedCount() }}</strong></span>
+        }
+      </div>
+      <button
+        (click)="requestClose()"
+        [disabled]="submitting()"
+        class="px-3.5 py-1.5 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-sm font-medium text-[#171717] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        data-scan-modal-done
+        type="button"
+      >
+        Готово
+      </button>
+    </footer>
+  </section>
+</div>
