@@ -38,16 +38,17 @@ Production instance: **[inventorypack.app](https://inventorypack.app/)**
 
 ## Status & Roadmap
 
-- [x] Excel (`.xlsx`) import with validation, quantity guard, and `/rejected` review UI
-- [x] Asset catalog with MVO and subaccount filters, registration, and QR tag generation
+- [x] Excel (`.xlsx`) import with validation, quantity guard, and `/rejected` review UI (with conflicting-code grouping)
+- [x] Asset catalog with multi-MVO and multi-subaccount filters, registration, and QR tag printing
 - [x] Google Sign-In cookie authentication and role-based access (`Admin` / `Operator`)
-- [x] Inventory session API and `/inventory` session list
+- [x] Multi-scope inventory sessions (`/inventory`) with action menus, completion confirmation, and O(1) batched progress counts
+- [x] Desktop `/inventory/:id` live reconciliation workspace (`Звірка` / `Стрічка`, 3-tier tag drilldown, USB/webcam scan modal, context menus, 3s polling) and mobile camera scanner with torch toggle
+- [x] Inventory report exports (`.xlsx` with `Зведення` summary sheet, `.pdf`, `.csv`) and descriptive filenames
+- [x] Installable PWA app shell (`@angular/service-worker` + Web App Manifest)
 - [x] Docker + PostgreSQL + automated deployment to `inventorypack.app`
-- [x] Live `/inventory/:id` session screen with mobile QR camera scanner
-- [x] Inventory report export (`.xlsx`, `.pdf`, `.csv`)
-- [ ] Dedicated mobile field-scanning mode separated from desktop management
-- [ ] Offline-resilient PWA scanning with local scan queue
-- [ ] Extended live session workflows, richer reports, and advanced catalog filtering
+- [ ] Read-only mobile `/catalog` lookup, mobile field-scanning tabs/filters/audio cues, and `Admin` / `Operator` session RBAC
+- [ ] Offline scan outbox queue (IndexedDB) for field scanning without connectivity
+- [ ] Dynamic cross-filtering sidebar facets, `Admin` session reopen, and EF Core migrations before production data
 
 ## Tech Stack
 
@@ -89,8 +90,9 @@ The Angular dev server runs on `http://localhost:4200` and proxies `/api` reques
 ### Build & tests
 
 ```bash
-# Backend build (analyzers & code style enforced)
+# Backend build & xUnit tests (analyzers & code style enforced)
 dotnet build InventoryPack
+dotnet test InventoryPack.Tests
 
 # Frontend unit tests (Vitest)
 cd frontend && npm run test -- --watch=false
