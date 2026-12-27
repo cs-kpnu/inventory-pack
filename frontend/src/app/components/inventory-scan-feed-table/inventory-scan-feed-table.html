@@ -1,0 +1,113 @@
+<div
+  [class.opacity-60]="loading()"
+  class="flex-1 min-h-0 overflow-auto bg-white transition-opacity"
+  data-scan-feed-table-area
+  style="scrollbar-gutter: stable"
+>
+  <table class="w-full min-w-[840px] table-fixed text-left border-collapse">
+    <thead
+      class="sticky top-0 z-10 bg-[#FAFAFA] border-b border-[#E5E5E5] text-xs font-semibold uppercase tracking-wider text-[#525252]"
+    >
+      <tr>
+        <th class="w-[136px] min-[1440px]:w-36 py-2.5 pl-4 pr-2 whitespace-nowrap">Результат</th>
+        <th class="py-2.5 px-3 whitespace-nowrap">Найменування</th>
+        <th class="w-[88px] min-[1440px]:w-24 py-2.5 px-2 whitespace-nowrap">Інв. код</th>
+        <th class="w-[120px] min-[1440px]:w-36 2xl:w-44 py-2.5 px-2 whitespace-nowrap">МВО</th>
+        <th class="w-[164px] min-[1440px]:w-[220px] 2xl:w-[284px] py-2.5 px-2 whitespace-nowrap">
+          QR-мітка
+        </th>
+        <th
+          [attr.aria-sort]="ariaSort()"
+          class="w-[82px] min-[1440px]:w-[88px] py-2.5 px-2 select-none whitespace-nowrap"
+        >
+          <button
+            (click)="sortToggle.emit()"
+            class="group inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-[#171717] whitespace-nowrap cursor-pointer"
+            data-sort-scanned-at
+            type="button"
+          >
+            <span>Час</span>
+            <span class="inline-flex shrink-0 text-[#059669]">
+              @if (sortDir() === 'asc') {
+                <svg [size]="14" lucideChevronUp></svg>
+              } @else {
+                <svg [size]="14" lucideChevronDown></svg>
+              }
+            </span>
+          </button>
+        </th>
+        <th class="w-[124px] min-[1440px]:w-36 2xl:w-44 py-2.5 pl-2 pr-4 whitespace-nowrap">
+          Сканував
+        </th>
+      </tr>
+    </thead>
+
+    <tbody class="divide-y divide-[#F0F0F0] bg-white">
+      @for (scan of items(); track scan.scanId) {
+        <tr class="bg-white hover:bg-[#FAFAFA] transition-colors" data-scan-feed-row>
+          <td class="py-3 pl-4 pr-2 whitespace-nowrap" data-outcome-cell>
+            <span
+              [class]="
+                scan.outcome === 'Matched'
+                  ? 'text-[#059669] font-medium'
+                  : 'text-[#B45309] font-medium'
+              "
+              class="inline-flex items-center gap-2 text-sm"
+            >
+              <span
+                [class]="scan.outcome === 'Matched' ? 'bg-[#10B981]' : 'bg-[#D97706]'"
+                aria-hidden="true"
+                class="w-2 h-2 rounded-full shrink-0"
+              ></span>
+              <span>{{ outcomeLabel(scan.outcome) }}</span>
+            </span>
+          </td>
+
+          <td class="py-3 px-3 min-w-0">
+            <div [title]="scan.name" class="text-sm font-medium text-[#171717] truncate">
+              {{ scan.name }}
+            </div>
+            @if (scan.outcome === 'OutOfScopeSubaccount' && scan.subaccount) {
+              <div
+                class="text-xs font-mono text-[#737373] mt-0.5 truncate"
+                data-out-of-scope-subaccount
+              >
+                Рах. {{ scan.subaccount }}
+              </div>
+            }
+          </td>
+
+          <td class="py-3 px-2 font-mono text-[13px] text-[#525252] truncate">
+            {{ scan.code }}
+          </td>
+
+          <td class="py-3 px-2 text-sm text-[#525252] truncate">
+            @if (scan.actualMvo) {
+              <span [title]="scan.actualMvo">{{ scan.actualMvo }}</span>
+            } @else {
+              <span class="text-[#A3A3A3]">—</span>
+            }
+          </td>
+
+          <td
+            [title]="scan.payload"
+            class="py-3 px-2 font-mono text-[12px] text-[#525252] whitespace-nowrap truncate"
+          >
+            {{ scan.payload }}
+          </td>
+
+          <td
+            [title]="scan.scannedAt | date: 'dd.MM.yyyy HH:mm:ss'"
+            class="py-3 px-2 font-mono text-[13px] text-[#525252] whitespace-nowrap tabular-nums"
+          >
+            {{ scan.scannedAt | date: 'HH:mm:ss' }}
+          </td>
+
+          <td [title]="scan.scannedByName" class="py-3 pl-2 pr-4 text-sm text-[#737373] truncate">
+            {{ scan.scannedByName }}
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

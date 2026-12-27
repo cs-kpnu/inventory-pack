@@ -19,6 +19,11 @@ import { AuthService } from './services/auth.service';
 import { MobileChromeService } from './services/mobile-chrome.service';
 import { InventoryApiService } from './services/inventory-api.service';
 import { AuthUserDto } from './models/auth.model';
+import {
+  makeItemTagsResponse,
+  makeReconciliationResponse,
+  makeScanFeedResponse,
+} from './testing/inventory-workspace.fixtures';
 
 describe('App Routes', () => {
   let harness: RouterTestingHarness;
@@ -147,6 +152,9 @@ describe('App Routes', () => {
           provide: InventoryApiService,
           useValue: {
             getSessions: vi.fn().mockReturnValue(of([])),
+            getSessionItems: vi.fn().mockReturnValue(of(makeReconciliationResponse({ items: [] }))),
+            getSessionScans: vi.fn().mockReturnValue(of(makeScanFeedResponse({ items: [] }))),
+            getItemTags: vi.fn().mockReturnValue(of(makeItemTagsResponse())),
             getSession: vi.fn().mockReturnValue(
               of({
                 id: 'session-42',
