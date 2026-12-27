@@ -36,6 +36,7 @@ import {
 } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { MobileChromeService } from '../../services/mobile-chrome.service';
+import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
 import {
   QrCameraScanner,
@@ -95,6 +96,7 @@ export class InventoryScanPage {
   private readonly route = inject(ActivatedRoute);
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly mobileChrome = inject(MobileChromeService);
+  private readonly scanAudio = inject(ScanAudioFeedbackService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly manualInputEl = viewChild<ElementRef<HTMLInputElement>>('manualPayloadInputEl');
@@ -316,6 +318,7 @@ export class InventoryScanPage {
 
   submitManualScan(event: Event): void {
     event.preventDefault();
+    this.scanAudio.unlock();
     this.submitScanPayload(this.manualPayloadInput(), 'manual');
   }
 
@@ -325,6 +328,7 @@ export class InventoryScanPage {
     if (!payload.trim() || !this.isOpen() || this.submittingScan()) {
       return;
     }
+    this.scanAudio.unlock();
     this.activeMobileSheet.set(null);
     this.submitScanPayload(payload, 'manual');
   }
@@ -341,6 +345,7 @@ export class InventoryScanPage {
     }
 
     if (!UA1_PAYLOAD_REGEX.test(trimmed)) {
+      this.scanAudio.playError();
       this.setFeedbackWithMobileEffects(
         {
           kind: 'Error',
@@ -369,6 +374,7 @@ export class InventoryScanPage {
             return;
           }
 
+          this.scanAudio.playOutcome(response.outcome);
           this.setFeedbackWithMobileEffects(
             {
               kind: response.outcome,
@@ -391,6 +397,10 @@ export class InventoryScanPage {
           this.submittingScan.set(false);
           if (this.sessionId() !== id) {
             return;
+          }
+
+          if (!(err instanceof HttpErrorResponse && err.status === 401)) {
+            this.scanAudio.playError();
           }
 
           const message = this.extractScanErrorMessage(err);

@@ -7,6 +7,7 @@ import { InventoryScanPage } from './inventory-scan-page';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { MobileChromeService } from '../../services/mobile-chrome.service';
 import { ReportsApiService } from '../../services/reports-api.service';
+import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import {
   makeItemTagsResponse,
   makeReconciliationResponse,
@@ -52,6 +53,11 @@ describe('InventoryScanPage', () => {
   };
 
   const originalMatchMedia = window.matchMedia;
+  const originalMediaDevices = navigator.mediaDevices;
+  const originalSecureContextDescriptor = Object.getOwnPropertyDescriptor(
+    window,
+    'isSecureContext',
+  );
 
   afterEach(() => {
     Object.defineProperty(window, 'matchMedia', {
@@ -59,6 +65,13 @@ describe('InventoryScanPage', () => {
       writable: true,
       value: originalMatchMedia,
     });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: originalMediaDevices,
+    });
+    if (originalSecureContextDescriptor) {
+      Object.defineProperty(window, 'isSecureContext', originalSecureContextDescriptor);
+    }
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -626,5 +639,97 @@ describe('InventoryScanPage', () => {
       writable: true,
       value: originalSetupMatchMedia,
     });
+  });
+
+  it('plays audio cues for scan outcomes and errors while skipping 401', () => {
+    const { component, spies } = setup();
+    const scanAudio = TestBed.inject(ScanAudioFeedbackService);
+    const unlockSpy = vi.spyOn(scanAudio, 'unlock').mockImplementation(() => undefined);
+    const playOutcomeSpy = vi.spyOn(scanAudio, 'playOutcome').mockImplementation(() => undefined);
+    const playErrorSpy = vi.spyOn(scanAudio, 'playError').mockImplementation(() => undefined);
+
+    // Invalid format -> playError
+    component.onManualPayloadInput('INVALID');
+    component.submitManualScan(new Event('submit'));
+    expect(unlockSpy).toHaveBeenCalledTimes(1);
+    expect(playErrorSpy).toHaveBeenCalledTimes(1);
+    expect(playOutcomeSpy).not.toHaveBeenCalled();
+
+    // submitMobileManualScan unlocks audio
+    unlockSpy.mockClear();
+    component.openMobileSheet('manual');
+    component.onManualPayloadInput(validPayload);
+    component.submitMobileManualScan(new Event('submit'));
+    expect(unlockSpy).toHaveBeenCalledTimes(1);
+    expect(playOutcomeSpy).toHaveBeenLastCalledWith('Matched');
+
+    // Camera / manual Matched, Duplicate, OutOfScopeMvo, OutOfScopeSubaccount -> playOutcome
+    component.submitScanPayload(validPayload, 'camera');
+    expect(playOutcomeSpy).toHaveBeenLastCalledWith('Matched');
+
+    spies.recordScan.mockReturnValueOnce(
+      of<RecordInventoryScanResponse>({ outcome: 'Duplicate', scan: existingScan }),
+    );
+    component.submitScanPayload(existingScan.payload, 'manual');
+    expect(playOutcomeSpy).toHaveBeenLastCalledWith('Duplicate');
+
+    spies.recordScan.mockReturnValueOnce(
+      of<RecordInventoryScanResponse>({
+        outcome: 'OutOfScopeMvo',
+        scan: { ...existingScan, outcome: 'OutOfScopeMvo' },
+      }),
+    );
+    component.submitScanPayload(foreignPayload, 'camera');
+    expect(playOutcomeSpy).toHaveBeenLastCalledWith('OutOfScopeMvo');
+
+    spies.recordScan.mockReturnValueOnce(
+      of<RecordInventoryScanResponse>({
+        outcome: 'OutOfScopeSubaccount',
+        scan: { ...existingScan, outcome: 'OutOfScopeSubaccount' },
+      }),
+    );
+    component.submitScanPayload(foreignPayload, 'camera');
+    expect(playOutcomeSpy).toHaveBeenLastCalledWith('OutOfScopeSubaccount');
+
+    // 400 / 404 / 409 -> playError
+    for (const status of [400, 404, 409]) {
+      spies.recordScan.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status })));
+      component.submitScanPayload(validPayload, 'manual');
+    }
+    expect(playErrorSpy).toHaveBeenCalledTimes(4);
+
+    // 401 -> skips playError
+    spies.recordScan.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 401 })));
+    component.submitScanPayload(validPayload, 'manual');
+    expect(playErrorSpy).toHaveBeenCalledTimes(4);
+  });
+
+  it('passes showAudioToggle=true and renders the fullscreen camera mute toggle on mobile open sessions', async () => {
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+    const stopTrack = vi.fn();
+    const fakeStream = {
+      getTracks: () => [{ stop: stopTrack }],
+      getVideoTracks: () => [{ stop: stopTrack, getSettings: () => ({ deviceId: 'cam-1' }) }],
+    } as unknown as MediaStream;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue(fakeStream),
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { deviceId: 'cam-1', kind: 'videoinput', label: 'Back Main' },
+        ]),
+      },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+
+    const { fixture, component } = setup();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    fixture.detectChanges();
+
+    expect(component.mobileScanner()?.showAudioToggle()).toBe(true);
+    const muteBtn = (fixture.nativeElement as HTMLElement).querySelector('[data-audio-mute-btn]');
+    expect(muteBtn).not.toBeNull();
+    fixture.destroy();
   });
 });

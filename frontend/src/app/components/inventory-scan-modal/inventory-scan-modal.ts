@@ -23,10 +23,13 @@ import {
   LucideKeyboard,
   LucideQrCode,
   LucideRotateCw,
+  LucideVolume2,
+  LucideVolumeX,
   LucideX,
 } from '@lucide/angular';
 import { RecordInventoryScanResponse } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import { extractApiErrorMessage } from '../../utils/api-error.util';
 import {
   getScanOutcomeLabel,
@@ -65,6 +68,8 @@ function isElementVisible(el: HTMLElement): boolean {
     LucideAlertCircle,
     LucideInfo,
     LucideRotateCw,
+    LucideVolume2,
+    LucideVolumeX,
     LucideX,
   ],
   templateUrl: './inventory-scan-modal.html',
@@ -92,6 +97,7 @@ export class InventoryScanModal {
   );
 
   private readonly inventoryApi = inject(InventoryApiService);
+  protected readonly scanAudio = inject(ScanAudioFeedbackService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly dialogEl = viewChild<ElementRef<HTMLElement>>('dialogEl');
@@ -152,6 +158,7 @@ export class InventoryScanModal {
 
   submitManual(event: Event): void {
     event.preventDefault();
+    this.scanAudio.unlock();
     this.submitPayload(this.payloadInput(), 'usb');
   }
 
@@ -221,6 +228,7 @@ export class InventoryScanModal {
     if (!trimmed) return;
 
     if (!UA1_PAYLOAD_REGEX.test(trimmed)) {
+      this.scanAudio.playError();
       this.feedback.set({
         kind: 'Error',
         message: 'Невірний формат QR-коду. Очікується UA1:<32 HEX символи>.',
@@ -239,6 +247,7 @@ export class InventoryScanModal {
       .subscribe({
         next: (response) => {
           this.submitting.set(false);
+          this.scanAudio.playOutcome(response.outcome);
           this.feedback.set({ kind: response.outcome, scan: response.scan });
           if (source === 'camera') {
             this.triggerReticleFlash(
@@ -259,6 +268,7 @@ export class InventoryScanModal {
         error: (err: unknown) => {
           this.submitting.set(false);
           if (err instanceof HttpErrorResponse && err.status === 401) return;
+          this.scanAudio.playError();
           const status = err instanceof HttpErrorResponse ? err.status : -1;
           const fallback =
             status === 404
