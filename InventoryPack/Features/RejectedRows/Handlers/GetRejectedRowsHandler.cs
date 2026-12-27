@@ -46,7 +46,7 @@ public class GetRejectedRowsHandler(AppDbContext db)
                 reasonCounts);
         }
 
-        var rows = await ApplySorting(FilterByReason(baseQuery, request.Reason), request.SortBy, request.SortDir)
+        var rows = await ApplySorting(RejectedRowQueryHelper.FilterByReason(baseQuery, request.Reason), request.SortBy, request.SortDir)
             .Skip((int)offset)
             .Take(request.PageSize)
             .ToListAsync(ct);
@@ -69,7 +69,7 @@ public class GetRejectedRowsHandler(AppDbContext db)
         var normalizedMvos = RejectedRowFilterExtensions.NormalizeValues(request.Mvos);
         var normalizedSubaccounts = RejectedRowFilterExtensions.NormalizeValues(request.Subaccounts);
         var baseQuery = RejectedRowQueryHelper.BuildBaseQuery(db, request.Search, normalizedMvos, normalizedSubaccounts);
-        return ApplySorting(FilterByReason(baseQuery, request.Reason), request.SortBy, request.SortDir);
+        return ApplySorting(RejectedRowQueryHelper.FilterByReason(baseQuery, request.Reason), request.SortBy, request.SortDir);
     }
 
     internal IQueryable<RejectedRowQueryHelper.RejectedRowReasonCountsProjection> BuildReasonCountsQuery(RejectedRowListQuery request)
@@ -165,15 +165,5 @@ public class GetRejectedRowsHandler(AppDbContext db)
         return sortBy == RejectedRowSortBy.RowNumber
             ? ordered.ThenBy(r => r.Id)
             : ordered.ThenBy(r => r.RowNumber).ThenBy(r => r.Id);
-    }
-
-    private static IQueryable<RejectedRow> FilterByReason(IQueryable<RejectedRow> query, RejectionReason? reason)
-    {
-        if (reason is null)
-        {
-            return query;
-        }
-
-        return query.Where(r => r.Issues.Any(link => link.RejectionIssue.Reason == reason.Value));
     }
 }

@@ -45,6 +45,7 @@ import { TableErrorState, TableSkeleton } from '../../components/table-states/ta
 import { DesktopOnlyGate } from '../../components/desktop-only-gate/desktop-only-gate';
 import { LedgerTable } from '../../components/ledger-table/ledger-table';
 import { UploadProgressCard } from '../../components/upload-progress-card/upload-progress-card';
+import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 
 const STATUS_OPTIONS: readonly { value: StatusFilter; label: string }[] = [
   { value: 'all', label: 'Усі записи' },
@@ -134,19 +135,27 @@ export class CatalogPage {
   private wasLgViewport = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
 
   readonly mvoOptions = computed<MultiSelectOption[]>(() =>
-    this.ledgerService.mvos().map((item) => ({
-      value: item.mvo,
-      label: item.mvo,
-      count: item.ledgerEntryCount,
-    })),
+    mergeSelectedFacetOptions(
+      this.ledgerService.mvos().map((item) => ({
+        value: item.mvo,
+        label: item.mvo,
+        count: item.ledgerEntryCount,
+      })),
+      this.ledgerService.selectedMvos(),
+      'alpha',
+    ),
   );
 
   readonly subaccountOptions = computed<MultiSelectOption[]>(() =>
-    this.ledgerService.subaccounts().map((item) => ({
-      value: item.subaccount,
-      label: item.subaccount,
-      count: item.ledgerEntryCount,
-    })),
+    mergeSelectedFacetOptions(
+      this.ledgerService.subaccounts().map((item) => ({
+        value: item.subaccount,
+        label: item.subaccount,
+        count: item.ledgerEntryCount,
+      })),
+      this.ledgerService.selectedSubaccounts(),
+      'numeric',
+    ),
   );
 
   readonly selectionSummary = computed(() => {
@@ -186,8 +195,6 @@ export class CatalogPage {
   });
 
   constructor() {
-    this.ledgerService.loadMvos();
-
     this.route.queryParams.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.cancelPendingSearch();
       this.closeMenus();
@@ -384,6 +391,11 @@ export class CatalogPage {
     }
     for (const entryId of entryIds) {
       this.expansionService.refreshDetail(entryId);
+    }
+
+    if (this.ledgerService.status() !== 'all') {
+      this.ledgerService.loadMvos();
+      this.ledgerService.loadSubaccounts();
     }
 
     this.ledgerService.loadEntries(true);

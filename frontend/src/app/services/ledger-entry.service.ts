@@ -12,7 +12,11 @@ import {
   StatusFilter,
   SubaccountSummaryDto,
 } from '../models/ledger-entry.model';
-import { LedgerApiService } from './ledger-api.service';
+import {
+  LedgerApiService,
+  LedgerMvoFacetQuery,
+  LedgerSubaccountFacetQuery,
+} from './ledger-api.service';
 import { LedgerExpansionService } from './ledger-expansion.service';
 import { LedgerSelectionService } from './ledger-selection.service';
 
@@ -111,6 +115,8 @@ export class LedgerEntryService {
   private readonly router = inject(Router);
   private readonly api = inject(LedgerApiService);
   private initialized = false;
+  private mvosFailed = false;
+  private subaccountsFailed = false;
   private entriesSub: Subscription | null = null;
   private mvosSub: Subscription | null = null;
   private subaccountsSub: Subscription | null = null;
@@ -199,31 +205,62 @@ export class LedgerEntryService {
       });
   }
 
-  loadMvos(): void {
+  loadMvos(filters?: LedgerMvoFacetQuery): void {
     this.mvosSub?.unsubscribe();
     this.mvosLoading.set(true);
-    this.mvosSub = this.api.getMvos().subscribe({
+    this.mvosFailed = false;
+    const effectiveFilters: LedgerMvoFacetQuery = filters ?? {
+      search: this.search(),
+      status: this.status(),
+      subaccount: this.selectedSubaccounts(),
+    };
+    this.mvosSub = this.api.getMvos(effectiveFilters).subscribe({
       next: (items) => {
         this.mvos.set(items);
+        this.mvosFailed = false;
         this.mvosLoading.set(false);
       },
-      error: () => {
+      error: (err: unknown) => {
         this.mvosLoading.set(false);
+        this.mvos.set([]);
+        this.mvosFailed = true;
+        if (err instanceof HttpErrorResponse && err.status === 401) {
+          this.initialized = false;
+        }
       },
     });
   }
 
-  loadSubaccounts(mvos: readonly string[] = this.selectedMvos()): void {
+  loadSubaccounts(mvosOrFilters?: readonly string[] | LedgerSubaccountFacetQuery): void {
     this.subaccountsSub?.unsubscribe();
     this.subaccountsLoading.set(true);
-    this.subaccountsSub = this.api.getSubaccounts(mvos).subscribe({
+    this.subaccountsFailed = false;
+    let effectiveFilters: LedgerSubaccountFacetQuery;
+    if (mvosOrFilters === undefined) {
+      effectiveFilters = {
+        mvo: this.selectedMvos(),
+        search: this.search(),
+        status: this.status(),
+      };
+    } else if (Array.isArray(mvosOrFilters)) {
+      effectiveFilters = {
+        mvo: mvosOrFilters,
+        search: this.search(),
+        status: this.status(),
+      };
+    } else {
+      effectiveFilters = mvosOrFilters as LedgerSubaccountFacetQuery;
+    }
+    this.subaccountsSub = this.api.getSubaccounts(effectiveFilters).subscribe({
       next: (items) => {
         this.subaccounts.set(items);
+        this.subaccountsFailed = false;
         this.subaccountsLoading.set(false);
       },
       error: (err: unknown) => {
         this.subaccountsLoading.set(false);
         this.subaccounts.set([]);
+        this.subaccountsFailed = true;
         if (err instanceof HttpErrorResponse && err.status === 401) {
           this.initialized = false;
         }
@@ -335,22 +372,23 @@ export class LedgerEntryService {
   resetAfterImport(): void {
     this.selection.clearSelection();
     const onCatalogRoute = this.router.url.split('?')[0].split('#')[0] === '/catalog';
-    if (!onCatalogRoute) {
-      this.mvos.set([]);
-    }
-    this.loadMvos();
 
     if (!onCatalogRoute) {
       this.entriesSub?.unsubscribe();
+      this.mvosSub?.unsubscribe();
       this.subaccountsSub?.unsubscribe();
       this.loading.set(false);
+      this.mvosLoading.set(false);
       this.subaccountsLoading.set(false);
+      this.mvosFailed = false;
+      this.subaccountsFailed = false;
       this.error.set(null);
       this.expansion.clearExpansion();
       this.entries.set([]);
       this.totalCount.set(0);
       this.statusCounts.set({ ...EMPTY_STATUS_COUNTS });
       this.hasRejectedRows.set(false);
+      this.mvos.set([]);
       this.subaccounts.set([]);
       this.selectedId.set(null);
       this.initialized = false;
@@ -374,8 +412,17 @@ export class LedgerEntryService {
       this.sortDir() !== DEFAULT_SORT_DIR ||
       this.page() !== 1;
 
-    if (!willResetUrl || this.selectedMvos().length === 0) {
-      this.loadSubaccounts([]);
+    const mvosWillRefreshViaUrl =
+      this.search() !== '' || this.status() !== 'all' || this.selectedSubaccounts().length > 0;
+    const subaccountsWillRefreshViaUrl =
+      this.search() !== '' || this.status() !== 'all' || this.selectedMvos().length > 0;
+
+    if (!willResetUrl || !mvosWillRefreshViaUrl) {
+      this.loadMvos({ search: '', status: 'all', subaccount: [] });
+    }
+
+    if (!willResetUrl || !subaccountsWillRefreshViaUrl) {
+      this.loadSubaccounts({ mvo: [], search: '', status: 'all' });
     }
 
     if (willResetUrl) {
@@ -453,21 +500,38 @@ export class LedgerEntryService {
       });
     }
 
+    const searchChanged = !this.initialized || this.search() !== rawSearch;
+    const statusChanged = !this.initialized || this.status() !== nextStatus;
     const mvosChanged = !this.initialized || !stringArraysEqual(this.selectedMvos(), nextMvos);
+    const subaccountsChanged =
+      !this.initialized || !stringArraysEqual(this.selectedSubaccounts(), nextSubaccounts);
+
     const changed =
-      !this.initialized ||
-      this.search() !== rawSearch ||
-      this.status() !== nextStatus ||
+      searchChanged ||
+      statusChanged ||
       mvosChanged ||
-      !stringArraysEqual(this.selectedSubaccounts(), nextSubaccounts) ||
+      subaccountsChanged ||
       this.sortBy() !== nextSortBy ||
       this.sortDir() !== nextSortDir ||
       this.page() !== nextPage ||
       this.pageSize() !== nextPageSize;
 
     if (!changed) {
+      if (this.mvosFailed) {
+        this.loadMvos();
+      }
+      if (this.subaccountsFailed) {
+        this.loadSubaccounts();
+      }
+      if (this.error() !== null) {
+        this.loadEntries();
+      }
       return;
     }
+
+    const mvoFacetChanged = searchChanged || statusChanged || subaccountsChanged || this.mvosFailed;
+    const subaccountFacetChanged =
+      searchChanged || statusChanged || mvosChanged || this.subaccountsFailed;
 
     this.initialized = true;
     this.search.set(rawSearch);
@@ -479,8 +543,20 @@ export class LedgerEntryService {
     this.page.set(nextPage);
     this.pageSize.set(nextPageSize);
 
-    if (mvosChanged) {
-      this.loadSubaccounts(nextMvos);
+    if (mvoFacetChanged) {
+      this.loadMvos({
+        search: rawSearch,
+        status: nextStatus,
+        subaccount: nextSubaccounts,
+      });
+    }
+
+    if (subaccountFacetChanged) {
+      this.loadSubaccounts({
+        mvo: nextMvos,
+        search: rawSearch,
+        status: nextStatus,
+      });
     }
 
     this.loadEntries();

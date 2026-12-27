@@ -72,10 +72,28 @@ describe('RejectedRowsApiService', () => {
     api.getMvos().subscribe();
     http.expectOne((r) => r.url === '/api/rejected-rows/mvos').flush([]);
 
+    api
+      .getMvos({ search: ' стіл ', reason: 'NoValidCodes', subaccount: ['1014', ' '] })
+      .subscribe();
+    const mvoCrossReq = http.expectOne((r) => r.url === '/api/rejected-rows/mvos');
+    expect(mvoCrossReq.request.params.get('search')).toBe('стіл');
+    expect(mvoCrossReq.request.params.get('reason')).toBe('NoValidCodes');
+    expect(mvoCrossReq.request.params.getAll('subaccount')).toEqual(['1014']);
+    mvoCrossReq.flush([]);
+
     api.getSubaccounts(['Косінов С.В.', ' ', 'Іванчук М.І.']).subscribe();
     const subReq = http.expectOne((r) => r.url === '/api/rejected-rows/subaccounts');
     expect(subReq.request.params.getAll('mvo')).toEqual(['Косінов С.В.', 'Іванчук М.І.']);
     subReq.flush([]);
+
+    api
+      .getSubaccounts({ mvo: ['Іванчук М.І.'], search: '#42', reason: 'InvalidQuantity' })
+      .subscribe();
+    const subCrossReq = http.expectOne((r) => r.url === '/api/rejected-rows/subaccounts');
+    expect(subCrossReq.request.params.getAll('mvo')).toEqual(['Іванчук М.І.']);
+    expect(subCrossReq.request.params.get('search')).toBe('#42');
+    expect(subCrossReq.request.params.get('reason')).toBe('InvalidQuantity');
+    subCrossReq.flush([]);
 
     api
       .getConflictingCodeGroups({
@@ -320,7 +338,11 @@ describe('RejectedRowsPage', () => {
     component.onMvosChange(['Іванчук М.І.', 'іванчук м.і.']);
     await harness.fixture.whenStable();
     expect(component.selectedMvos()).toEqual(['Іванчук М.І.']);
-    expect(getSubaccounts).toHaveBeenCalledWith(['Іванчук М.І.']);
+    expect(getSubaccounts).toHaveBeenCalledWith({
+      mvo: ['Іванчук М.І.'],
+      search: '',
+      reason: 'InvalidQuantity',
+    });
     expect(component.activeFilterCount()).toBe(2);
 
     // Multi-subaccount
@@ -639,7 +661,11 @@ describe('RejectedRowsPage', () => {
       }),
     );
 
-    expect(getSubaccounts).toHaveBeenCalledWith(mvos.slice(0, 100));
+    expect(getSubaccounts).toHaveBeenCalledWith({
+      mvo: mvos.slice(0, 100),
+      search: '',
+      reason: 'all',
+    });
     expect(getRejectedRows).toHaveBeenCalledWith(
       expect.objectContaining({
         mvo: mvos.slice(0, 100),
@@ -1088,5 +1114,82 @@ describe('RejectedRowsPage', () => {
     await harness.fixture.whenStable();
     expect(router.url).toBe('/rejected');
     expect(component.conflictViewMode()).toBe('grouped');
+  });
+
+  it('cross-filters mvo and subaccount facets disjunctively and keeps zero-count selected options visible', async () => {
+    const getMvos = vi
+      .fn()
+      .mockReturnValue(of([{ mvo: 'Іванчук М.І.', rejectedRowCount: 2 }]));
+    const getSubaccounts = vi
+      .fn()
+      .mockReturnValue(of([{ subaccount: '1014', rejectedRowCount: 2 }]));
+    const getRejectedRows = vi.fn().mockReturnValue(of(sampleResponse));
+    const getConflictingCodeGroups = vi.fn().mockReturnValue(of(sampleConflictsResponse));
+
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'rejected', component: RejectedRowsPage }]),
+        {
+          provide: RejectedRowsApiService,
+          useValue: { getRejectedRows, getConflictingCodeGroups, getMvos, getSubaccounts },
+        },
+        {
+          provide: AssetImportService,
+          useValue: { imported$: new Subject<AssetImportResponse>() },
+        },
+      ],
+    });
+
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl(
+      '/rejected?reason=NoValidCodes&mvo=Косінов%20С.В.&subaccount=1113',
+      RejectedRowsPage,
+    );
+    harness.detectChanges();
+
+    expect(getMvos).toHaveBeenCalledWith({
+      search: '',
+      reason: 'NoValidCodes',
+      subaccount: ['1113'],
+    });
+    expect(getSubaccounts).toHaveBeenCalledWith({
+      mvo: ['Косінов С.В.'],
+      search: '',
+      reason: 'NoValidCodes',
+    });
+
+    // Selected MVO & subaccount absent from cross-filtered response stay visible with count 0
+    expect(component.mvoOptions()).toEqual([
+      { value: 'Іванчук М.І.', label: 'Іванчук М.І.', count: 2 },
+      { value: 'Косінов С.В.', label: 'Косінов С.В.', count: 0 },
+    ]);
+    expect(component.subaccountOptions()).toEqual([
+      { value: '1014', label: '1014', count: 2 },
+      { value: '1113', label: '1113', count: 0 },
+    ]);
+
+    // Changing only subaccount refreshes MVOs without re-fetching subaccounts
+    getMvos.mockClear();
+    getSubaccounts.mockClear();
+    component.onSubaccountsChange(['1014']);
+    await harness.fixture.whenStable();
+    expect(getMvos).toHaveBeenCalledWith({
+      search: '',
+      reason: 'NoValidCodes',
+      subaccount: ['1014'],
+    });
+    expect(getSubaccounts).not.toHaveBeenCalled();
+
+    // Changing only MVO refreshes subaccounts without re-fetching MVOs
+    getMvos.mockClear();
+    getSubaccounts.mockClear();
+    component.onMvosChange(['Іванчук М.І.']);
+    await harness.fixture.whenStable();
+    expect(getSubaccounts).toHaveBeenCalledWith({
+      mvo: ['Іванчук М.І.'],
+      search: '',
+      reason: 'NoValidCodes',
+    });
+    expect(getMvos).not.toHaveBeenCalled();
   });
 });

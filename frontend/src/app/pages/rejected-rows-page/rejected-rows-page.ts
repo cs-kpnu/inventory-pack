@@ -36,7 +36,11 @@ import {
   RejectionReason,
   RejectionReasonFilter,
 } from '../../models/rejected-row.model';
-import { RejectedRowsApiService } from '../../services/rejected-rows-api.service';
+import {
+  RejectedRowMvoFacetQuery,
+  RejectedRowsApiService,
+  RejectedRowSubaccountFacetQuery,
+} from '../../services/rejected-rows-api.service';
 import { AssetImportService } from '../../services/asset-import.service';
 import { FilterSidebar } from '../../components/filter-sidebar/filter-sidebar';
 import {
@@ -46,6 +50,7 @@ import {
 import { TablePagination } from '../../components/table-pagination/table-pagination';
 import { TableErrorState, TableSkeleton } from '../../components/table-states/table-states';
 import { DesktopOnlyGate } from '../../components/desktop-only-gate/desktop-only-gate';
+import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 
 interface ReasonRadioOption {
   value: RejectionReasonFilter;
@@ -216,19 +221,27 @@ export class RejectedRowsPage {
   );
 
   readonly mvoOptions = computed<MultiSelectOption[]>(() =>
-    this.mvos().map((item) => ({
-      value: item.mvo,
-      label: item.mvo,
-      count: item.rejectedRowCount,
-    })),
+    mergeSelectedFacetOptions(
+      this.mvos().map((item) => ({
+        value: item.mvo,
+        label: item.mvo,
+        count: item.rejectedRowCount,
+      })),
+      this.selectedMvos(),
+      'alpha',
+    ),
   );
 
   readonly subaccountOptions = computed<MultiSelectOption[]>(() =>
-    this.subaccounts().map((item) => ({
-      value: item.subaccount,
-      label: item.subaccount,
-      count: item.rejectedRowCount,
-    })),
+    mergeSelectedFacetOptions(
+      this.subaccounts().map((item) => ({
+        value: item.subaccount,
+        label: item.subaccount,
+        count: item.rejectedRowCount,
+      })),
+      this.selectedSubaccounts(),
+      'numeric',
+    ),
   );
 
   readonly reasonOptions = computed<readonly ReasonRadioOption[]>(() => {
@@ -248,8 +261,6 @@ export class RejectedRowsPage {
   });
 
   constructor() {
-    this.loadMvos();
-
     this.route.queryParams.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.syncQueryParams(params);
     });
@@ -478,24 +489,49 @@ export class RejectedRowsPage {
     this.loadRows();
   }
 
-  loadMvos(): void {
+  loadMvos(filters?: RejectedRowMvoFacetQuery): void {
     this.mvosSub?.unsubscribe();
     this.mvosLoading.set(true);
-    this.mvosSub = this.api.getMvos().subscribe({
+    const effectiveFilters: RejectedRowMvoFacetQuery = filters ?? {
+      search: this.search(),
+      reason: this.reason(),
+      subaccount: this.selectedSubaccounts(),
+    };
+    this.mvosSub = this.api.getMvos(effectiveFilters).subscribe({
       next: (items) => {
         this.mvos.set(items);
         this.mvosLoading.set(false);
       },
-      error: () => {
+      error: (err: unknown) => {
         this.mvosLoading.set(false);
+        this.mvos.set([]);
+        if (err instanceof HttpErrorResponse && err.status === 401) {
+          this.initialized = false;
+        }
       },
     });
   }
 
-  loadSubaccounts(mvos: readonly string[] = this.selectedMvos()): void {
+  loadSubaccounts(mvosOrFilters?: readonly string[] | RejectedRowSubaccountFacetQuery): void {
     this.subaccountsSub?.unsubscribe();
     this.subaccountsLoading.set(true);
-    this.subaccountsSub = this.api.getSubaccounts(mvos).subscribe({
+    let effectiveFilters: RejectedRowSubaccountFacetQuery;
+    if (mvosOrFilters === undefined) {
+      effectiveFilters = {
+        mvo: this.selectedMvos(),
+        search: this.search(),
+        reason: this.reason(),
+      };
+    } else if (Array.isArray(mvosOrFilters)) {
+      effectiveFilters = {
+        mvo: mvosOrFilters,
+        search: this.search(),
+        reason: this.reason(),
+      };
+    } else {
+      effectiveFilters = mvosOrFilters as RejectedRowSubaccountFacetQuery;
+    }
+    this.subaccountsSub = this.api.getSubaccounts(effectiveFilters).subscribe({
       next: (items) => {
         this.subaccounts.set(items);
         this.subaccountsLoading.set(false);
@@ -662,7 +698,6 @@ export class RejectedRowsPage {
   private resetAfterImport(): void {
     this.cancelPendingSearch();
     this.searchDraft.set('');
-    this.loadMvos();
 
     const willResetUrl =
       this.hasActiveFilters() ||
@@ -671,8 +706,17 @@ export class RejectedRowsPage {
       this.sortDir() !== DEFAULT_SORT_DIR ||
       this.page() !== 1;
 
-    if (!willResetUrl || this.selectedMvos().length === 0) {
-      this.loadSubaccounts([]);
+    const mvosWillRefreshViaUrl =
+      this.search() !== '' || this.reason() !== 'all' || this.selectedSubaccounts().length > 0;
+    const subaccountsWillRefreshViaUrl =
+      this.search() !== '' || this.reason() !== 'all' || this.selectedMvos().length > 0;
+
+    if (!willResetUrl || !mvosWillRefreshViaUrl) {
+      this.loadMvos({ search: '', reason: 'all', subaccount: [] });
+    }
+
+    if (!willResetUrl || !subaccountsWillRefreshViaUrl) {
+      this.loadSubaccounts({ mvo: [], search: '', reason: 'all' });
     }
 
     if (willResetUrl) {
@@ -763,14 +807,18 @@ export class RejectedRowsPage {
       });
     }
 
+    const searchChanged = !this.initialized || this.search() !== rawSearch;
+    const reasonChanged = !this.initialized || this.reason() !== nextReason;
     const mvosChanged = !this.initialized || !stringArraysEqual(this.selectedMvos(), nextMvos);
+    const subaccountsChanged =
+      !this.initialized || !stringArraysEqual(this.selectedSubaccounts(), nextSubaccounts);
+
     const changed =
-      !this.initialized ||
-      this.search() !== rawSearch ||
-      this.reason() !== nextReason ||
+      searchChanged ||
+      reasonChanged ||
       this.conflictViewMode() !== nextConflictViewMode ||
       mvosChanged ||
-      !stringArraysEqual(this.selectedSubaccounts(), nextSubaccounts) ||
+      subaccountsChanged ||
       this.sortBy() !== nextSortBy ||
       this.sortDir() !== nextSortDir ||
       this.page() !== nextPage ||
@@ -780,6 +828,9 @@ export class RejectedRowsPage {
       this.searchDraft.set(this.search());
       return;
     }
+
+    const mvoFacetChanged = searchChanged || reasonChanged || subaccountsChanged;
+    const subaccountFacetChanged = searchChanged || reasonChanged || mvosChanged;
 
     this.initialized = true;
     this.search.set(rawSearch);
@@ -793,8 +844,20 @@ export class RejectedRowsPage {
     this.page.set(nextPage);
     this.pageSize.set(nextPageSize);
 
-    if (mvosChanged) {
-      this.loadSubaccounts(nextMvos);
+    if (mvoFacetChanged) {
+      this.loadMvos({
+        search: rawSearch,
+        reason: nextReason,
+        subaccount: nextSubaccounts,
+      });
+    }
+
+    if (subaccountFacetChanged) {
+      this.loadSubaccounts({
+        mvo: nextMvos,
+        search: rawSearch,
+        reason: nextReason,
+      });
     }
 
     this.loadRows();

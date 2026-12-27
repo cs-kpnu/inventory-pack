@@ -5,8 +5,15 @@ namespace InventoryPack.Features.LedgerEntries.Handlers;
 
 public class GetSubaccountsHandler(AppDbContext db)
 {
+    public Task<IReadOnlyList<SubaccountSummaryDto>> HandleAsync(
+        IReadOnlyList<string>? mvos,
+        CancellationToken ct) =>
+        HandleAsync(mvos: mvos, search: null, status: null, ct: ct);
+
     public async Task<IReadOnlyList<SubaccountSummaryDto>> HandleAsync(
         IReadOnlyList<string>? mvos = null,
+        string? search = null,
+        LedgerEntryStatus? status = null,
         CancellationToken ct = default)
     {
         var normalizedMvos = LedgerEntryFilterExtensions.NormalizeValues(mvos);
@@ -14,7 +21,9 @@ public class GetSubaccountsHandler(AppDbContext db)
         var query = db.LedgerEntries
             .AsNoTracking()
             .Where(e => e.Subaccount.Trim() != "")
-            .WhereEqualsAnyIgnoreCase(e => e.Mvo, normalizedMvos, checkNotNull: true);
+            .FilterBySearch(search)
+            .WhereEqualsAnyIgnoreCase(e => e.Mvo, normalizedMvos, checkNotNull: true)
+            .FilterByStatus(status);
 
         var groupedRaw = await query
             .GroupBy(e => e.Subaccount)

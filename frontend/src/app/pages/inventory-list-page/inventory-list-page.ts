@@ -60,6 +60,7 @@ import {
   getScopeSubaccounts,
 } from '../../utils/inventory-scope.util';
 import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
+import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 
 export type SessionStatusFilter = 'all' | 'Open' | 'Completed';
 
@@ -269,20 +270,53 @@ export class InventoryListPage {
     () => this.hasLoadedOnce() && !this.loadError() && this.sessions().length === 0,
   );
 
-  private readonly sessionsMatchingNonStatusFilters = computed(() => {
+  private readonly sessionsMatchingNonStatusFilters = computed(() =>
+    this.filterSessionsBy({ includeStatus: false, includeMvo: true, includeSubaccount: true }),
+  );
+
+  private readonly sessionsMatchingNonMvoFilters = computed(() =>
+    this.filterSessionsBy({ includeStatus: true, includeMvo: false, includeSubaccount: true }),
+  );
+
+  private readonly sessionsMatchingNonSubaccountFilters = computed(() =>
+    this.filterSessionsBy({ includeStatus: true, includeMvo: true, includeSubaccount: false }),
+  );
+
+  private filterSessionsBy(options: {
+    includeStatus: boolean;
+    includeMvo: boolean;
+    includeSubaccount: boolean;
+  }): InventorySessionSummaryDto[] {
     const query = this.searchQuery().trim().toLowerCase();
-    const mvoFilter = new Set(this.selectedMvos().map((item) => item.toLowerCase()));
-    const subFilter = new Set(this.selectedSubaccounts().map((item) => item.toLowerCase()));
+    const status = this.statusFilter();
+    const mvoFilter = options.includeMvo
+      ? new Set(this.selectedMvos().map((item) => item.toLowerCase()))
+      : null;
+    const subFilter = options.includeSubaccount
+      ? new Set(this.selectedSubaccounts().map((item) => item.toLowerCase()))
+      : null;
 
     return this.sessions().filter((session) => {
-      const mvos = getScopeMvos(session);
-      const subs = getScopeSubaccounts(session);
-
-      if (mvoFilter.size > 0 && !mvos.some((item) => mvoFilter.has(item.toLowerCase()))) {
+      if (options.includeStatus && status !== 'all' && session.status !== status) {
         return false;
       }
 
-      if (subFilter.size > 0 && !subs.some((item) => subFilter.has(item.toLowerCase()))) {
+      const mvos = getScopeMvos(session);
+      const subs = getScopeSubaccounts(session);
+
+      if (
+        mvoFilter &&
+        mvoFilter.size > 0 &&
+        !mvos.some((item) => mvoFilter.has(item.toLowerCase()))
+      ) {
+        return false;
+      }
+
+      if (
+        subFilter &&
+        subFilter.size > 0 &&
+        !subs.some((item) => subFilter.has(item.toLowerCase()))
+      ) {
         return false;
       }
 
@@ -303,7 +337,7 @@ export class InventoryListPage {
 
       return true;
     });
-  });
+  }
 
   readonly filteredSessions = computed(() => {
     const status = this.statusFilter();
@@ -371,7 +405,7 @@ export class InventoryListPage {
   readonly filterMvoOptions = computed<MultiSelectOption[]>(() => {
     const counts = new Map<string, { label: string; count: number }>();
 
-    for (const session of this.sessions()) {
+    for (const session of this.sessionsMatchingNonMvoFilters()) {
       for (const mvo of getScopeMvos(session)) {
         const key = mvo.toLowerCase();
         const existing = counts.get(key);
@@ -383,26 +417,21 @@ export class InventoryListPage {
       }
     }
 
-    for (const selected of this.selectedMvos()) {
-      const key = selected.toLowerCase();
-      if (!counts.has(key)) {
-        counts.set(key, { label: selected, count: 0 });
-      }
-    }
-
-    return [...counts.values()]
+    const sorted = [...counts.values()]
       .sort((a, b) => a.label.localeCompare(b.label, 'uk', { sensitivity: 'base' }))
       .map((item) => ({
         value: item.label,
         label: item.label,
         count: item.count,
       }));
+
+    return mergeSelectedFacetOptions(sorted, this.selectedMvos(), 'alpha');
   });
 
   readonly filterSubaccountOptions = computed<MultiSelectOption[]>(() => {
     const counts = new Map<string, { label: string; count: number }>();
 
-    for (const session of this.sessions()) {
+    for (const session of this.sessionsMatchingNonSubaccountFilters()) {
       for (const subaccount of getScopeSubaccounts(session)) {
         const key = subaccount.toLowerCase();
         const existing = counts.get(key);
@@ -414,20 +443,15 @@ export class InventoryListPage {
       }
     }
 
-    for (const selected of this.selectedSubaccounts()) {
-      const key = selected.toLowerCase();
-      if (!counts.has(key)) {
-        counts.set(key, { label: selected, count: 0 });
-      }
-    }
-
-    return [...counts.values()]
+    const sorted = [...counts.values()]
       .sort((a, b) => a.label.localeCompare(b.label, 'uk', { numeric: true, sensitivity: 'base' }))
       .map((item) => ({
         value: item.label,
         label: item.label,
         count: item.count,
       }));
+
+    return mergeSelectedFacetOptions(sorted, this.selectedSubaccounts(), 'numeric');
   });
 
   readonly modalMvoOptions = computed<MultiSelectOption[]>(() =>

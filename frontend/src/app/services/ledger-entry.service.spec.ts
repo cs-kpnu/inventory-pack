@@ -117,6 +117,24 @@ describe('LedgerApiService', () => {
     expect(subMulti.request.params.getAll('mvo')).toEqual(['Косінов С.В.', 'Іванчук М.І.']);
     subMulti.flush([]);
 
+    api
+      .getMvos({ search: '  ноутбук  ', status: 'registered', subaccount: ['1014', ' ', '1113'] })
+      .subscribe();
+    const mvoCross = http.expectOne((r) => r.url === '/api/mvos');
+    expect(mvoCross.request.params.get('search')).toBe('ноутбук');
+    expect(mvoCross.request.params.get('status')).toBe('registered');
+    expect(mvoCross.request.params.getAll('subaccount')).toEqual(['1014', '1113']);
+    mvoCross.flush([]);
+
+    api
+      .getSubaccounts({ mvo: ['Косінов С.В.'], search: ' стіл ', status: 'partial' })
+      .subscribe();
+    const subCross = http.expectOne((r) => r.url === '/api/subaccounts');
+    expect(subCross.request.params.getAll('mvo')).toEqual(['Косінов С.В.']);
+    expect(subCross.request.params.get('search')).toBe('стіл');
+    expect(subCross.request.params.get('status')).toBe('partial');
+    subCross.flush([]);
+
     http.verify();
   });
 });
@@ -177,7 +195,11 @@ describe('LedgerEntryService', () => {
     expect(service.pageSize()).toBe(50);
     expect(service.activeFilterCount()).toBe(3);
     expect(service.hasAnyFilterOrSearch()).toBe(true);
-    expect(apiMock.getSubaccounts).toHaveBeenCalledWith(['Косінов С.В.']);
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
+      mvo: ['Косінов С.В.'],
+      search: 'стіл',
+      status: 'all',
+    });
     expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
       queryParams: {
         search: 'стіл',
@@ -487,7 +509,8 @@ describe('LedgerEntryService', () => {
     expect(service.selectedId()).toBeNull();
     expect(service.expansion.isRowExpanded('old-1')).toBe(false);
     expect(service.hasLoadedOnce()).toBe(false);
-    expect(apiMock.getMvos).toHaveBeenCalledTimes(1);
+    expect(service.mvos()).toEqual([]);
+    expect(apiMock.getMvos).not.toHaveBeenCalled();
     expect(navSpy).not.toHaveBeenCalled();
     expect(apiMock.getEntries).not.toHaveBeenCalled();
 
@@ -514,19 +537,109 @@ describe('LedgerEntryService', () => {
     expect(apiMock.getSubaccounts).not.toHaveBeenCalled();
     apiMock.getEntries.mockClear();
 
-    // Once router settles on clean /catalog, syncQueryParams reloads both subaccounts and entries
+    // Once router settles on clean /catalog, syncQueryParams reloads subaccounts and entries
     service.syncQueryParams({});
-    expect(apiMock.getSubaccounts).toHaveBeenCalledWith([]);
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({ mvo: [], search: '', status: 'all' });
     expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
 
-    // On /catalog with already-default state: reloads subaccounts and entries directly
+    // On /catalog with already-default state: reloads mvos, subaccounts, and entries directly
     apiMock.getEntries.mockClear();
+    apiMock.getMvos.mockClear();
     apiMock.getSubaccounts.mockClear();
     navSpy.mockClear();
 
     service.resetAfterImport();
     expect(navSpy).not.toHaveBeenCalled();
-    expect(apiMock.getSubaccounts).toHaveBeenCalledWith([]);
+    expect(apiMock.getMvos).toHaveBeenCalledWith({ search: '', status: 'all', subaccount: [] });
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({ mvo: [], search: '', status: 'all' });
     expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
+  });
+
+  it('cross-filters mvo and subaccount facets disjunctively when relevant filters change', () => {
+    const { service, apiMock } = setupService();
+
+    // Initial sync loads both facets with active params
+    service.syncQueryParams({ status: 'registered', search: 'ноутбук' });
+    expect(apiMock.getMvos).toHaveBeenCalledWith({
+      search: 'ноутбук',
+      status: 'registered',
+      subaccount: [],
+    });
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
+      mvo: [],
+      search: 'ноутбук',
+      status: 'registered',
+    });
+
+    // Changing only MVO refreshes subaccounts (not MVOs)
+    apiMock.getMvos.mockClear();
+    apiMock.getSubaccounts.mockClear();
+    service.syncQueryParams({ status: 'registered', search: 'ноутбук', mvo: ['Косінов С.В.'] });
+    expect(apiMock.getMvos).not.toHaveBeenCalled();
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
+      mvo: ['Косінов С.В.'],
+      search: 'ноутбук',
+      status: 'registered',
+    });
+
+    // Changing only subaccount refreshes MVOs (not subaccounts)
+    apiMock.getMvos.mockClear();
+    apiMock.getSubaccounts.mockClear();
+    service.syncQueryParams({
+      status: 'registered',
+      search: 'ноутбук',
+      mvo: ['Косінов С.В.'],
+      subaccount: ['1014'],
+    });
+    expect(apiMock.getSubaccounts).not.toHaveBeenCalled();
+    expect(apiMock.getMvos).toHaveBeenCalledWith({
+      search: 'ноутбук',
+      status: 'registered',
+      subaccount: ['1014'],
+    });
+
+    // Changing only page/sort does not re-fetch either facet
+    apiMock.getMvos.mockClear();
+    apiMock.getSubaccounts.mockClear();
+    service.syncQueryParams({
+      status: 'registered',
+      search: 'ноутбук',
+      mvo: ['Косінов С.В.'],
+      subaccount: ['1014'],
+      sortBy: 'name',
+      sortDir: 'desc',
+      page: '2',
+    });
+    expect(apiMock.getMvos).not.toHaveBeenCalled();
+    expect(apiMock.getSubaccounts).not.toHaveBeenCalled();
+  });
+
+  it('retries failed facet and entry loads when re-entering /catalog with unchanged query params', () => {
+    const { service, apiMock } = setupService();
+
+    apiMock.getMvos.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 503, statusText: 'Service Unavailable' })),
+    );
+    apiMock.getSubaccounts.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 503, statusText: 'Service Unavailable' })),
+    );
+    apiMock.getEntries.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 503, statusText: 'Service Unavailable' })),
+    );
+
+    service.syncQueryParams({ status: 'registered' });
+    expect(service.mvos()).toEqual([]);
+    expect(service.subaccounts()).toEqual([]);
+    expect(service.error()).not.toBeNull();
+
+    // Re-entering /catalog with identical query params retries failed facets and entries
+    apiMock.getMvos.mockReturnValueOnce(of([{ mvo: 'Косінов С.В.', ledgerEntryCount: 2 }]));
+    apiMock.getSubaccounts.mockReturnValueOnce(of([{ subaccount: '1014', ledgerEntryCount: 2 }]));
+    apiMock.getEntries.mockReturnValueOnce(of(makeResponse([makeEntry()])));
+
+    service.syncQueryParams({ status: 'registered' });
+    expect(service.mvos()).toEqual([{ mvo: 'Косінов С.В.', ledgerEntryCount: 2 }]);
+    expect(service.subaccounts()).toEqual([{ subaccount: '1014', ledgerEntryCount: 2 }]);
+    expect(service.error()).toBeNull();
   });
 });

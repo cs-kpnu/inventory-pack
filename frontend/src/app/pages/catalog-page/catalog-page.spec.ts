@@ -964,4 +964,49 @@ describe('CatalogPage', () => {
     expect(paginationNav).not.toBeNull();
     expect(paginationNav!.classList.contains('opacity-40')).toBe(true);
   });
+
+  it('retains zero-count selected MVO and subaccount options and refreshes status-filtered facets after registration', () => {
+    const { fixture, queryParams$, apiMock } = setupPage();
+
+    queryParams$.next({ status: 'registered', mvo: ['Іванчук М.І.'], subaccount: ['1113'] });
+    fixture.detectChanges();
+
+    expect(apiMock.getMvos).toHaveBeenCalledWith({
+      search: '',
+      status: 'registered',
+      subaccount: ['1113'],
+    });
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
+      mvo: ['Іванчук М.І.'],
+      search: '',
+      status: 'registered',
+    });
+
+    // API returns only Косінов (3) and 1014 (2), so selected Іванчук and 1113 stay visible with count 0
+    expect(fixture.componentInstance.mvoOptions()).toEqual([
+      { value: 'Іванчук М.І.', label: 'Іванчук М.І.', count: 0 },
+      { value: 'Косінов С.В.', label: 'Косінов С.В.', count: 3 },
+    ]);
+    expect(fixture.componentInstance.subaccountOptions()).toEqual([
+      { value: '1014', label: '1014', count: 2 },
+      { value: '1113', label: '1113', count: 0 },
+    ]);
+
+    apiMock.getMvos.mockClear();
+    apiMock.getSubaccounts.mockClear();
+    fixture.componentInstance.handleRegistrationSuccess({
+      requests: [{ requestId: 'req-1', ledgerEntryId: 'entry-1', codeGroupId: 'code-1', count: 1 }],
+      results: [[]],
+    });
+    expect(apiMock.getMvos).toHaveBeenCalledWith({
+      search: '',
+      status: 'registered',
+      subaccount: ['1113'],
+    });
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
+      mvo: ['Іванчук М.І.'],
+      search: '',
+      status: 'registered',
+    });
+  });
 });
