@@ -467,4 +467,351 @@ describe('QrCameraScanner', () => {
       }
     }
   });
+
+  it('hides torch button when active track lacks torch capability or getCapabilities throws', async () => {
+    mockSecureContext(true);
+    const stopTrack = vi.fn();
+    let capabilitiesBehavior: 'false' | 'throws' = 'false';
+    const fakeStream = {
+      getTracks: () => [{ stop: stopTrack }],
+      getVideoTracks: () => [
+        {
+          stop: stopTrack,
+          getSettings: () => ({ deviceId: 'cam-main' }),
+          getCapabilities: () => {
+            if (capabilitiesBehavior === 'throws') {
+              throw new Error('Track ended');
+            }
+            return { torch: false };
+          },
+          applyConstraints: vi.fn().mockResolvedValue(undefined),
+        },
+      ],
+    } as unknown as MediaStream;
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue(fakeStream),
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { deviceId: 'cam-main', kind: 'videoinput', label: 'Back Main' },
+        ]),
+      },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+
+    TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+
+    const fullscreenFixture = TestBed.createComponent(QrCameraScanner);
+    fullscreenFixture.componentRef.setInput('mode', 'fullscreen');
+    fullscreenFixture.detectChanges();
+    await waitForCameraReady(fullscreenFixture.componentInstance);
+    fullscreenFixture.detectChanges();
+
+    expect(fullscreenFixture.componentInstance.torchSupported()).toBe(false);
+    expect(
+      (fullscreenFixture.nativeElement as HTMLElement).querySelector('[data-torch-toggle-btn]'),
+    ).toBeNull();
+    fullscreenFixture.destroy();
+
+    capabilitiesBehavior = 'throws';
+    const inlineFixture = TestBed.createComponent(QrCameraScanner);
+    inlineFixture.componentRef.setInput('mode', 'inline');
+    inlineFixture.detectChanges();
+    await waitForCameraReady(inlineFixture.componentInstance);
+    inlineFixture.detectChanges();
+
+    expect(inlineFixture.componentInstance.torchSupported()).toBe(false);
+    expect(
+      (inlineFixture.nativeElement as HTMLElement).querySelector('[data-torch-toggle-btn]'),
+    ).toBeNull();
+    inlineFixture.destroy();
+  });
+
+  it('toggles torch via DOM clicks in fullscreen and inline modes and resets on pause, visibilitychange, lens switch, stop, and destroy', async () => {
+    mockSecureContext(true);
+
+    const stopMain = vi.fn();
+    const applyMainConstraints = vi.fn().mockResolvedValue(undefined);
+    const mainTrack = {
+      readyState: 'live',
+      stop: stopMain,
+      getSettings: () => ({ deviceId: 'cam-main' }),
+      getCapabilities: () => ({ torch: true }),
+      applyConstraints: applyMainConstraints,
+    };
+    const mainStream = {
+      getTracks: () => [mainTrack],
+      getVideoTracks: () => [mainTrack],
+    } as unknown as MediaStream;
+
+    const stopWide = vi.fn();
+    const applyWideConstraints = vi.fn().mockResolvedValue(undefined);
+    const wideTrack = {
+      readyState: 'live',
+      stop: stopWide,
+      getSettings: () => ({ deviceId: 'cam-wide' }),
+      getCapabilities: () => ({}),
+      applyConstraints: applyWideConstraints,
+    };
+    const wideStream = {
+      getTracks: () => [wideTrack],
+      getVideoTracks: () => [wideTrack],
+    } as unknown as MediaStream;
+
+    const getUserMedia = vi.fn().mockImplementation((constraints: MediaStreamConstraints) => {
+      const video = constraints.video as MediaTrackConstraints;
+      const exactId =
+        typeof video === 'object' && video?.deviceId && typeof video.deviceId === 'object'
+          ? (video.deviceId as ConstrainDOMStringParameters).exact
+          : undefined;
+      return Promise.resolve(exactId === 'cam-wide' ? wideStream : mainStream);
+    });
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia,
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { deviceId: 'cam-main', kind: 'videoinput', label: 'Back Main' },
+          { deviceId: 'cam-wide', kind: 'videoinput', label: 'Back Ultra Wide' },
+          { deviceId: 'cam-front', kind: 'videoinput', label: 'Front Camera' },
+        ]),
+      },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+
+    TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+
+    // 1. Fullscreen mode: DOM click closes lens menu, stops propagation, toggles ON/OFF, resets on pause/visibilitychange/lens switch
+    const fixture = TestBed.createComponent(QrCameraScanner);
+    fixture.componentRef.setInput('mode', 'fullscreen');
+    fixture.detectChanges();
+    await waitForCameraReady(fixture.componentInstance);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    const host = fixture.nativeElement as HTMLElement;
+    const torchBtn = host.querySelector<HTMLButtonElement>('[data-torch-toggle-btn]');
+    expect(component.torchSupported()).toBe(true);
+    expect(component.torchEnabled()).toBe(false);
+    expect(torchBtn).not.toBeNull();
+    expect(torchBtn!.getAttribute('aria-pressed')).toBe('false');
+
+    // Open lens menu and verify clicking torch button closes it without bubbling to outer container
+    component.lensMenuOpen.set(true);
+    const parentClickSpy = vi.fn();
+    host.addEventListener('click', parentClickSpy);
+
+    applyMainConstraints.mockClear();
+    torchBtn!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(parentClickSpy).not.toHaveBeenCalled();
+    expect(component.lensMenuOpen()).toBe(false);
+    expect(applyMainConstraints).toHaveBeenCalledWith({ advanced: [{ torch: true }] });
+    expect(component.torchEnabled()).toBe(true);
+    expect(torchBtn!.getAttribute('aria-pressed')).toBe('true');
+
+    torchBtn!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(applyMainConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: false }] });
+    expect(component.torchEnabled()).toBe(false);
+
+    // Enable torch via DOM click, then pause -> turns off hardware torch and keeps torchSupported true
+    torchBtn!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(component.torchEnabled()).toBe(true);
+
+    applyMainConstraints.mockClear();
+    fixture.componentRef.setInput('paused', true);
+    fixture.detectChanges();
+    expect(component.torchEnabled()).toBe(false);
+    expect(component.torchSupported()).toBe(true);
+    expect(applyMainConstraints).toHaveBeenCalledWith({ advanced: [{ torch: false }] });
+    expect(torchBtn!.disabled).toBe(true);
+
+    // Resume, enable torch, then hide tab (document:visibilitychange) -> turns off hardware torch
+    fixture.componentRef.setInput('paused', false);
+    fixture.detectChanges();
+    torchBtn!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(component.torchEnabled()).toBe(true);
+
+    const originalHiddenDescriptor = Object.getOwnPropertyDescriptor(document, 'hidden');
+    applyMainConstraints.mockClear();
+    try {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      fixture.detectChanges();
+      expect(component.torchEnabled()).toBe(false);
+      expect(applyMainConstraints).toHaveBeenCalledWith({ advanced: [{ torch: false }] });
+    } finally {
+      if (originalHiddenDescriptor) {
+        Object.defineProperty(document, 'hidden', originalHiddenDescriptor);
+      } else {
+        delete (document as unknown as { hidden?: boolean }).hidden;
+      }
+    }
+
+    // Re-enable torch, then switch to ultra-wide lens without torch
+    torchBtn!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(component.torchEnabled()).toBe(true);
+
+    applyMainConstraints.mockClear();
+    component.selectCameraLens('cam-wide');
+    await waitForCameraReady(component);
+    fixture.detectChanges();
+
+    expect(applyMainConstraints).toHaveBeenCalledWith({ advanced: [{ torch: false }] });
+    expect(stopMain).toHaveBeenCalled();
+    expect(component.torchEnabled()).toBe(false);
+    expect(component.torchSupported()).toBe(false);
+    expect(host.querySelector('[data-torch-toggle-btn]')).toBeNull();
+    host.removeEventListener('click', parentClickSpy);
+    fixture.destroy();
+
+    // 2. Inline mode renders compact header button, toggles via DOM click, and resets on destroy
+    applyMainConstraints.mockClear();
+    const inlineFixture = TestBed.createComponent(QrCameraScanner);
+    inlineFixture.componentRef.setInput('mode', 'inline');
+    inlineFixture.detectChanges();
+    await waitForCameraReady(inlineFixture.componentInstance);
+    inlineFixture.detectChanges();
+
+    const inlineBtn = (inlineFixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      '[data-torch-toggle-btn]',
+    );
+    expect(inlineBtn).not.toBeNull();
+    expect(inlineBtn!.textContent).toContain('Ліхтарик');
+
+    inlineBtn!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    inlineFixture.detectChanges();
+    expect(inlineFixture.componentInstance.torchEnabled()).toBe(true);
+    expect(inlineBtn!.getAttribute('aria-pressed')).toBe('true');
+
+    applyMainConstraints.mockClear();
+    inlineFixture.destroy();
+    expect(applyMainConstraints).toHaveBeenCalledWith({ advanced: [{ torch: false }] });
+  });
+
+  it('handles applyConstraints failures and serializes rapid pause/resume mid-toggle without desync', async () => {
+    mockSecureContext(true);
+
+    let resolveInFlightOn!: () => void;
+    let resolveInFlightCleanup!: () => void;
+    const applyConstraints = vi
+      .fn()
+      // 1st call: enableContinuousAutofocus
+      .mockResolvedValueOnce(undefined)
+      // 2nd call: toggleTorch fails
+      .mockRejectedValueOnce(new DOMException('Torch unsupported', 'NotSupportedError'))
+      // 3rd call: toggleTorch ON in-flight during rapid pause/resume
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveInFlightOn = resolve;
+          }),
+      )
+      // 4th call: stale cleanup turnOffTrackTorch
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveInFlightCleanup = resolve;
+          }),
+      )
+      // 5th+ call: subsequent clean toggle ON
+      .mockResolvedValue(undefined);
+
+    const stopTrack = vi.fn();
+    const track = {
+      readyState: 'live',
+      stop: stopTrack,
+      getSettings: () => ({ deviceId: 'cam-main' }),
+      getCapabilities: () => ({ torch: true }),
+      applyConstraints,
+    };
+    const fakeStream = {
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
+    } as unknown as MediaStream;
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue(fakeStream),
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { deviceId: 'cam-main', kind: 'videoinput', label: 'Back Main' },
+        ]),
+      },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+
+    TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+    const fixture = TestBed.createComponent(QrCameraScanner);
+    fixture.componentRef.setInput('mode', 'fullscreen');
+    fixture.detectChanges();
+    await waitForCameraReady(fixture.componentInstance);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+
+    // 1. Rejected applyConstraints leaves torchEnabled false and clears torchBusy
+    await component.toggleTorch();
+    expect(component.torchEnabled()).toBe(false);
+    expect(component.torchBusy()).toBe(false);
+
+    // 2. Rapid pause -> resume while torch ON is still in flight:
+    // torchBusy MUST stay true until both the stale ON and its OFF cleanup settle
+    const pendingToggle = component.toggleTorch();
+    expect(component.torchBusy()).toBe(true);
+
+    fixture.componentRef.setInput('paused', true);
+    fixture.detectChanges();
+    expect(component.torchBusy()).toBe(true);
+
+    fixture.componentRef.setInput('paused', false);
+    fixture.detectChanges();
+    expect(component.torchBusy()).toBe(true);
+
+    // Concurrent toggle while still busy must be ignored (no overlapping applyConstraints)
+    await component.toggleTorch();
+    expect(applyConstraints).toHaveBeenCalledTimes(3);
+
+    // Resolve stale ON -> triggers awaited OFF cleanup; torchBusy stays true until cleanup settles
+    resolveInFlightOn();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(component.torchEnabled()).toBe(false);
+    expect(component.torchBusy()).toBe(true);
+    expect(applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: false }] });
+
+    // Resolve cleanup -> torchBusy clears cleanly
+    resolveInFlightCleanup();
+    await pendingToggle;
+    expect(component.torchEnabled()).toBe(false);
+    expect(component.torchBusy()).toBe(false);
+
+    // 3. Subsequent toggle now works and leaves hardware + UI in sync
+    await component.toggleTorch();
+    expect(component.torchEnabled()).toBe(true);
+    expect(applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: true }] });
+
+    fixture.destroy();
+  });
 });
