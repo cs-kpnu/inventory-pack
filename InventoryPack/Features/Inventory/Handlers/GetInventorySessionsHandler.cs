@@ -48,6 +48,7 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
             ct);
 
         Dictionary<string, int> registeredCountsByScope = new(StringComparer.Ordinal);
+        Dictionary<string, int> expectedRowsByScope = new(StringComparer.Ordinal);
         List<InventorySessionSummaryDto> result = new(sessions.Count);
         foreach (var session in sessions)
         {
@@ -66,6 +67,15 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
                     scope,
                     ct);
                 registeredCountsByScope[scopeKey] = registeredInScopeAssets;
+            }
+
+            if (!expectedRowsByScope.TryGetValue(scopeKey, out var expectedLedgerRows))
+            {
+                expectedLedgerRows = await InventoryScopeEvaluator.CountExpectedLedgerRowsAsync(
+                    db,
+                    scope,
+                    ct);
+                expectedRowsByScope[scopeKey] = expectedLedgerRows;
             }
 
             var matched = 0;
@@ -106,7 +116,8 @@ public sealed class GetInventorySessionsHandler(AppDbContext db)
                 session.Scans.Count,
                 matched,
                 outOfScope,
-                registeredInScopeAssets));
+                registeredInScopeAssets,
+                expectedLedgerRows));
         }
 
         return result;

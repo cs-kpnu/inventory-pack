@@ -37,7 +37,7 @@ body {
   }
 }
 
-.animate-scan-sweep {
+@utility animate-scan-sweep {
   will-change: transform, opacity;
   animation: scan-sweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
@@ -53,7 +53,7 @@ body {
   }
 }
 
-.animate-toast-in {
+@utility animate-toast-in {
   will-change: transform, opacity;
   animation: toast-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -67,7 +67,7 @@ body {
   }
 }
 
-.animate-sheet-up {
+@utility animate-sheet-up {
   will-change: transform;
   animation: sheet-up 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -81,8 +81,44 @@ body {
   }
 }
 
-.animate-fade-in {
+@utility animate-fade-in {
   animation: fade-in 0.15s ease-out forwards;
+}
+
+@keyframes row-flash {
+  0% {
+    background-color: #dcfce7;
+  }
+  30% {
+    background-color: #ecfdf5;
+  }
+}
+
+@utility animate-row-flash {
+  animation: row-flash 1.2s ease-out;
+}
+
+@keyframes live-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.25);
+  }
+}
+
+.session-live-dot {
+  animation: live-dot 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-live-dot,
+  .animate-row-flash {
+    animation: none;
+  }
 }
 
 @media print {

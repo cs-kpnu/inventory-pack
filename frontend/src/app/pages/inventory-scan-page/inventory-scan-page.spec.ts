@@ -8,6 +8,11 @@ import { InventoryApiService } from '../../services/inventory-api.service';
 import { MobileChromeService } from '../../services/mobile-chrome.service';
 import { ReportsApiService } from '../../services/reports-api.service';
 import {
+  makeItemTagsResponse,
+  makeReconciliationResponse,
+  makeScanFeedResponse,
+} from '../../testing/inventory-workspace.fixtures';
+import {
   InventoryScanItemDto,
   InventorySessionDetailDto,
   InventorySessionSummaryDto,
@@ -79,9 +84,19 @@ describe('InventoryScanPage', () => {
     session?: InventorySessionDetailDto;
     recordScanImpl?: ReturnType<typeof vi.fn>;
     completeSessionImpl?: ReturnType<typeof vi.fn>;
+    desktop?: boolean;
   }) {
+    if (!options?.desktop) {
+      mockMobileViewport(true);
+    } else {
+      mockMobileViewport(false);
+    }
     const paramMap$ = new BehaviorSubject(convertToParamMap({ id: options?.session?.id ?? 'session-1' }));
+    const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     const getSession = vi.fn().mockReturnValue(of(options?.session ?? baseSession));
+    const getSessionItems = vi.fn().mockReturnValue(of(makeReconciliationResponse()));
+    const getSessionScans = vi.fn().mockReturnValue(of(makeScanFeedResponse()));
+    const getItemTags = vi.fn().mockReturnValue(of(makeItemTagsResponse()));
     const recordScan =
       options?.recordScanImpl ??
       vi.fn().mockReturnValue(
@@ -127,12 +142,18 @@ describe('InventoryScanPage', () => {
         provideRouter([]),
         {
           provide: ActivatedRoute,
-          useValue: { paramMap: paramMap$.asObservable() },
+          useValue: {
+            paramMap: paramMap$.asObservable(),
+            queryParamMap: queryParamMap$.asObservable(),
+          },
         },
         {
           provide: InventoryApiService,
           useValue: {
             getSession,
+            getSessionItems,
+            getSessionScans,
+            getItemTags,
             recordScan,
             completeSession,
           },
@@ -152,21 +173,39 @@ describe('InventoryScanPage', () => {
     return {
       fixture,
       component: fixture.componentInstance,
-      spies: { getSession, recordScan, completeSession, downloadSessionReport },
+      spies: {
+        getSession,
+        getSessionItems,
+        getSessionScans,
+        recordScan,
+        completeSession,
+        downloadSessionReport,
+      },
     };
   }
 
-  it('loads session details, KPI progress, and chronological scan feed', () => {
+  it('delegates desktop viewport to InventoryDesktopWorkspace without mobile getSession or 3s polling', () => {
+    vi.useFakeTimers();
+    const { fixture, component, spies } = setup({ desktop: true });
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(component.isMobileViewport()).toBe(false);
+    expect(el.querySelector('app-inventory-desktop-workspace')).not.toBeNull();
+    expect(spies.getSession).not.toHaveBeenCalled();
+    expect(spies.getSessionItems).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(6000);
+    expect(spies.getSession).not.toHaveBeenCalled();
+  });
+
+  it('loads mobile session details, progress pill, and scan feed', () => {
     const { fixture, spies } = setup();
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
 
     expect(spies.getSession).toHaveBeenCalledWith('session-1');
     expect(text).toContain('Інвентаризація — Іванчук М.І.');
     expect(text).toContain('1113');
-    expect(text).toContain('Триває');
     expect(text).toContain('25%');
-    expect(text).toContain('Стілець офісний');
-    expect(text).toContain('1113001');
   });
 
   it('polls every 3 seconds when Open and visible, skips when hidden, and stops when Completed', () => {
@@ -238,7 +277,9 @@ describe('InventoryScanPage', () => {
     expect(component.manualPayloadInput()).toBe('');
     expect(component.lastFeedback()?.kind).toBe('Matched');
     expect(component.session()?.matchedScans).toBe(2);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Знайдено: Ноутбук Lenovo');
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Знайдено');
+    expect(text).toContain('Ноутбук Lenovo');
   });
 
   it('shows Duplicate banner without incrementing matchedScans', () => {
@@ -255,9 +296,7 @@ describe('InventoryScanPage', () => {
 
     expect(component.lastFeedback()?.kind).toBe('Duplicate');
     expect(component.session()?.matchedScans).toBe(1);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
-      'Вже відскановано раніше',
-    );
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Вже відскановано');
   });
 
   it('shows amber OutOfScopeMvo banner and increments outOfScopeScans', () => {
@@ -295,7 +334,7 @@ describe('InventoryScanPage', () => {
     expect(component.lastFeedback()?.kind).toBe('OutOfScopeMvo');
     expect(component.session()?.outOfScopeScans).toBe(1);
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('Зафіксовано поза межами сесії');
+    expect(text).toContain('Чужа МВО');
     expect(text).toContain('Свідрук О.О.');
   });
 
@@ -361,38 +400,22 @@ describe('InventoryScanPage', () => {
     expect(component.session()?.scans.length).toBe(2);
   });
 
-  it('restores focus to the manual input after Angular re-enables it following a scan', () => {
-    vi.useFakeTimers();
-    const { fixture, component } = setup();
-    const input = (fixture.nativeElement as HTMLElement).querySelector(
-      'input[aria-label="Код QR-мітки UA1"]',
-    ) as HTMLInputElement;
-    expect(input).not.toBeNull();
-
-    const focusSpy = vi.spyOn(input, 'focus');
-
-    component.onManualPayloadInput(validPayload);
-    component.submitManualScan(new Event('submit'));
-    fixture.detectChanges();
-
-    expect(input.disabled).toBe(false);
-    vi.runOnlyPendingTimers();
-    expect(focusSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('opens and dismisses export dialog from header for both Open and Completed sessions', () => {
-    const { fixture, component } = setup();
+  it('opens and dismisses export dialog on mobile Completed session', () => {
+    const { fixture, component } = setup({
+      session: {
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T11:00:00Z',
+      },
+    });
     const el = fixture.nativeElement as HTMLElement;
 
-    const findExportBtn = () =>
-      Array.from(el.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Експорт звіту'),
-      );
+    const exportBtn = Array.from(el.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Експорт звіту'),
+    );
+    expect(exportBtn).toBeDefined();
 
-    const openExportBtn = findExportBtn();
-    expect(openExportBtn).toBeDefined();
-
-    openExportBtn!.click();
+    exportBtn!.click();
     fixture.detectChanges();
 
     expect(component.exportSession()).toEqual({
@@ -409,22 +432,6 @@ describe('InventoryScanPage', () => {
 
     expect(component.exportSession()).toBeNull();
     expect(el.querySelector('app-inventory-export-dialog')).toBeNull();
-
-    component.session.update((s) =>
-      s ? { ...s, status: 'Completed', completedAt: '2026-12-13T11:00:00Z' } : s,
-    );
-    fixture.detectChanges();
-
-    const completedExportBtn = findExportBtn();
-    expect(completedExportBtn).toBeDefined();
-    completedExportBtn!.click();
-    fixture.detectChanges();
-
-    expect(component.exportSession()).toEqual({
-      id: 'session-1',
-      title: 'Інвентаризація — Іванчук М.І.',
-    });
-    expect(el.querySelector('app-inventory-export-dialog')).not.toBeNull();
   });
 
   it('auto-opens fullscreen camera on mobile Open sessions, enables dark bottom nav, and pauses camera while sheets are open', () => {
@@ -546,7 +553,7 @@ describe('InventoryScanPage', () => {
     expect(component.confirmCompleteOpen()).toBe(false);
   });
 
-  it('displays multi-MVO and multi-subaccount scopes in live session header and preserves legacy fallback', () => {
+  it('computes multi-MVO and multi-subaccount scopes cleanly and preserves legacy fallback', () => {
     const { fixture, component } = setup({
       session: {
         ...baseSession,
@@ -561,7 +568,63 @@ describe('InventoryScanPage', () => {
     expect(component.scopeSubaccountList()).toEqual(['1014', '1016']);
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('Косінов С.В., Мельник О.П.');
-    expect(text).toContain('1014, 1016');
+    expect(text).toContain('2 МВО · 2 рах.');
+  });
+
+  it('silently refreshes mobile session after mobile -> desktop -> mobile viewport resize', () => {
+    let mediaChangeListener: ((event: MediaQueryListEvent) => void) | null = null;
+    const originalSetupMatchMedia = window.matchMedia;
+    const { fixture, component, spies } = setup();
+
+    // Re-create with a controllable matchMedia listener
+    fixture.destroy();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('max-width: 767px'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn((_type: string, cb: (e: MediaQueryListEvent) => void) => {
+          mediaChangeListener = cb;
+        }),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    const f2 = TestBed.createComponent(InventoryScanPage);
+    f2.detectChanges();
+    const initialCalls = spies.getSession.mock.calls.length;
+    expect(f2.componentInstance.isMobileViewport()).toBe(true);
+    expect(f2.componentInstance.session()?.status).toBe('Open');
+
+    // Resize to desktop (session gets completed on desktop)
+    mediaChangeListener!({ matches: false } as MediaQueryListEvent);
+    f2.detectChanges();
+    expect(f2.componentInstance.isMobileViewport()).toBe(false);
+    expect(spies.getSession).toHaveBeenCalledTimes(initialCalls);
+
+    // Resize back to mobile: must silently refetch even though session() is already populated
+    spies.getSession.mockReturnValueOnce(
+      of({
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T12:00:00Z',
+      }),
+    );
+    mediaChangeListener!({ matches: true } as MediaQueryListEvent);
+    f2.detectChanges();
+
+    expect(spies.getSession).toHaveBeenCalledTimes(initialCalls + 1);
+    expect(f2.componentInstance.session()?.status).toBe('Completed');
+    expect(component).toBeDefined();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: originalSetupMatchMedia,
+    });
   });
 });

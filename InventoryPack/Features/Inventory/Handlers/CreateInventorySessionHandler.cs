@@ -139,6 +139,10 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
             db,
             scope,
             ct);
+        var expectedLedgerRows = await InventoryScopeEvaluator.CountExpectedLedgerRowsAsync(
+            db,
+            scope,
+            ct);
 
         var dto = new InventorySessionSummaryDto(
             session.Id,
@@ -154,7 +158,8 @@ public sealed class CreateInventorySessionHandler(AppDbContext db)
             TotalScans: 0,
             MatchedScans: 0,
             OutOfScopeScans: 0,
-            RegisteredInScopeAssets: registeredInScopeAssets);
+            RegisteredInScopeAssets: registeredInScopeAssets,
+            ExpectedLedgerRows: expectedLedgerRows);
 
         return new CreateInventorySessionResult.Success(dto);
     }

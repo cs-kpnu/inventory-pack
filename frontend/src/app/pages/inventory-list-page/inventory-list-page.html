@@ -146,6 +146,7 @@
       <div
         [class.opacity-60]="loading()"
         class="flex-1 min-h-0 overflow-auto bg-white transition-opacity"
+        data-inventory-table-scroll
         style="scrollbar-gutter: stable"
       >
         <table class="w-full min-w-[960px] table-fixed text-left border-collapse">
@@ -153,15 +154,51 @@
             class="sticky top-0 z-10 bg-[#FAFAFA] border-b border-[#E5E5E5] text-xs font-semibold uppercase tracking-wider text-[#525252]"
           >
             <tr>
-              <th class="w-10 py-2.5 pl-4 pr-2">#</th>
-              <th class="w-21 py-2.5 px-2.5">Рахунок</th>
-              <th [attr.aria-sort]="ariaSortFor('title')" class="px-2.5 py-2.5 select-none">
+              <th class="w-31 py-2.5 pl-5 pr-2 whitespace-nowrap">Статус</th>
+              <th
+                [attr.aria-sort]="ariaSortFor('matched')"
+                class="w-29 min-[1440px]:w-32 px-2.5 py-2.5 select-none whitespace-nowrap"
+              >
+                <button
+                  (click)="toggleSort('matched')"
+                  [class]="
+                    isSortActive('matched')
+                      ? 'text-[#171717]'
+                      : 'text-[#525252] hover:text-[#171717]'
+                  "
+                  class="group inline-flex items-center justify-start gap-1 text-xs font-semibold uppercase tracking-wider whitespace-nowrap cursor-pointer"
+                  data-sort="matched"
+                  type="button"
+                >
+                  <span>Прогрес</span>
+                  <span
+                    [class]="
+                      isSortActive('matched')
+                        ? 'text-[#059669]'
+                        : 'text-[#A3A3A3] opacity-40 group-hover:opacity-100'
+                    "
+                    class="inline-flex shrink-0"
+                  >
+                    @if (isSortActive('matched') && sortDir() === 'asc') {
+                      <svg [size]="14" lucideChevronUp></svg>
+                    } @else if (isSortActive('matched') && sortDir() === 'desc') {
+                      <svg [size]="14" lucideChevronDown></svg>
+                    } @else {
+                      <svg [size]="14" lucideChevronsUpDown></svg>
+                    }
+                  </span>
+                </button>
+              </th>
+              <th
+                [attr.aria-sort]="ariaSortFor('title')"
+                class="px-3 py-2.5 select-none whitespace-nowrap"
+              >
                 <button
                   (click)="toggleSort('title')"
                   [class]="
                     isSortActive('title') ? 'text-[#171717]' : 'text-[#525252] hover:text-[#171717]'
                   "
-                  class="group w-full inline-flex items-center justify-start gap-1 text-xs font-semibold uppercase tracking-wider cursor-pointer"
+                  class="group inline-flex items-center justify-start gap-1 text-xs font-semibold uppercase tracking-wider whitespace-nowrap cursor-pointer"
                   data-sort="title"
                   type="button"
                 >
@@ -184,40 +221,12 @@
                   </span>
                 </button>
               </th>
-              <th class="w-30 py-2.5 px-2.5">МВО</th>
-              <th class="w-28 py-2.5 px-2.5">Статус</th>
-              <th [attr.aria-sort]="ariaSortFor('matched')" class="w-30 px-2.5 py-2.5 select-none">
-                <button
-                  (click)="toggleSort('matched')"
-                  [class]="
-                    isSortActive('matched')
-                      ? 'text-[#171717]'
-                      : 'text-[#525252] hover:text-[#171717]'
-                  "
-                  class="group w-full inline-flex items-center justify-end gap-1 text-xs font-semibold uppercase tracking-wider cursor-pointer"
-                  data-sort="matched"
-                  type="button"
-                >
-                  <span>Знайдено</span>
-                  <span
-                    [class]="
-                      isSortActive('matched')
-                        ? 'text-[#059669]'
-                        : 'text-[#A3A3A3] opacity-40 group-hover:opacity-100'
-                    "
-                    class="inline-flex shrink-0"
-                  >
-                    @if (isSortActive('matched') && sortDir() === 'asc') {
-                      <svg [size]="14" lucideChevronUp></svg>
-                    } @else if (isSortActive('matched') && sortDir() === 'desc') {
-                      <svg [size]="14" lucideChevronDown></svg>
-                    } @else {
-                      <svg [size]="14" lucideChevronsUpDown></svg>
-                    }
-                  </span>
-                </button>
-              </th>
-              <th [attr.aria-sort]="ariaSortFor('startedAt')" class="w-37 px-2.5 py-2.5 select-none">
+              <th class="w-22 min-[1440px]:w-24 py-2.5 px-2.5 whitespace-nowrap">Рахунок</th>
+              <th class="w-34 min-[1440px]:w-44 py-2.5 px-2.5 whitespace-nowrap">МВО</th>
+              <th
+                [attr.aria-sort]="ariaSortFor('startedAt')"
+                class="w-37 min-[1440px]:w-38 px-2.5 py-2.5 select-none whitespace-nowrap"
+              >
                 <button
                   (click)="toggleSort('startedAt')"
                   [class]="
@@ -225,7 +234,7 @@
                       ? 'text-[#171717]'
                       : 'text-[#525252] hover:text-[#171717]'
                   "
-                  class="group w-full inline-flex items-center justify-start gap-1 text-xs font-semibold uppercase tracking-wider cursor-pointer"
+                  class="group inline-flex items-center justify-start gap-1 text-xs font-semibold uppercase tracking-wider whitespace-nowrap cursor-pointer"
                   data-sort="startedAt"
                   type="button"
                 >
@@ -248,72 +257,26 @@
                   </span>
                 </button>
               </th>
-              <th class="w-24 py-2.5 px-2.5">Автор</th>
-              <th class="w-30 py-2.5 pl-2 pr-4 text-right">Звіт</th>
+              <th class="w-30 min-[1440px]:w-40 2xl:w-48 py-2.5 px-2.5 whitespace-nowrap">Автор</th>
+              <th class="w-12 py-2.5 pl-1 pr-4 text-right"><span class="sr-only">Дії</span></th>
             </tr>
           </thead>
 
           <tbody class="divide-y divide-[#F0F0F0] bg-white">
-            @for (session of filteredSessions(); track session.id; let idx = $index) {
+            @for (session of filteredSessions(); track session.id) {
               @let mvos = sessionScopeMvos(session);
               @let subs = sessionScopeSubaccounts(session);
-              @let pct = sessionProgressPercent(session);
               @let isDone = isSessionProgressComplete(session);
+              @let isMenuOpen = isRowMenuOpen(session.id);
               <tr
                 (click)="openSession(session.id)"
-                class="hover:bg-[#FAFAFA] cursor-pointer transition-colors group"
+                (contextmenu)="onRowContextMenu(session, $event)"
+                [attr.data-menu-open]="isMenuOpen ? '' : null"
+                [class]="isMenuOpen ? 'bg-[#F5F5F5]' : 'hover:bg-[#FAFAFA]'"
+                class="cursor-pointer transition-colors group"
                 data-inventory-row
               >
-                <td class="py-3 pl-4 pr-2 font-mono text-[13px] text-[#737373]">
-                  {{ idx + 1 }}
-                </td>
-
-                <td
-                  [title]="formatScopeTooltip(subs, 'Усі субрахунки')"
-                  class="py-3 px-2.5 whitespace-nowrap overflow-hidden text-ellipsis"
-                >
-                  @if (subs.length === 0) {
-                    <span class="text-sm italic text-[#737373]">Усі</span>
-                  } @else {
-                    <span class="font-mono text-[13px] text-[#525252]">{{ subs[0] }}</span>
-                    @if (subs.length > 1) {
-                      <span class="ml-1 text-xs font-mono text-[#737373]">
-                        +{{ subs.length - 1 }}
-                      </span>
-                    }
-                  }
-                </td>
-
-                <td class="py-3 px-2.5">
-                  <a
-                    (click)="$event.stopPropagation()"
-                    [routerLink]="['/inventory', session.id]"
-                    [title]="session.title"
-                    class="block truncate text-sm font-medium text-[#171717] group-hover:underline"
-                  >
-                    {{ session.title }}
-                  </a>
-                </td>
-
-                <td
-                  [title]="formatScopeTooltip(mvos, 'Усі МВО')"
-                  class="py-3 px-2.5 text-sm text-[#525252]"
-                >
-                  @if (mvos.length === 0) {
-                    <span class="italic text-[#737373]">Усі МВО</span>
-                  } @else {
-                    <div class="flex items-baseline gap-1 min-w-0">
-                      <span class="truncate">{{ mvos[0] }}</span>
-                      @if (mvos.length > 1) {
-                        <span class="text-xs font-mono text-[#737373] shrink-0">
-                          +{{ mvos.length - 1 }}
-                        </span>
-                      }
-                    </div>
-                  }
-                </td>
-
-                <td class="py-3 px-2.5 whitespace-nowrap">
+                <td class="py-3.5 pl-5 pr-2 whitespace-nowrap">
                   @if (session.status === 'Open') {
                     <span class="inline-flex items-center gap-2 text-sm font-medium text-[#059669]">
                       <span class="w-2 h-2 rounded-full bg-[#10B981] session-live-dot shrink-0"></span>
@@ -328,58 +291,104 @@
                 </td>
 
                 <td
-                  [title]="
-                    'Знайдено ' +
-                    session.matchedScans +
-                    ' із ' +
-                    session.registeredInScopeAssets +
-                    ' зареєстрованих QR-міток'
-                  "
-                  class="py-3 px-2.5 text-right whitespace-nowrap overflow-hidden"
+                  [title]="sessionProgressTooltip(session)"
+                  class="py-3.5 px-2.5 whitespace-nowrap overflow-hidden text-ellipsis"
+                  data-progress-cell
                 >
-                  <div class="w-full space-y-1">
-                    <div class="flex items-baseline justify-between gap-1.5 font-mono text-[13px]">
-                      <span
-                        [class]="isDone ? 'text-[#059669] font-semibold' : 'font-medium text-[#171717]'"
-                      >
-                        {{ session.matchedScans | number }}<span class="text-[#737373] font-normal">/{{ session.registeredInScopeAssets | number }}</span>
-                      </span>
-                      <span
-                        [class]="isDone ? 'text-[#059669] font-semibold' : 'text-[#737373]'"
-                        class="text-xs"
-                      >
-                        {{ pct }}%
-                      </span>
-                    </div>
-                    <div class="h-1.5 rounded-full bg-[#EFEFEF] overflow-hidden">
-                      <div
-                        [class]="isDone ? 'bg-[#059669]' : 'bg-[#171717]'"
-                        [style.width.%]="pct"
-                        class="h-full rounded-full transition-all duration-300"
-                      ></div>
-                    </div>
-                  </div>
+                  @if (session.registeredInScopeAssets > 0) {
+                    @if (isDone) {
+                      <span class="font-mono text-[13px] tabular-nums font-semibold text-[#059669]">{{ session.matchedScans | number }}/{{ session.registeredInScopeAssets | number }}</span>
+                    } @else {
+                      <span class="font-mono text-[13px] tabular-nums font-medium text-[#171717]">{{ session.matchedScans | number }}<span class="text-[#737373] font-normal">/{{ session.registeredInScopeAssets | number }}</span></span>
+                    }
+                  } @else if ((session.expectedLedgerRows ?? 0) > 0) {
+                    <span class="text-xs text-[#737373]">
+                      Без міток
+                      <span class="font-mono text-[#525252] tabular-nums">({{ session.expectedLedgerRows | number }})</span>
+                    </span>
+                  } @else {
+                    <span class="text-xs text-[#737373]">Без міток</span>
+                  }
                 </td>
 
-                <td class="py-3 px-2.5 font-mono text-[13px] text-[#525252] whitespace-nowrap">
+                <td class="py-3.5 px-3 min-w-0">
+                  <a
+                    (click)="$event.stopPropagation()"
+                    [routerLink]="['/inventory', session.id]"
+                    [title]="session.title"
+                    class="block truncate text-sm font-medium text-[#171717] group-hover:underline"
+                  >
+                    {{ session.title }}
+                  </a>
+                </td>
+
+                <td
+                  [title]="formatScopeTooltip(subs, 'Усі субрахунки')"
+                  class="py-3.5 px-2.5 whitespace-nowrap overflow-hidden text-ellipsis"
+                >
+                  @if (subs.length === 0) {
+                    <span class="text-sm text-[#737373]">Усі</span>
+                  } @else {
+                    <span class="font-mono text-[13px] text-[#525252]">{{ subs[0] }}</span>
+                    @if (subs.length > 1) {
+                      <span class="ml-1 text-xs font-mono text-[#737373]">
+                        +{{ subs.length - 1 }}
+                      </span>
+                    }
+                  }
+                </td>
+
+                <td
+                  [title]="formatScopeTooltip(mvos, 'Усі МВО')"
+                  class="py-3.5 px-2.5 text-sm text-[#525252]"
+                >
+                  @if (mvos.length === 0) {
+                    <span class="text-[#737373]">Усі МВО</span>
+                  } @else {
+                    <div class="flex items-baseline gap-1 min-w-0">
+                      <span class="truncate">{{ mvos[0] }}</span>
+                      @if (mvos.length > 1) {
+                        <span class="text-xs font-mono text-[#737373] shrink-0">
+                          +{{ mvos.length - 1 }}
+                        </span>
+                      }
+                    </div>
+                  }
+                </td>
+
+                <td
+                  class="py-3.5 px-2.5 font-mono text-[13px] text-[#525252] whitespace-nowrap tabular-nums"
+                >
                   {{ session.startedAt | date: 'dd.MM.yyyy HH:mm' }}
                 </td>
 
-                <td class="py-3 px-2.5 text-sm text-[#737373] truncate">
-                  <span [title]="session.createdByName">{{ session.createdByName }}</span>
+                <td
+                  [title]="session.createdByName"
+                  class="py-3.5 px-2.5 text-sm text-[#737373] truncate"
+                >
+                  {{ session.createdByName }}
                 </td>
 
-                <td class="py-3 pl-2 pr-4 text-right whitespace-nowrap">
+                <td
+                  (click)="closeRowMenu(); $event.stopPropagation()"
+                  class="py-3.5 pl-1 pr-4 text-right"
+                >
                   <button
-                    (click)="openExportDialog(session, $event)"
-                    [attr.aria-label]="'Експорт звіту: ' + session.title"
-                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-xs font-semibold text-[#171717] transition-colors cursor-pointer"
-                    data-export-report-btn
-                    title="Експорт звіту"
+                    (click)="toggleRowMenu(session, $event)"
+                    [attr.aria-expanded]="isMenuOpen"
+                    [attr.aria-label]="'Дії з сесією: ' + session.title"
+                    [class]="
+                      isMenuOpen
+                        ? 'bg-[#EFEFEF] text-[#171717]'
+                        : 'text-[#737373] hover:text-[#171717] hover:bg-[#EFEFEF]'
+                    "
+                    aria-haspopup="menu"
+                    class="w-7 h-7 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer"
+                    data-row-menu-btn
+                    title="Дії"
                     type="button"
                   >
-                    <svg [size]="14" lucideDownload></svg>
-                    <span>Експорт</span>
+                    <svg [size]="16" lucideEllipsis></svg>
                   </button>
                 </td>
               </tr>
@@ -905,6 +914,29 @@
       </form>
     </section>
   </div>
+}
+
+<!-- Floating / Anchored Session Action Menu -->
+@if (resolvedRowMenu(); as menu) {
+  <app-inventory-session-menu
+    (closed)="closeRowMenu()"
+    (completeSession)="onMenuCompleteSession(menu.session)"
+    (exportReport)="onMenuExportReport(menu.session)"
+    [anchorElement]="menu.anchorElement"
+    [position]="menu.position"
+    [returnFocusTo]="menu.returnFocus"
+    [session]="menu.session"
+  />
+}
+
+<!-- Complete Session Confirmation Dialog -->
+@if (completeSession(); as target) {
+  <app-inventory-complete-dialog
+    (closed)="closeCompleteDialog()"
+    (completed)="onSessionCompleted($event)"
+    [returnFocusTo]="completeReturnFocus()"
+    [session]="target"
+  />
 }
 
 <!-- Report Export Dialog (#40 preserved) -->

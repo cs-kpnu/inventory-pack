@@ -22,6 +22,7 @@ import {
   LucideChevronsUpDown,
   LucideChevronUp,
   LucideDownload,
+  LucideEllipsis,
   LucideFilter,
   LucideInbox,
   LucidePlus,
@@ -42,7 +43,9 @@ import { InventoryApiService } from '../../services/inventory-api.service';
 import { LedgerApiService } from '../../services/ledger-api.service';
 import { ToastService } from '../../services/toast.service';
 import { AssetImportService } from '../../services/asset-import.service';
+import { InventoryCompleteDialog } from '../../components/inventory-complete-dialog/inventory-complete-dialog';
 import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
+import { InventorySessionMenu } from '../../components/inventory-session-menu/inventory-session-menu';
 import { FilterSidebar } from '../../components/filter-sidebar/filter-sidebar';
 import {
   MultiSelect,
@@ -64,6 +67,14 @@ interface StatusRadioOption {
   value: SessionStatusFilter;
   label: string;
   count: number;
+}
+
+interface ActiveRowMenu {
+  readonly sessionId: string;
+  readonly mode: 'anchor' | 'pointer';
+  readonly position: { x: number; y: number } | null;
+  readonly anchorElement: HTMLElement | null;
+  readonly returnFocus: HTMLElement | null;
 }
 
 const DEFAULT_SORT_BY: InventorySessionSortBy = 'startedAt';
@@ -122,7 +133,9 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
     MultiSelect,
     TableSkeleton,
     TableErrorState,
+    InventoryCompleteDialog,
     InventoryExportDialog,
+    InventorySessionMenu,
     SheetSwipeDismissDirective,
     LucidePlus,
     LucideRotateCw,
@@ -136,6 +149,7 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
     LucideChevronsUpDown,
     LucideCheck,
     LucideDownload,
+    LucideEllipsis,
     LucideFilter,
     LucideQrCode,
     LucideTriangleAlert,
@@ -208,6 +222,8 @@ export class InventoryListPage {
 
   readonly createModalOpen = signal(false);
   readonly exportSession = signal<{ id: string; title: string } | null>(null);
+  readonly completeSession = signal<InventorySessionSummaryDto | null>(null);
+  readonly activeRowMenu = signal<ActiveRowMenu | null>(null);
   readonly titleInput = signal('');
   readonly modalSelectedMvos = signal<string[]>([]);
   readonly modalSelectedSubaccounts = signal<string[]>([]);
@@ -229,6 +245,25 @@ export class InventoryListPage {
   private wasLgViewport = typeof window === 'undefined' || window.innerWidth >= 1024;
   private createModalReturnFocus: HTMLElement | null = null;
   private exportReturnFocus: HTMLElement | null = null;
+  readonly completeReturnFocus = signal<HTMLElement | null>(null);
+
+  readonly resolvedRowMenu = computed(() => {
+    const menu = this.activeRowMenu();
+    if (!menu) {
+      return null;
+    }
+    const session = this.filteredSessions().find((item) => item.id === menu.sessionId);
+    if (!session) {
+      return null;
+    }
+    return {
+      session,
+      mode: menu.mode,
+      position: menu.position,
+      anchorElement: menu.anchorElement,
+      returnFocus: menu.returnFocus,
+    };
+  });
 
   readonly isCompletelyEmpty = computed(
     () => this.hasLoadedOnce() && !this.loadError() && this.sessions().length === 0,
@@ -430,6 +465,7 @@ export class InventoryListPage {
       this.clearSearchSyncTimer();
       this.createModalReturnFocus = null;
       this.exportReturnFocus = null;
+      this.completeReturnFocus.set(null);
     });
 
     this.assetImportService?.imported$
@@ -447,6 +483,7 @@ export class InventoryListPage {
         return;
       }
 
+      this.closeRowMenu();
       this.clearSearchSyncTimer();
 
       const rawSearchValues = paramMap.getAll('search');
@@ -529,11 +566,17 @@ export class InventoryListPage {
       this.sidebarOpen.set(false);
     }
     this.wasLgViewport = isLg;
+    this.closeRowMenu();
   }
 
   onEscapeKey(event: Event): void {
     const createDialog = this.createDialogEl()?.nativeElement ?? null;
-    if (this.exportSession() !== null || this.hasExternalDialogOpen(createDialog)) {
+    if (
+      this.exportSession() !== null ||
+      this.completeSession() !== null ||
+      this.resolvedRowMenu() !== null ||
+      this.hasExternalDialogOpen(createDialog)
+    ) {
       return;
     }
 
@@ -557,6 +600,7 @@ export class InventoryListPage {
   }
 
   loadSessions(): void {
+    this.closeRowMenu();
     this.sessionsRequestSub?.unsubscribe();
     this.loading.set(true);
     this.loadError.set(null);
@@ -592,11 +636,13 @@ export class InventoryListPage {
   }
 
   setSearchQuery(value: string): void {
+    this.closeRowMenu();
     this.searchQuery.set(value);
     this.scheduleUrlSync();
   }
 
   clearSearch(focusInput = false): void {
+    this.closeRowMenu();
     this.clearSearchSyncTimer();
     this.searchQuery.set('');
     this.syncUrl();
@@ -614,6 +660,7 @@ export class InventoryListPage {
   }
 
   setStatusFilter(value: SessionStatusFilter): void {
+    this.closeRowMenu();
     this.clearSearchSyncTimer();
     this.statusFilter.set(value);
     this.syncUrl();
@@ -651,18 +698,21 @@ export class InventoryListPage {
   }
 
   setMvoFilter(values: string[]): void {
+    this.closeRowMenu();
     this.clearSearchSyncTimer();
     this.selectedMvos.set(normalizeList(values));
     this.syncUrl();
   }
 
   setSubaccountFilter(values: string[]): void {
+    this.closeRowMenu();
     this.clearSearchSyncTimer();
     this.selectedSubaccounts.set(normalizeList(values));
     this.syncUrl();
   }
 
   resetFilters(): void {
+    this.closeRowMenu();
     this.clearSearchSyncTimer();
     this.searchQuery.set('');
     this.statusFilter.set('all');
@@ -672,6 +722,7 @@ export class InventoryListPage {
   }
 
   toggleSort(column: InventorySessionSortBy): void {
+    this.closeRowMenu();
     this.clearSearchSyncTimer();
     if (this.sortBy() !== column) {
       this.sortBy.set(column);
@@ -704,6 +755,7 @@ export class InventoryListPage {
   }
 
   openCreateModal(): void {
+    this.closeRowMenu();
     this.createModalReturnFocus =
       typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -955,11 +1007,160 @@ export class InventoryListPage {
   }
 
   openSession(sessionId: string): void {
+    this.closeRowMenu();
     void this.router.navigate(['/inventory', sessionId]);
+  }
+
+  isRowMenuOpen(sessionId: string): boolean {
+    return this.resolvedRowMenu()?.session.id === sessionId;
+  }
+
+  toggleRowMenu(session: InventorySessionSummaryDto, event: MouseEvent): void {
+    event.stopPropagation();
+    const current = this.activeRowMenu();
+    if (current && current.sessionId === session.id && current.mode === 'anchor') {
+      this.activeRowMenu.set(null);
+      return;
+    }
+    const button = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    this.activeRowMenu.set({
+      sessionId: session.id,
+      mode: 'anchor',
+      position: null,
+      anchorElement: button,
+      returnFocus: button,
+    });
+  }
+
+  onRowContextMenu(session: InventorySessionSummaryDto, event: MouseEvent): void {
+    if (typeof window !== 'undefined' && window.getSelection()?.toString().trim()) {
+      return;
+    }
+    event.preventDefault();
+    const current = this.activeRowMenu();
+    const rowEl =
+      event.currentTarget instanceof HTMLElement
+        ? event.currentTarget
+        : event.target instanceof Element
+          ? event.target.closest<HTMLElement>('tr[data-inventory-row]')
+          : null;
+    const activeEl =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    let capturedFocus: HTMLElement | null;
+    if (current?.sessionId === session.id && current.returnFocus?.isConnected) {
+      capturedFocus = current.returnFocus;
+    } else if (activeEl && rowEl?.contains(activeEl)) {
+      capturedFocus = activeEl;
+    } else if (rowEl) {
+      capturedFocus = rowEl.querySelector<HTMLElement>('[data-row-menu-btn]');
+    } else if (activeEl && !activeEl.closest('[data-inventory-session-menu]')) {
+      capturedFocus = activeEl;
+    } else {
+      capturedFocus = null;
+    }
+
+    let position: { x: number; y: number };
+    if (event.clientX === 0 && event.clientY === 0 && event.target instanceof HTMLElement) {
+      const rect = event.target.getBoundingClientRect();
+      position = {
+        x: Math.round(rect.left + Math.min(24, rect.width / 2)),
+        y: Math.round(rect.bottom),
+      };
+    } else {
+      position = { x: event.clientX, y: event.clientY };
+    }
+
+    this.activeRowMenu.set({
+      sessionId: session.id,
+      mode: 'pointer',
+      position,
+      anchorElement: null,
+      returnFocus: capturedFocus,
+    });
+  }
+
+  closeRowMenu(): void {
+    this.activeRowMenu.set(null);
+  }
+
+  onMenuExportReport(session: InventorySessionSummaryDto): void {
+    const returnFocus = this.resolvedRowMenu()?.returnFocus ?? null;
+    this.activeRowMenu.set(null);
+    this.exportReturnFocus =
+      returnFocus ??
+      (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null);
+    this.exportSession.set({ id: session.id, title: session.title });
+  }
+
+  onMenuCompleteSession(session: InventorySessionSummaryDto): void {
+    const returnFocus = this.resolvedRowMenu()?.returnFocus ?? null;
+    this.activeRowMenu.set(null);
+    this.completeReturnFocus.set(
+      returnFocus ??
+        (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null),
+    );
+    this.completeSession.set(session);
+  }
+
+  closeCompleteDialog(): void {
+    const returnTarget = this.completeReturnFocus();
+    this.completeSession.set(null);
+    this.completeReturnFocus.set(null);
+    if (returnTarget && returnTarget.isConnected) {
+      returnTarget.focus();
+    }
+    if (returnTarget) {
+      afterNextRender(
+        () => {
+          if (
+            !returnTarget.isConnected &&
+            typeof document !== 'undefined' &&
+            (!document.activeElement || document.activeElement === document.body)
+          ) {
+            const fallback =
+              this.hostEl.nativeElement.querySelector<HTMLElement>(
+                'tr[data-inventory-row] [data-row-menu-btn]',
+              ) ??
+              this.hostEl.nativeElement.querySelector<HTMLElement>('[data-reset-filters-empty]') ??
+              this.searchInputEl()?.nativeElement ??
+              null;
+            fallback?.focus();
+          }
+        },
+        { injector: this.injector },
+      );
+    }
+  }
+
+  onSessionCompleted(updated: InventorySessionSummaryDto): void {
+    this.sessions.update((list) =>
+      list.map((item) =>
+        item.id === updated.id
+          ? {
+              ...item,
+              ...updated,
+              expectedLedgerRows: updated.expectedLedgerRows ?? item.expectedLedgerRows,
+            }
+          : item,
+      ),
+    );
+    this.closeCompleteDialog();
+    this.toastService.showSuccess({
+      title: 'Інвентаризацію завершено',
+      detail: updated.title,
+    });
   }
 
   openExportDialog(session: InventorySessionSummaryDto, event?: Event): void {
     event?.stopPropagation();
+    this.closeRowMenu();
     this.exportReturnFocus =
       typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -1021,6 +1222,17 @@ export class InventoryListPage {
       session.registeredInScopeAssets > 0 &&
       session.matchedScans >= session.registeredInScopeAssets
     );
+  }
+
+  sessionProgressTooltip(session: InventorySessionSummaryDto): string {
+    if (session.registeredInScopeAssets > 0) {
+      return `Знайдено ${session.matchedScans} із ${session.registeredInScopeAssets} зареєстрованих QR-міток`;
+    }
+    const expectedRows = session.expectedLedgerRows ?? 0;
+    if (expectedRows > 0) {
+      return `Без зареєстрованих QR-міток (позицій в обліку: ${expectedRows})`;
+    }
+    return 'Без зареєстрованих QR-міток';
   }
 
   private scheduleUrlSync(): void {
