@@ -401,6 +401,7 @@
         </div>
 
         <app-inventory-mobile-scan-feed
+          [resetKey]="current.id"
           [scans]="current.scans"
           emptySubtitle="У цій завершеній сесії не було зафіксовано жодного скану"
         />

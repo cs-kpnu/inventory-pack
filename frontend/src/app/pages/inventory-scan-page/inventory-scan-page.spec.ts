@@ -627,4 +627,93 @@ describe('InventoryScanPage', () => {
       value: originalSetupMatchMedia,
     });
   });
+
+  it('supports search and outcome filter pills in both active scans sheet and Completed mobile view', () => {
+    const outOfScopeScan: InventoryScanItemDto = {
+      scanId: 'scan-foreign',
+      assetId: 'asset-foreign',
+      payload: foreignPayload,
+      code: '1014999',
+      name: 'Проєктор Epson',
+      registeredForMvo: 'Свідрук О.О.',
+      outcome: 'OutOfScopeMvo',
+      scannedByName: 'Оператор',
+      scannedAt: '2026-12-13T10:07:00Z',
+    };
+
+    const multiScanSession: InventorySessionDetailDto = {
+      ...baseSession,
+      outOfScopeScans: 1,
+      scans: [existingScan, outOfScopeScan],
+    };
+
+    const { fixture, component } = setup({ session: multiScanSession });
+    const el = fixture.nativeElement as HTMLElement;
+
+    // 1. Active mobile scans sheet
+    el.querySelector<HTMLButtonElement>('[data-mobile-progress-pill]')!.click();
+    fixture.detectChanges();
+
+    const scansSheet = el.querySelector('[data-mobile-scans-sheet]') as HTMLElement;
+    expect(scansSheet).not.toBeNull();
+
+    const sheetSearch = scansSheet.querySelector('[data-mobile-scan-search]') as HTMLInputElement;
+    sheetSearch.value = 'epson';
+    sheetSearch.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(scansSheet.querySelector('[data-mobile-scan-list]')?.textContent).toContain(
+      'Проєктор Epson',
+    );
+    expect(scansSheet.querySelector('[data-mobile-scan-list]')?.textContent).not.toContain(
+      'Стілець офісний',
+    );
+
+    scansSheet
+      .querySelector<HTMLButtonElement>('[data-mobile-scan-filter="matched"]')!
+      .click();
+    fixture.detectChanges();
+    expect(scansSheet.querySelector('[data-mobile-scan-empty-filtered]')).not.toBeNull();
+
+    scansSheet
+      .querySelector<HTMLButtonElement>('[data-mobile-scan-reset-filters]')!
+      .click();
+    fixture.detectChanges();
+    expect(scansSheet.querySelector('[data-mobile-scan-list]')?.textContent).toContain(
+      'Стілець офісний',
+    );
+
+    // 2. Mobile Completed session view
+    component.closeMobileSheet();
+    component.session.set({
+      ...multiScanSession,
+      status: 'Completed',
+      completedAt: '2026-12-13T12:00:00Z',
+    });
+    fixture.detectChanges();
+
+    const completedView = el.querySelector('[data-mobile-completed-session]') as HTMLElement;
+    expect(completedView).not.toBeNull();
+
+    completedView
+      .querySelector<HTMLButtonElement>('[data-mobile-scan-filter="outofscope"]')!
+      .click();
+    fixture.detectChanges();
+    expect(completedView.querySelector('[data-mobile-scan-list]')?.textContent).toContain(
+      'Проєктор Epson',
+    );
+    expect(completedView.querySelector('[data-mobile-scan-list]')?.textContent).not.toContain(
+      'Стілець офісний',
+    );
+
+    const completedSearch = completedView.querySelector(
+      '[data-mobile-scan-search]',
+    ) as HTMLInputElement;
+    completedSearch.value = 'свідрук';
+    completedSearch.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(completedView.querySelector('[data-mobile-scan-filtered-count]')?.textContent).toContain(
+      'Показано 1 із 2',
+    );
+  });
 });
