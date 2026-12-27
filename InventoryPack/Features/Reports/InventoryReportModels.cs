@@ -10,6 +10,13 @@ public enum ReconciliationStatus
     Discrepancy
 }
 
+public enum DiscrepancyReason
+{
+    MissingTags,
+    PartiallyLabeled,
+    Surplus
+}
+
 public enum InventoryReportSortBy
 {
     Status,
@@ -27,6 +34,17 @@ public static class ReconciliationStatusLabels
             ReconciliationStatus.Matched => "Збігається",
             ReconciliationStatus.Discrepancy => "Розбіжність",
             _ => status.ToString()
+        };
+    }
+
+    public static string ToUkrainian(this DiscrepancyReason reason)
+    {
+        return reason switch
+        {
+            DiscrepancyReason.MissingTags => "Не знайдено мітки",
+            DiscrepancyReason.PartiallyLabeled => "Неповне маркування",
+            DiscrepancyReason.Surplus => "Надлишок",
+            _ => reason.ToString()
         };
     }
 
@@ -95,7 +113,11 @@ public sealed record InventoryReportSummary(
     int TotalRegisteredTags,
     int TotalMatchedScans,
     int MissingTagsCount,
-    int OutOfScopeScansCount
+    int OutOfScopeScansCount,
+    int MissingTagsDiscrepancyItems = 0,
+    int PartiallyLabeledDiscrepancyItems = 0,
+    int SurplusDiscrepancyItems = 0,
+    int UnconfirmedPrintMissingTagsCount = 0
 );
 
 public sealed record MissingRegisteredTagItem(
@@ -133,7 +155,8 @@ public sealed record InventoryReportRow(
     int ScannedCount,
     decimal? Difference,
     ReconciliationStatus Status,
-    IReadOnlyList<MissingRegisteredTagItem> MissingAssets
+    IReadOnlyList<MissingRegisteredTagItem> MissingAssets,
+    DiscrepancyReason? DiscrepancyReason = null
 );
 
 public sealed record InventoryReconciliationReport(

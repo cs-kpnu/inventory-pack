@@ -34,7 +34,8 @@ public sealed class XlsxInventoryReportWriter
                 RegisteredCount = row.RegisteredCount,
                 ScannedCount = row.ScannedCount,
                 Difference = row.Difference,
-                Status = row.Status.ToUkrainian()
+                Status = row.Status.ToUkrainian(),
+                DiscrepancyReason = row.DiscrepancyReason?.ToUkrainian() ?? string.Empty
             })
             .ToList();
 
@@ -51,7 +52,7 @@ public sealed class XlsxInventoryReportWriter
                 RegisteredForMvo = SanitizeCellText(missing.RegisteredForMvo ?? "Не вказано"),
                 EventTimestamp = ReportFormatting.FormatTimestamp(missing.AllocatedAt),
                 Auditor = string.Empty,
-                Detail = SanitizeCellText($"Субрахунок {missing.Subaccount}")
+                Detail = SanitizeCellText(ReportFormatting.FormatMissingTagDetail(missing))
             });
         }
 
@@ -88,7 +89,7 @@ public sealed class XlsxInventoryReportWriter
             DynamicColumns =
             [
                 new DynamicExcelColumn(SummarySectionColumn) { Width = 22 },
-                new DynamicExcelColumn(SummaryMetricColumn) { Width = 34 },
+                new DynamicExcelColumn(SummaryMetricColumn) { Width = 44 },
                 new DynamicExcelColumn(SummaryValueColumn) { Width = 56 }
             ]
         };
@@ -125,9 +126,13 @@ public sealed class XlsxInventoryReportWriter
             SummaryRow("Підсумки", "Позицій без міток", summary.UnlabeledItems),
             SummaryRow("Підсумки", "Збігається", summary.MatchedItems),
             SummaryRow("Підсумки", "Розбіжностей", summary.DiscrepancyItems),
+            SummaryRow("Підсумки", "Розбіжності: не знайдено мітки", summary.MissingTagsDiscrepancyItems),
+            SummaryRow("Підсумки", "Розбіжності: неповне маркування", summary.PartiallyLabeledDiscrepancyItems),
+            SummaryRow("Підсумки", "Розбіжності: надлишок", summary.SurplusDiscrepancyItems),
             SummaryRow("Підсумки", "Зареєстровано міток", summary.TotalRegisteredTags),
             SummaryRow("Підсумки", "Відскановано міток (в області)", summary.TotalMatchedScans),
             SummaryRow("Підсумки", "Відсутніх міток", summary.MissingTagsCount),
+            SummaryRow("Підсумки", "Відсутніх міток (друк не підтверджено)", summary.UnconfirmedPrintMissingTagsCount),
             SummaryRow("Підсумки", "Сканувань поза межами", summary.OutOfScopeScansCount)
         ];
     }
@@ -194,6 +199,10 @@ public sealed class XlsxInventoryReportWriter
         [ExcelColumnName("Статус")]
         [ExcelColumnWidth(16)]
         public string Status { get; init; } = string.Empty;
+
+        [ExcelColumnName("Причина розбіжності")]
+        [ExcelColumnWidth(24)]
+        public string DiscrepancyReason { get; init; } = string.Empty;
     }
 
     private sealed class DiscrepancySheetRow
@@ -227,7 +236,7 @@ public sealed class XlsxInventoryReportWriter
         public string Auditor { get; init; } = string.Empty;
 
         [ExcelColumnName("Причина / деталі")]
-        [ExcelColumnWidth(22)]
+        [ExcelColumnWidth(44)]
         public string Detail { get; init; } = string.Empty;
     }
 }
