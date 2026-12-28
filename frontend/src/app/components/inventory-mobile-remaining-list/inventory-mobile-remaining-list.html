@@ -81,7 +81,6 @@
     @for (item of items(); track item.ledgerEntryId) {
       @let expanded = isExpanded(item.ledgerEntryId);
       @let tagsState = getTagsState(item.ledgerEntryId);
-      @let isPrefilling = prefillingEntryId() === item.ledgerEntryId;
 
       <article class="bg-white" data-mobile-remaining-item>
         <div class="px-3.5 py-2.5 flex items-start gap-2">
@@ -113,7 +112,7 @@
               </span>
             </div>
 
-            <div class="mt-1 text-xs font-semibold text-[#20262E] leading-snug">
+            <div class="mt-1 text-[13px] font-semibold text-[#171717] leading-snug">
               {{ item.name }}
             </div>
 
@@ -136,56 +135,37 @@
             </div>
           </button>
 
-          <div class="shrink-0 flex flex-col items-end gap-1.5 pt-0.5">
-            @if (isOpen()) {
-              <button
-                (click)="onItemManualPrefill(item, $event)"
-                [disabled]="isPrefilling"
-                class="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#202124] hover:bg-[#303134] text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                data-mobile-remaining-manual-btn
-                type="button"
-              >
-                @if (isPrefilling) {
-                  <svg [size]="12" class="animate-spin" lucideRefreshCw></svg>
-                } @else {
-                  <svg [size]="13" lucideKeyboard></svg>
-                }
-                <span>Вручну</span>
-              </button>
+          <button
+            (click)="toggleExpand(item)"
+            [attr.aria-expanded]="expanded"
+            [attr.aria-label]="expanded ? 'Згорнути QR-мітки' : 'Показати QR-мітки'"
+            class="shrink-0 w-7 h-7 rounded-md bg-[#F5F5F5] text-[#525252] flex items-center justify-center self-center cursor-pointer transition-colors hover:bg-[#EBEBEB]"
+            type="button"
+          >
+            @if (expanded) {
+              <svg [size]="14" lucideChevronUp></svg>
+            } @else {
+              <svg [size]="14" lucideChevronDown></svg>
             }
-
-            <button
-              (click)="toggleExpand(item)"
-              [attr.aria-expanded]="expanded"
-              [attr.aria-label]="expanded ? 'Згорнути QR-мітки' : 'Показати QR-мітки'"
-              class="w-7 h-7 rounded-lg bg-[#F2F4F7] text-[#475467] flex items-center justify-center cursor-pointer"
-              type="button"
-            >
-              @if (expanded) {
-                <svg [size]="14" lucideChevronUp></svg>
-              } @else {
-                <svg [size]="14" lucideChevronDown></svg>
-              }
-            </button>
-          </div>
+          </button>
         </div>
 
         @if (expanded) {
           <div
-            class="px-3.5 pb-3 pt-1 bg-[#F9FAFB] border-t border-[#F0F2F5]"
+            class="pl-7 pr-3.5 py-1 bg-[#FAFAFA] border-t border-[#EFEFEF]"
             data-mobile-remaining-tags
           >
             @if (tagsState?.loading) {
-              <div class="py-2 inline-flex items-center gap-2 text-[11px] text-[#667085]">
+              <div class="py-2 inline-flex items-center gap-2 text-[11px] text-[#737373]">
                 <svg [size]="13" class="animate-spin" lucideRefreshCw></svg>
                 <span>Завантаження міток…</span>
               </div>
             } @else if (tagsState?.error; as tagError) {
-              <div class="py-1.5 flex items-center justify-between gap-2 text-[11px] text-red-700">
+              <div class="py-2 flex items-center justify-between gap-2 text-[11px] text-red-700">
                 <span class="min-w-0 truncate">{{ tagError }}</span>
                 <button
                   (click)="retryItemTags(item, $event)"
-                  class="shrink-0 px-2 py-1 rounded-lg bg-white text-[#20262E] font-semibold cursor-pointer"
+                  class="shrink-0 px-2 py-1 rounded-md border border-[#D4D4D4] bg-white text-[#171717] font-medium cursor-pointer hover:bg-[#F5F5F5]"
                   type="button"
                 >
                   Повторити
@@ -194,38 +174,36 @@
             } @else {
               @let unscanned = unscannedTagsFor(item.ledgerEntryId);
               @if (unscanned.length === 0) {
-                <div class="py-1.5 text-[11px] text-emerald-700 font-medium">
+                <div class="py-2 text-[11px] text-[#059669] font-medium">
                   Усі мітки цієї позиції вже відскановано
                 </div>
               } @else {
-                <div class="space-y-1.5">
+                <div class="divide-y divide-[#EFEFEF]">
                   @for (entry of unscanned; track entry.asset.assetId) {
                     <div
-                      class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-white"
+                      class="py-1.5 flex items-center justify-between gap-2.5"
                       data-mobile-remaining-tag-row
                     >
-                      <div class="min-w-0 flex items-center gap-2">
-                        <svg
-                          [size]="13"
-                          class="text-[#667085] shrink-0"
-                          lucideTag
-                        ></svg>
-                        <div class="min-w-0">
-                          <div class="text-[10px] font-mono text-[#667085]">{{ entry.code }}</div>
-                          <div class="font-mono text-[11px] text-[#20262E] truncate">
-                            {{ entry.asset.payload }}
-                          </div>
+                      <div class="min-w-0 flex-1">
+                        <div class="text-[10px] font-mono text-[#737373] leading-tight truncate">
+                          {{ entry.code }}
+                        </div>
+                        <div
+                          class="mt-0.5 font-mono text-[11px] text-[#404040] leading-tight break-all select-all"
+                          data-mobile-remaining-tag-payload
+                        >
+                          {{ entry.asset.payload }}
                         </div>
                       </div>
 
                       @if (isOpen()) {
                         <button
                           (click)="onTagManualPrefill(entry.asset.payload, $event)"
-                          class="shrink-0 min-h-[28px] px-2 py-1 rounded-lg bg-[#202124] hover:bg-[#303134] text-white text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          class="shrink-0 h-7 px-2 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#171717] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                           data-mobile-remaining-tag-manual-btn
                           type="button"
                         >
-                          <svg [size]="12" lucideKeyboard></svg>
+                          <svg [size]="12" aria-hidden="true" lucideKeyboard></svg>
                           <span>Вручну</span>
                         </button>
                       }

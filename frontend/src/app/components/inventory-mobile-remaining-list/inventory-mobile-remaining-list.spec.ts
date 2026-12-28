@@ -286,21 +286,7 @@ describe('InventoryMobileRemainingList', () => {
     expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(1);
   });
 
-  it('emits prefillManualPayload directly when item has a single unscanned tag', () => {
-    const { fixture, component, el, spies } = setup();
-    const emitted: string[] = [];
-    component.prefillManualPayload.subscribe((payload) => emitted.push(payload));
-
-    const firstRow = el.querySelectorAll('[data-mobile-remaining-item]')[0];
-    firstRow.querySelector<HTMLButtonElement>('[data-mobile-remaining-manual-btn]')!.click();
-    fixture.detectChanges();
-
-    expect(spies.getItemTags).toHaveBeenCalledWith('session-1', 'entry-partial');
-    expect(emitted).toEqual(['UA1:AAAAAAAABBBBBBBBCCCCCCCCDDDDDDDD']);
-    expect(firstRow.querySelector('[data-mobile-remaining-tags]')).toBeNull();
-  });
-
-  it('expands tags panel when item has multiple unscanned tags and emits selected tag payload', () => {
+  it('omits duplicate header manual button and renders full break-all UA1 payload with outlined Вручну button inside expanded tag rows', () => {
     const multiTagResponse: InventoryItemTagsResponse = {
       ledgerEntryId: 'entry-missing',
       codes: [
@@ -334,22 +320,44 @@ describe('InventoryMobileRemainingList', () => {
       getItemTagsImpl: vi.fn().mockReturnValue(of(multiTagResponse)),
     });
 
+    // No solid black manual button in top-level card headers
+    expect(el.querySelectorAll('[data-mobile-remaining-manual-btn]').length).toBe(0);
+
     const emitted: string[] = [];
     component.prefillManualPayload.subscribe((payload) => emitted.push(payload));
 
     const secondRow = el.querySelectorAll('[data-mobile-remaining-item]')[1];
-    secondRow.querySelector<HTMLButtonElement>('[data-mobile-remaining-manual-btn]')!.click();
+    secondRow.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
     fixture.detectChanges();
 
     expect(spies.getItemTags).toHaveBeenCalledWith('session-1', 'entry-missing');
-    expect(emitted).toEqual([]);
-
     const tagsPanel = secondRow.querySelector('[data-mobile-remaining-tags]') as HTMLElement;
     expect(tagsPanel).not.toBeNull();
+    expect(tagsPanel.className).toContain('bg-[#FAFAFA]');
+    expect(tagsPanel.className).toContain('pl-7');
+    expect(tagsPanel.querySelector('.divide-y')).not.toBeNull();
+
+    const tagRow = tagsPanel.querySelector<HTMLElement>('[data-mobile-remaining-tag-row]')!;
+    expect(tagRow.className).toContain('items-center');
+    expect(tagRow.className).toContain('py-1.5');
+
+    const payloads = Array.from(
+      tagsPanel.querySelectorAll<HTMLElement>('[data-mobile-remaining-tag-payload]'),
+    );
+    expect(payloads.length).toBe(2);
+    expect(payloads[0].textContent?.trim()).toBe('UA1:10000000000000000000000000000001');
+    expect(payloads[0].className).toContain('text-[11px]');
+    expect(payloads[0].className).toContain('break-all');
+    expect(payloads[0].className).not.toContain('truncate');
+
     const tagButtons = tagsPanel.querySelectorAll<HTMLButtonElement>(
       '[data-mobile-remaining-tag-manual-btn]',
     );
     expect(tagButtons.length).toBe(2);
+    expect(tagButtons[0].className).toContain('h-7');
+    expect(tagButtons[0].className).toContain('bg-white');
+    expect(tagButtons[0].className).toContain('border-[#D4D4D4]');
+    expect(tagButtons[0].className).toContain('text-[#171717]');
 
     tagButtons[1].click();
     fixture.detectChanges();
@@ -500,104 +508,6 @@ describe('InventoryMobileRemainingList', () => {
     expect(getItemTags).toHaveBeenLastCalledWith('session-1', 'entry-missing');
     expect(el.textContent).toContain('UA1:20000000000000000000000000000002');
     expect(el.textContent).not.toContain('UA1:10000000000000000000000000000001');
-  });
-
-  it('cancelling an in-flight prefill resets prefillingEntryId and re-enables the button', () => {
-    const tagsA$ = new Subject<InventoryItemTagsResponse>();
-    const getItemTags = vi.fn().mockReturnValueOnce(tagsA$).mockReturnValueOnce(
-      of(makeItemTagsResponse({ ledgerEntryId: 'entry-partial' })),
-    );
-
-    const { fixture, component, el } = setup({ getItemTagsImpl: getItemTags });
-    const emitted: string[] = [];
-    component.prefillManualPayload.subscribe((payload) => emitted.push(payload));
-
-    const firstRow = el.querySelectorAll('[data-mobile-remaining-item]')[0];
-    const manualBtn = firstRow.querySelector<HTMLButtonElement>('[data-mobile-remaining-manual-btn]')!;
-
-    manualBtn.click();
-    fixture.detectChanges();
-    expect(component.prefillingEntryId()).toBe('entry-partial');
-    expect(manualBtn.disabled).toBe(true);
-
-    // Expanding the item cancels the in-flight prefill subscription and starts a fresh tag load
-    firstRow.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
-    fixture.detectChanges();
-
-    expect(component.prefillingEntryId()).toBeNull();
-    expect(manualBtn.disabled).toBe(false);
-
-    // Late emission from cancelled prefill must not emit payload
-    tagsA$.next(makeItemTagsResponse({ ledgerEntryId: 'entry-partial' }));
-    tagsA$.complete();
-    expect(emitted).toEqual([]);
-  });
-
-  it('tapping Вручну on item B while item A is in-flight cancels A and only emits item B payload', () => {
-    const tagsA$ = new Subject<InventoryItemTagsResponse>();
-    const tagsB$ = new Subject<InventoryItemTagsResponse>();
-
-    const getItemTags = vi
-      .fn()
-      .mockImplementation((_sessionId: string, entryId: string) =>
-        entryId === 'entry-partial' ? tagsA$ : tagsB$,
-      );
-
-    const { fixture, component, el } = setup({ getItemTagsImpl: getItemTags });
-    const emitted: string[] = [];
-    component.prefillManualPayload.subscribe((payload) => emitted.push(payload));
-
-    const rows = el.querySelectorAll('[data-mobile-remaining-item]');
-    const btnA = rows[0].querySelector<HTMLButtonElement>('[data-mobile-remaining-manual-btn]')!;
-    const btnB = rows[1].querySelector<HTMLButtonElement>('[data-mobile-remaining-manual-btn]')!;
-
-    btnA.click();
-    fixture.detectChanges();
-    expect(component.prefillingEntryId()).toBe('entry-partial');
-    expect(btnA.disabled).toBe(true);
-
-    btnB.click();
-    fixture.detectChanges();
-    expect(component.prefillingEntryId()).toBe('entry-missing');
-    expect(btnA.disabled).toBe(false);
-    expect(btnB.disabled).toBe(true);
-
-    // Item A resolves late — must be ignored
-    tagsA$.next(
-      makeItemTagsResponse({
-        ledgerEntryId: 'entry-partial',
-      }),
-    );
-    tagsA$.complete();
-    expect(emitted).toEqual([]);
-
-    // Item B resolves with single unscanned tag — must emit only B's payload
-    tagsB$.next({
-      ledgerEntryId: 'entry-missing',
-      codes: [
-        {
-          codeGroupId: 'cg-2',
-          code: '11130009',
-          sourceRowCount: 1,
-          registeredTagCount: 1,
-          scannedTagCount: 0,
-          assets: [
-            {
-              assetId: 'asset-b1',
-              payload: 'UA1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
-              isScanned: false,
-              scannedByName: null,
-              scannedAt: null,
-            },
-          ],
-        },
-      ],
-    });
-    tagsB$.complete();
-    fixture.detectChanges();
-
-    expect(component.prefillingEntryId()).toBeNull();
-    expect(emitted).toEqual(['UA1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB']);
   });
 
   it('shows error toast on failed search with existing items and allows retrying or re-typing the same query', () => {

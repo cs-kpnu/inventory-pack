@@ -8,7 +8,7 @@ import { formatScopeFullList, getScopeMvos, getScopeSubaccounts } from '../../ut
   selector: 'app-inventory-session-info-popover',
   imports: [DatePipe, LucideCheck, LucideChevronDown],
   host: {
-    class: 'relative min-w-0 max-w-[360px] min-[1440px]:max-w-[520px] 2xl:max-w-[680px]',
+    class: 'relative flex items-center min-w-0 max-w-[360px] min-[1440px]:max-w-[520px] 2xl:max-w-[680px]',
     '(document:click)': 'onDocumentClick($event)',
     '(document:keydown.escape)': 'onEscape($event)',
     '(window:resize)': 'onWindowResize()',
@@ -21,7 +21,7 @@ import { formatScopeFullList, getScopeMvos, getScopeSubaccounts } from '../../ut
       [attr.aria-expanded]="open()"
       [class]="open() ? 'bg-[#F5F5F5]' : 'hover:bg-[#F5F5F5]'"
       aria-haspopup="dialog"
-      class="max-w-full flex items-center gap-1.5 px-2 py-1 rounded-md cursor-pointer transition-colors"
+      class="box-border h-9 max-w-full inline-flex items-center gap-1.5 px-2 rounded-md leading-none cursor-pointer transition-colors"
       data-session-info-trigger
       type="button"
     >
@@ -31,13 +31,14 @@ import { formatScopeFullList, getScopeMvos, getScopeSubaccounts } from '../../ut
         <svg [size]="14" aria-hidden="true" class="text-[#737373] shrink-0" lucideCheck></svg>
       }
       <span class="sr-only">Інформація про сесію: </span>
-      <span #titleEl class="text-sm font-semibold text-[#171717] truncate" data-session-title>{{ s.title }}</span>
+      <span #titleEl class="text-sm font-semibold leading-snug text-[#171717] truncate" data-session-title>{{ s.title }}</span>
       @if (s.registeredInScopeAssets > 0) {
-        <span class="font-mono text-xs tabular-nums whitespace-nowrap shrink-0 text-[#737373]">
-          · <span [class]="isComplete() ? 'text-[#059669] font-semibold' : 'text-[#525252]'" data-trigger-progress>{{ s.matchedScans }}/{{ s.registeredInScopeAssets }}</span>
+        <span class="inline-flex items-center gap-1.5 font-mono text-xs leading-none tabular-nums whitespace-nowrap shrink-0 text-[#737373]">
+          <span aria-hidden="true">·</span>
+          <span [class]="isComplete() ? 'text-[#059669] font-semibold' : 'text-[#525252]'" class="leading-none" data-trigger-progress>{{ s.matchedScans }}/{{ s.registeredInScopeAssets }}</span>
         </span>
       }
-      <span [class.rotate-180]="open()" aria-hidden="true" class="inline-flex text-[#737373] shrink-0 transition-transform duration-150">
+      <span [class.rotate-180]="open()" aria-hidden="true" class="inline-flex items-center text-[#737373] shrink-0 transition-transform duration-150">
         <svg [size]="15" lucideChevronDown></svg>
       </span>
     </button>

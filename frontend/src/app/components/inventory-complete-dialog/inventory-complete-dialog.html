@@ -28,74 +28,107 @@
       </button>
     </header>
 
-    <div class="px-5 py-4 space-y-3 text-sm text-[#525252]">
+    <div class="px-5 py-4 space-y-2.5 text-sm text-[#525252]">
       <p class="leading-relaxed">
-        Сесія
+        Сканування для
         <strong class="font-semibold text-[#171717]">«{{ session().title }}»</strong>
-        перейде в режим лише перегляду. Після завершення сканування для цієї сесії буде закрито.
+        буде закрито.
       </p>
 
-      @if (hasRegisteredAssets()) {
+      @if (hasRegisteredAssets() && missingCount() > 0) {
         <div
-          class="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs text-[#525252] tabular-nums"
+          class="flex items-center gap-1.5 text-xs font-medium text-[#B45309] tabular-nums"
           data-complete-summary
+          data-complete-unscanned-warning
         >
+          <svg
+            [size]="15"
+            aria-hidden="true"
+            class="text-[#D97706] shrink-0"
+            lucideTriangleAlert
+          ></svg>
           <span>
-            Знайдено:
-            <strong class="font-mono text-[#171717]">
-              {{ session().matchedScans | number }}/{{ session().registeredInScopeAssets | number }}
-            </strong>
-          </span>
-          <span>
-            Не знайдено:
-            <strong class="font-mono text-[#171717]">{{ missingCount() | number }}</strong>
+            Не відскановано {{ missingCount() | number }} із
+            {{ session().registeredInScopeAssets | number }} міток
           </span>
         </div>
+      } @else if (hasRegisteredAssets()) {
+        <p class="text-xs text-[#525252] tabular-nums" data-complete-summary>
+          Відскановано всі {{ session().registeredInScopeAssets | number }} міток.
+        </p>
       } @else {
-        <div
-          class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-[#737373] tabular-nums"
-          data-complete-summary
-        >
-          <span>Без зареєстрованих QR-міток</span>
-          @if (expectedLedgerRowsCount() > 0) {
-            <span>
-              Позицій в обліку:
-              <strong class="font-mono text-[#171717]">
-                {{ expectedLedgerRowsCount() | number }}
-              </strong>
-            </span>
-          }
-        </div>
+        <p class="text-xs text-[#737373] tabular-nums" data-complete-summary>
+          Без зареєстрованих QR-міток@if (expectedLedgerRowsCount() > 0) { · {{ expectedLedgerRowsCount() | number }} поз.}
+        </p>
       }
     </div>
 
     <footer
-      class="flex items-center justify-end gap-2 border-t border-[#EFEFEF] bg-[#FAFAFA] px-5 py-3"
+      class="flex flex-wrap items-center justify-end gap-2 border-t border-[#EFEFEF] bg-[#FAFAFA] px-5 py-3"
     >
-      <button
-        (click)="requestClose()"
-        [disabled]="submitting()"
-        class="px-3.5 py-2 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-sm font-medium text-[#171717] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-        data-complete-cancel-btn
-        type="button"
-      >
-        Скасувати
-      </button>
-
-      <button
-        (click)="confirmComplete()"
-        [disabled]="submitting()"
-        class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-        data-complete-confirm-btn
-        type="button"
-      >
-        @if (submitting()) {
-          <svg [size]="14" class="animate-spin" lucideRotateCw></svg>
-          <span>Завершення…</span>
-        } @else {
-          <span>Завершити</span>
+      @if (confirming()) {
+        <span class="mr-1 whitespace-nowrap text-sm font-medium text-[#171717]" data-complete-confirm-prompt>
+          Завершити сесію?
+        </span>
+        <button
+          (click)="cancelConfirmation()"
+          [disabled]="submitting()"
+          class="box-border h-9 inline-flex items-center justify-center px-3.5 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-sm leading-none font-medium text-[#171717] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+          data-complete-back-btn
+          type="button"
+        >
+          Назад
+        </button>
+        <button
+          #confirmBtn
+          (click)="confirmComplete()"
+          [disabled]="submitting()"
+          class="box-border h-9 inline-flex items-center justify-center gap-1.5 px-4 rounded-md bg-[#059669] hover:bg-[#047857] text-white text-sm leading-none font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
+          data-complete-confirm-btn
+          type="button"
+        >
+          @if (submitting()) {
+            <svg [size]="14" aria-hidden="true" class="animate-spin shrink-0" lucideRotateCw></svg>
+            <span>Завершення…</span>
+          } @else {
+            <svg [size]="15" aria-hidden="true" class="shrink-0" lucideCheck></svg>
+            <span>Підтвердити</span>
+          }
+        </button>
+      } @else {
+        @if (hasRegisteredAssets() && missingCount() > 0 && showViewUnscanned()) {
+          <button
+            (click)="requestViewUnscanned()"
+            [disabled]="submitting()"
+            class="mr-auto box-border h-9 inline-flex items-center justify-center px-3.5 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-sm leading-none font-medium text-[#171717] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+            data-complete-view-unscanned-btn
+            type="button"
+          >
+            Невідскановані
+          </button>
         }
-      </button>
+
+        <button
+          (click)="requestClose()"
+          [disabled]="submitting()"
+          class="box-border h-9 inline-flex items-center justify-center px-3.5 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-sm leading-none font-medium text-[#171717] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+          data-complete-cancel-btn
+          type="button"
+        >
+          Скасувати
+        </button>
+
+        <button
+          #completeBtn
+          (click)="promptComplete()"
+          [disabled]="submitting()"
+          class="box-border h-9 inline-flex items-center justify-center gap-1.5 px-4 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm leading-none font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
+          data-complete-step1-btn
+          type="button"
+        >
+          <span>Завершити</span>
+        </button>
+      }
     </footer>
   </section>
 </div>

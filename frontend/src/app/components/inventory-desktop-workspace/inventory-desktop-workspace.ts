@@ -192,6 +192,7 @@ export class InventoryDesktopWorkspace {
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private exportReturnFocus: HTMLElement | null = null;
   private activeOutOfScopeToastId: number | null = null;
+  private pendingUnscannedFallback = false;
   private destroyed = false;
   private wasLgViewport = typeof window === 'undefined' || window.innerWidth >= 1024;
   private lastSessionId: string | null = null;
@@ -305,6 +306,18 @@ export class InventoryDesktopWorkspace {
   );
 
   constructor() {
+    const navState =
+      typeof history !== 'undefined'
+        ? (history.state as { viewUnscanned?: unknown } | null)
+        : null;
+    if (navState?.viewUnscanned === true) {
+      this.pendingUnscannedFallback = true;
+      if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
+        const { viewUnscanned: _, ...rest } = navState;
+        history.replaceState(rest, '');
+      }
+    }
+
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((paramMap) => {
       const { state, dirty } = parseWorkspaceQueryParams(paramMap);
       if (dirty) {
@@ -381,13 +394,47 @@ export class InventoryDesktopWorkspace {
 
       untracked(() => {
         if (id !== this.lastSessionId) {
+          const isInitialSession = this.lastSessionId === null;
           this.lastSessionId = id;
+          if (!isInitialSession) {
+            this.pendingUnscannedFallback = false;
+          }
           this.cancelInFlightReopen();
           this.reopening.set(false);
           this.dismissOutOfScopeToast();
           this.closeOverlays();
         }
         this.store.loadTab(id, state);
+      });
+    });
+
+    effect(() => {
+      const loadedTab = this.store.loadedTab();
+      const loading = this.store.loading();
+      const loadError = this.store.loadError();
+      const counts = this.store.statusCounts();
+      const state = this.queryState();
+
+      untracked(() => {
+        if (!this.pendingUnscannedFallback || loading) {
+          return;
+        }
+        if (
+          loadError ||
+          loadedTab !== 'reconciliation' ||
+          state.tab !== 'reconciliation' ||
+          state.status !== 'missing' ||
+          state.search !== '' ||
+          state.mvo.length > 0 ||
+          state.subaccount.length > 0
+        ) {
+          this.pendingUnscannedFallback = false;
+          return;
+        }
+        this.pendingUnscannedFallback = false;
+        if (counts.missing === 0 && counts.partial > 0) {
+          this.patchQuery({ status: 'partial', page: 1 }, true);
+        }
       });
     });
 
@@ -403,6 +450,7 @@ export class InventoryDesktopWorkspace {
     if (this.tab() === nextTab) {
       return;
     }
+    this.pendingUnscannedFallback = false;
     this.clearSearchTimer();
     this.actionsMenuOpen.set(false);
     this.closeContextMenu();
@@ -468,6 +516,7 @@ export class InventoryDesktopWorkspace {
   }
 
   selectSidebarRadio(value: string): void {
+    this.pendingUnscannedFallback = false;
     if (this.tab() === 'reconciliation') {
       const next = value as InventoryReconciliationStatusFilter;
       if (this.queryState().status !== next) {
@@ -538,6 +587,7 @@ export class InventoryDesktopWorkspace {
   }
 
   resetFilters(): void {
+    this.pendingUnscannedFallback = false;
     this.clearSearchTimer();
     this.searchDraft.set('');
     const cur = this.queryState();
@@ -684,6 +734,44 @@ export class InventoryDesktopWorkspace {
 
   closeCompleteDialog(): void {
     this.completeDialogOpen.set(false);
+  }
+
+  onCompleteViewUnscanned(): void {
+    this.completeDialogOpen.set(false);
+    this.clearSearchTimer();
+    const cur = this.queryState();
+    const hasUnfilteredReconciliation =
+      this.store.loadedTab() === 'reconciliation' &&
+      !this.store.loading() &&
+      !this.store.loadError() &&
+      cur.search === '' &&
+      cur.mvo.length === 0 &&
+      cur.subaccount.length === 0;
+
+    let nextStatus: InventoryReconciliationStatusFilter = 'missing';
+    if (hasUnfilteredReconciliation) {
+      const counts = this.store.statusCounts();
+      this.pendingUnscannedFallback = false;
+      if (counts.missing === 0 && counts.partial > 0) {
+        nextStatus = 'partial';
+      }
+    } else {
+      this.pendingUnscannedFallback = true;
+    }
+
+    this.commitState({
+      ...createDefaultWorkspaceState('reconciliation'),
+      status: nextStatus,
+      pageSize: cur.pageSize,
+    });
+    afterNextRender(
+      () => {
+        this.hostEl.nativeElement
+          .querySelector<HTMLButtonElement>('[data-tab="reconciliation"]')
+          ?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   openRowContextMenu(req: InventoryContextMenuRequest): void {

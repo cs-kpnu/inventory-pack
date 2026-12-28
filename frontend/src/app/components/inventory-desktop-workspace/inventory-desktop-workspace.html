@@ -6,7 +6,7 @@
     <div class="flex items-center gap-2 min-w-[200px] flex-1">
       <a
         aria-label="До списку сесій"
-        class="w-8 h-8 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#525252] hover:text-[#171717] inline-flex items-center justify-center shrink-0 transition-colors"
+        class="box-border w-9 h-9 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#525252] hover:text-[#171717] inline-flex items-center justify-center shrink-0 transition-colors"
         data-back-to-inventory
         routerLink="/inventory"
         title="До списку сесій"
@@ -34,7 +34,7 @@
           (keydown.escape)="onSearchEscape($event)"
           [value]="searchDraft()"
           aria-label="Пошук у сесії інвентаризації"
-          class="w-full pl-8 pr-7 py-1.5 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors"
+          class="box-border h-9 w-full pl-8 pr-7 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors"
           data-workspace-search
           placeholder="Назва, код, UA1…"
           type="text"
@@ -54,7 +54,7 @@
 
       <div
         aria-label="Режим перегляду"
-        class="inline-flex p-0.5 rounded-md bg-[#F5F5F5] border border-[#E5E5E5]"
+        class="box-border h-9 inline-flex items-stretch p-0.5 rounded-md bg-[#F5F5F5] border border-[#E5E5E5]"
         role="tablist"
       >
         <button
@@ -67,7 +67,7 @@
               : 'text-[#525252] hover:text-[#171717]'
           "
           [tabindex]="tab() === 'reconciliation' ? 0 : -1"
-          class="px-2.5 py-1 rounded text-xs font-semibold transition-all cursor-pointer whitespace-nowrap"
+          class="h-full inline-flex items-center px-2.5 rounded text-xs leading-none font-semibold transition-all cursor-pointer whitespace-nowrap"
           data-tab="reconciliation"
           role="tab"
           type="button"
@@ -84,7 +84,7 @@
               : 'text-[#525252] hover:text-[#171717]'
           "
           [tabindex]="tab() === 'feed' ? 0 : -1"
-          class="px-2.5 py-1 rounded text-xs font-semibold transition-all cursor-pointer whitespace-nowrap"
+          class="h-full inline-flex items-center px-2.5 rounded text-xs leading-none font-semibold transition-all cursor-pointer whitespace-nowrap"
           data-tab="feed"
           role="tab"
           type="button"
@@ -113,7 +113,7 @@
               "
               aria-haspopup="menu"
               aria-label="Дії сесії"
-              class="w-8 h-8 rounded-md border border-[#D4D4D4] inline-flex items-center justify-center cursor-pointer transition-colors"
+              class="box-border w-9 h-9 rounded-md border border-[#D4D4D4] inline-flex items-center justify-center cursor-pointer transition-colors"
               data-session-actions-btn
               title="Дії сесії"
               type="button"
@@ -167,7 +167,7 @@
           <button
             #exportBtn
             (click)="openExportDialog(false)"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-[#171717] text-sm font-semibold cursor-pointer whitespace-nowrap transition-colors"
+            class="box-border h-9 inline-flex items-center gap-1.5 px-3 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-[#171717] text-sm leading-none font-semibold cursor-pointer whitespace-nowrap transition-colors"
             data-direct-export-btn
             type="button"
           >
@@ -178,7 +178,7 @@
             <button
               (click)="reopenSession()"
               [disabled]="reopening()"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-sm font-semibold text-[#171717] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              class="box-border h-9 inline-flex items-center gap-1.5 px-3 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-sm leading-none font-semibold text-[#171717] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
               data-reopen-session-btn
               type="button"
             >
@@ -195,7 +195,7 @@
         (click)="refresh()"
         [disabled]="store.loading()"
         aria-label="Оновити дані"
-        class="w-8 h-8 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-[#525252] hover:text-[#171717] cursor-pointer disabled:opacity-40 inline-flex items-center justify-center transition-colors"
+        class="box-border w-9 h-9 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-[#525252] hover:text-[#171717] cursor-pointer disabled:opacity-40 inline-flex items-center justify-center transition-colors"
         data-refresh-btn
         title="Оновити дані"
         type="button"
@@ -213,7 +213,7 @@
             ? 'bg-[#171717] text-white border border-[#171717]'
             : 'bg-white text-[#171717] border border-[#D4D4D4] hover:bg-[#F5F5F5]'
         "
-        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-semibold whitespace-nowrap cursor-pointer transition-colors"
+        class="box-border h-9 inline-flex items-center gap-1.5 px-3 rounded-md text-sm leading-none font-semibold whitespace-nowrap cursor-pointer transition-colors"
         data-toggle-filters
         type="button"
       >
@@ -450,8 +450,10 @@
   <app-inventory-complete-dialog
     (closed)="closeCompleteDialog()"
     (completed)="onSessionCompleted($event)"
+    (viewUnscanned)="onCompleteViewUnscanned()"
     [returnFocusTo]="completeReturnFocus()"
     [session]="target"
+    [showViewUnscanned]="true"
   />
 }
 @if (exportDialogOpen() && store.session(); as target) {

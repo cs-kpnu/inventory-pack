@@ -737,9 +737,75 @@ describe('InventoryListPage', () => {
     expect(mobileList).not.toBeNull();
     expect(mobileList.textContent).toContain('1 поза межами');
     expect(mobileList.textContent).toContain('Немає зареєстрованих QR-міток у межах');
+    expect(mobileList.textContent).not.toContain('Сканувати');
+    expect(mobileList.textContent).not.toContain('Огляд');
     expect(el.textContent).toContain('Усі (3)');
     expect(el.textContent).toContain('Тривають (2)');
     expect(el.textContent).toContain('Завершені (1)');
+
+    const mobileCards = Array.from(mobileList.querySelectorAll<HTMLElement>('article'));
+    expect(mobileCards.length).toBe(3);
+    expect(mobileCards[0].getAttribute('data-mobile-session-status')).toBe('Open');
+    expect(mobileCards[0].className).toContain('bg-white');
+    expect(mobileCards[0].querySelector('.session-live-dot')).not.toBeNull();
+
+    expect(mobileCards[2].getAttribute('data-mobile-session-status')).toBe('Completed');
+    expect(mobileCards[2].className).toContain('bg-[#FAFAFA]/85');
+    expect(mobileCards[2].querySelector('.session-live-dot')).toBeNull();
+    expect(mobileCards[2].textContent).toContain('Завершено');
+    expect(mobileCards[2].textContent).toContain('Загальна перевірка');
+    // Completed readable metadata uses text-[#737373] (not low-contrast #A3A3A3)
+    const completedChips = Array.from(mobileCards[2].querySelectorAll('span')).filter((s) =>
+      s.className.includes('bg-[#F0F0F0]'),
+    );
+    expect(completedChips.length).toBeGreaterThan(0);
+    for (const chip of completedChips) {
+      expect(chip.className).toContain('text-[#737373]');
+    }
+  });
+
+  it('orders create modal fields as Title -> MVO -> Subaccount, omits redundant hints, keeps single-line CTA, and preserves auto-title', () => {
+    const { fixture, component } = setup({
+      mvos: [{ mvo: 'Іванчук М.І.', ledgerEntryCount: 10 }],
+    });
+    component.openCreateModal();
+    fixture.detectChanges();
+
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('section[role="dialog"]')!;
+    const body = dialog.querySelector('[data-create-session-body]')!;
+    const titleInput = body.querySelector<HTMLInputElement>('#session-title')!;
+    const mvoSelect = body.querySelector<HTMLElement>('[data-modal-mvo-select]')!;
+    const subSelect = body.querySelector<HTMLElement>('[data-modal-subaccount-select]')!;
+
+    expect(
+      titleInput.compareDocumentPosition(mvoSelect) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      mvoSelect.compareDocumentPosition(subSelect) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toContain('Оберіть межі перевірки або залиште порожніми');
+    expect(dialog.textContent).not.toContain('(необов’язково)');
+    expect(titleInput.placeholder).toBe('Інвентаризація — ауд. 304');
+    expect(mvoSelect.querySelector<HTMLInputElement>('input')?.placeholder).toBe('Усі МВО');
+    expect(subSelect.querySelector<HTMLInputElement>('input')?.placeholder).toBe('Усі рахунки');
+
+    const submitBtn = dialog.querySelector<HTMLButtonElement>('[data-submit-session-btn]')!;
+    expect(submitBtn.textContent?.trim()).toBe('Почати сесію');
+    expect(submitBtn.className).toContain('whitespace-nowrap');
+
+    // Auto-title generates on MVO selection, stops overwriting once user types manually
+    component.onModalMvosChange(['Іванчук М.І.']);
+    expect(component.titleInput()).toContain('Інвентаризація — Іванчук М.І.');
+    component.onTitleChange('Власна назва');
+    component.onModalMvosChange(['Іванчук М.І.', 'Косінов С.В.']);
+    expect(component.titleInput()).toBe('Власна назва');
+
+    // Mobile focus scrolls focused input into view inside scrollable modal body
+    setWindowWidth(390);
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(titleInput, 'scrollIntoView', { value: scrollIntoView, configurable: true });
+    titleInput.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
   });
 
   it('manages Create Session modal initial focus, Tab/Shift+Tab trap, non-Escape keydown isolation, and focus restoration (plus Export dialog)', async () => {
@@ -1588,6 +1654,8 @@ describe('InventoryListPage', () => {
         }),
       );
 
+      host.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
       host.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
       fixture.detectChanges();
 
@@ -1722,6 +1790,8 @@ describe('InventoryListPage', () => {
       spies.completeSession.mockReturnValueOnce(
         of({ ...multiScopeSession, status: 'Completed', completedAt: '2026-12-26T17:00:00Z' }),
       );
+      host.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
       host.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
       fixture.detectChanges();
       await fixture.whenStable();
@@ -1741,6 +1811,8 @@ describe('InventoryListPage', () => {
       spies.completeSession.mockReturnValueOnce(
         of({ ...sampleSession, status: 'Completed', completedAt: '2026-12-26T17:05:00Z' }),
       );
+      host.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
       host.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
       fixture.detectChanges();
       await fixture.whenStable();
@@ -1748,6 +1820,19 @@ describe('InventoryListPage', () => {
       const resetBtn = host.querySelector<HTMLButtonElement>('[data-reset-filters-empty]')!;
       expect(resetBtn).not.toBeNull();
       expect(document.activeElement).toBe(resetBtn);
+
+      // viewUnscanned navigates to /inventory/:id?tab=reconciliation&status=missing
+      const router = TestBed.inject(Router);
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      component.completeSession.set(sampleSession);
+      fixture.detectChanges();
+      host.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!.click();
+      fixture.detectChanges();
+      expect(component.completeSession()).toBeNull();
+      expect(navSpy).toHaveBeenCalledWith(['/inventory', 'session-1'], {
+        queryParams: { tab: 'reconciliation', status: 'missing' },
+        state: { viewUnscanned: true },
+      });
     } finally {
       host.remove();
     }

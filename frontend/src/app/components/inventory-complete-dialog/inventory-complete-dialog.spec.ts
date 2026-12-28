@@ -38,8 +38,10 @@ const baseSession: InventorySessionSummaryDto = {
       <app-inventory-complete-dialog
         (closed)="onClosed()"
         (completed)="onCompleted($event)"
+        (viewUnscanned)="onViewUnscanned()"
         [returnFocusTo]="returnFocusTo()"
         [session]="session()"
+        [showViewUnscanned]="showViewUnscanned()"
       />
     }
   `,
@@ -48,12 +50,18 @@ class TestHost {
   readonly open = signal(true);
   readonly session = signal<InventoryCompleteDialogSession>(baseSession);
   readonly returnFocusTo = signal<HTMLElement | null>(null);
+  readonly showViewUnscanned = signal(true);
   closedCount = 0;
+  viewUnscannedCount = 0;
   completedEvents: InventorySessionSummaryDto[] = [];
 
   onClosed(): void {
     this.closedCount += 1;
     this.open.set(false);
+  }
+
+  onViewUnscanned(): void {
+    this.viewUnscannedCount += 1;
   }
 
   onCompleted(updated: InventorySessionSummaryDto): void {
@@ -107,8 +115,8 @@ describe('InventoryCompleteDialog', () => {
     };
   }
 
-  it('renders heading, session title, scanning closure note, and matched/missing counts', () => {
-    const { el } = setup();
+  it('renders heading, session title, scanning closure note, borderless unscanned warning, and viewUnscanned shortcut', () => {
+    const { fixture, host, el } = setup();
     const dialog = el.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.getAttribute('aria-modal')).toBe('true');
@@ -117,16 +125,36 @@ describe('InventoryCompleteDialog', () => {
     const heading = el.querySelector('#inventory-complete-dialog-title');
     expect(heading?.textContent?.trim()).toBe('Завершити інвентаризацію?');
     expect(el.textContent).toContain('Інвентаризація — Абросімова З.Б.');
-    expect(el.textContent).toContain('сканування');
+    expect(el.textContent).toContain('Сканування для');
+
+    const warning = el.querySelector<HTMLElement>('[data-complete-unscanned-warning]')!;
+    expect(warning).not.toBeNull();
+    expect(warning.classList.contains('border-l-2')).toBe(false);
+    expect(warning.classList.contains('bg-[#FFFBEB]')).toBe(false);
+    expect(warning.classList.contains('border')).toBe(false);
+    expect(warning.textContent).toContain('Не відскановано 16 із 39 міток');
 
     const summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
-    expect(summary).toContain('Знайдено:');
-    expect(summary).toContain('23/39');
-    expect(summary).toContain('Не знайдено:');
-    expect(summary).toContain('16');
+    expect(summary).toContain('Не відскановано 16 із 39 міток');
+
+    const viewBtn = el.querySelector<HTMLButtonElement>('footer [data-complete-view-unscanned-btn]')!;
+    expect(viewBtn).not.toBeNull();
+    expect(viewBtn.textContent?.trim()).toBe('Невідскановані');
+    expect(viewBtn.className).toContain('h-9');
+    viewBtn.click();
+    expect(host.viewUnscannedCount).toBe(1);
+
+    const cancelBtn = el.querySelector<HTMLButtonElement>('[data-complete-cancel-btn]')!;
+    const step1Btn = el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!;
+    expect(cancelBtn.className).toContain('h-9');
+    expect(step1Btn.className).toContain('h-9');
+
+    host.showViewUnscanned.set(false);
+    fixture.detectChanges();
+    expect(el.querySelector('[data-complete-view-unscanned-btn]')).toBeNull();
   });
 
-  it('clamps missing count at 0 when matchedScans exceeds registeredInScopeAssets', () => {
+  it('clamps missing count at 0 when matchedScans exceeds registeredInScopeAssets and hides warning', () => {
     const { el } = setup({
       session: {
         ...baseSession,
@@ -134,10 +162,9 @@ describe('InventoryCompleteDialog', () => {
         registeredInScopeAssets: 10,
       },
     });
-    const summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
-    expect(summary).toContain('12/10');
-    expect(summary).toContain('Не знайдено:');
-    expect(summary).toContain('0');
+    expect(el.querySelector('[data-complete-unscanned-warning]')).toBeNull();
+    const summary = el.querySelector('[data-complete-summary]')?.textContent?.trim() ?? '';
+    expect(summary).toBe('Відскановано всі 10 міток.');
     expect(summary).not.toContain('-2');
   });
 
@@ -151,10 +178,9 @@ describe('InventoryCompleteDialog', () => {
       },
     });
 
-    let summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
-    expect(summary).toContain('Без зареєстрованих QR-міток');
-    expect(summary).toContain('7');
-    expect(summary).not.toContain('Знайдено:');
+    let summary = el.querySelector('[data-complete-summary]')?.textContent?.trim() ?? '';
+    expect(summary).toBe('Без зареєстрованих QR-міток · 7 поз.');
+    expect(summary).not.toContain('Відскановано всі');
 
     host.session.set({
       ...baseSession,
@@ -164,9 +190,8 @@ describe('InventoryCompleteDialog', () => {
     });
     fixture.detectChanges();
 
-    summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
-    expect(summary).toContain('Без зареєстрованих QR-міток');
-    expect(summary).not.toContain('Позицій в обліку');
+    summary = el.querySelector('[data-complete-summary]')?.textContent?.trim() ?? '';
+    expect(summary).toBe('Без зареєстрованих QR-міток');
 
     host.session.set({
       id: 'session-no-expected',
@@ -177,51 +202,88 @@ describe('InventoryCompleteDialog', () => {
     });
     fixture.detectChanges();
 
-    summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
-    expect(summary).toContain('Без зареєстрованих QR-міток');
-    expect(summary).not.toContain('Позицій в обліку');
+    summary = el.querySelector('[data-complete-summary]')?.textContent?.trim() ?? '';
+    expect(summary).toBe('Без зареєстрованих QR-міток');
   });
 
-  it('calls InventoryApiService.completeSession, blocks dismiss while submitting, and emits completed on success', () => {
+  it('uses 2-step confirmation, focuses confirm/back buttons, handles Escape step-back, and calls API only on step 2', async () => {
     const pending$ = new Subject<InventorySessionSummaryDto>();
     const { fixture, host, el, completeSession, completedDto } = setup({
       completeImpl: () => pending$.asObservable(),
     });
+    document.body.appendChild(el);
+    try {
+      // Step 1: clicking Завершити reveals inline confirmation without calling API
+      const step1Btn = el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!;
+      expect(el.querySelector('[data-complete-confirm-btn]')).toBeNull();
+      step1Btn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
 
-    const confirmBtn = el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
-    const cancelBtn = el.querySelector<HTMLButtonElement>('[data-complete-cancel-btn]')!;
-    const closeBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Закрити"]')!;
-    const backdrop = el.querySelector<HTMLElement>('[data-complete-dialog-backdrop]')!;
+      expect(completeSession).not.toHaveBeenCalled();
+      expect(el.querySelector('[data-complete-confirm-prompt]')?.textContent?.trim()).toBe(
+        'Завершити сесію?',
+      );
+      const confirmBtn = el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
+      const backBtn = el.querySelector<HTMLButtonElement>('[data-complete-back-btn]')!;
+      const closeBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Закрити"]')!;
+      const backdrop = el.querySelector<HTMLElement>('[data-complete-dialog-backdrop]')!;
+      expect(document.activeElement).toBe(confirmBtn);
 
-    confirmBtn.click();
-    fixture.detectChanges();
+      // Escape during step 2 returns to step 1 instead of closing dialog
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(host.closedCount).toBe(0);
+      expect(el.querySelector('[data-complete-confirm-btn]')).toBeNull();
+      expect(document.activeElement).toBe(el.querySelector('[data-complete-step1-btn]'));
 
-    expect(completeSession).toHaveBeenCalledTimes(1);
-    expect(completeSession).toHaveBeenCalledWith('session-1');
-    expect(confirmBtn.disabled).toBe(true);
-    expect(cancelBtn.disabled).toBe(true);
-    expect(closeBtn.disabled).toBe(true);
-    expect(confirmBtn.textContent).toContain('Завершення…');
+      // Enter step 2 again and click Back -> returns to step 1
+      el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[data-complete-back-btn]')!.click();
+      fixture.detectChanges();
+      expect(el.querySelector('[data-complete-confirm-btn]')).toBeNull();
 
-    // Backdrop click, Escape, cancel, and double-click are blocked while submitting
-    backdrop.click();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    cancelBtn.click();
-    confirmBtn.click();
-    fixture.detectChanges();
+      // Enter step 2 and confirm -> calls API and blocks dismiss while submitting
+      el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
+      const activeConfirmBtn = el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
+      const activeBackBtn = el.querySelector<HTMLButtonElement>('[data-complete-back-btn]')!;
 
-    expect(host.closedCount).toBe(0);
-    expect(completeSession).toHaveBeenCalledTimes(1);
+      activeConfirmBtn.click();
+      fixture.detectChanges();
 
-    pending$.next(completedDto);
-    pending$.complete();
-    fixture.detectChanges();
+      expect(completeSession).toHaveBeenCalledTimes(1);
+      expect(completeSession).toHaveBeenCalledWith('session-1');
+      expect(activeConfirmBtn.disabled).toBe(true);
+      expect(activeBackBtn.disabled).toBe(true);
+      expect(closeBtn.disabled).toBe(true);
+      expect(activeConfirmBtn.textContent).toContain('Завершення…');
+      expect(backBtn).not.toBeNull();
 
-    expect(host.completedEvents).toEqual([completedDto]);
-    expect(host.open()).toBe(false);
+      // Backdrop click, Escape, back, and double-click are blocked while submitting
+      backdrop.click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      activeBackBtn.click();
+      activeConfirmBtn.click();
+      fixture.detectChanges();
+
+      expect(host.closedCount).toBe(0);
+      expect(completeSession).toHaveBeenCalledTimes(1);
+
+      pending$.next(completedDto);
+      pending$.complete();
+      fixture.detectChanges();
+
+      expect(host.completedEvents).toEqual([completedDto]);
+      expect(host.open()).toBe(false);
+    } finally {
+      el.remove();
+    }
   });
 
-  it('shows error toast on failure, allows retry, and suppresses 401 errors', () => {
+  it('shows error toast on failure, restores focus to confirm button, allows retry, and suppresses 401 errors', async () => {
     const { fixture, el, completeSession, completedDto, toast } = setup({
       completeImpl: () =>
         throwError(
@@ -232,37 +294,47 @@ describe('InventoryCompleteDialog', () => {
             }),
         ),
     });
+    document.body.appendChild(el);
+    try {
+      el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
+      const confirmBtn = el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
+      confirmBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
 
-    const confirmBtn = el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
-    confirmBtn.click();
-    fixture.detectChanges();
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+      expect(toast.toasts()[0]).toMatchObject({
+        kind: 'error',
+        title: 'Не вдалося завершити інвентаризацію',
+        detail: 'Сесію вже завершено.',
+      });
+      expect(confirmBtn.disabled).toBe(false);
+      expect(document.activeElement).toBe(confirmBtn);
 
-    expect(el.querySelector('[role="alert"]')).toBeNull();
-    expect(toast.toasts()[0]).toMatchObject({
-      kind: 'error',
-      title: 'Не вдалося завершити інвентаризацію',
-      detail: 'Сесію вже завершено.',
-    });
-    expect(confirmBtn.disabled).toBe(false);
+      // 401 does not emit error toast
+      toast.clearAll();
+      completeSession.mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status: 401, error: { error: 'Unauthorized' } })),
+      );
+      confirmBtn.click();
+      fixture.detectChanges();
+      expect(toast.toasts().length).toBe(0);
 
-    // 401 does not emit error toast
-    toast.clearAll();
-    completeSession.mockReturnValueOnce(
-      throwError(() => new HttpErrorResponse({ status: 401, error: { error: 'Unauthorized' } })),
-    );
-    confirmBtn.click();
-    fixture.detectChanges();
-    expect(toast.toasts().length).toBe(0);
-
-    // Retry succeeds
-    completeSession.mockReturnValueOnce(of(completedDto));
-    confirmBtn.click();
-    fixture.detectChanges();
-    expect(el.querySelector('[role="dialog"]')).toBeNull();
+      // Retry succeeds
+      completeSession.mockReturnValueOnce(of(completedDto));
+      confirmBtn.click();
+      fixture.detectChanges();
+      expect(el.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      el.remove();
+    }
   });
 
   it('maps 403, 404, 409, 500, offline (status 0), and HTML error responses safely to error toasts', () => {
     const { fixture, el, completeSession, toast } = setup();
+    el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+    fixture.detectChanges();
     const confirmBtn = el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
 
     const cases: Array<{ err: HttpErrorResponse; expected: string }> = [
@@ -325,6 +397,18 @@ describe('InventoryCompleteDialog', () => {
 
       expect(host.open()).toBe(false);
       expect(document.activeElement).toBe(customReturn);
+
+      // viewUnscanned suppresses focus restoration to returnFocusTo on unmount
+      trigger.focus();
+      host.returnFocusTo.set(customReturn);
+      host.open.set(true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      el.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!.click();
+      host.open.set(false);
+      fixture.detectChanges();
+      expect(document.activeElement).not.toBe(customReturn);
     } finally {
       el.remove();
     }
@@ -347,7 +431,7 @@ describe('InventoryCompleteDialog', () => {
       expect(document.activeElement).toBe(dialog);
 
       const closeBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Закрити"]')!;
-      const confirmBtn = dialog.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
+      const step1Btn = dialog.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!;
 
       // Non-Escape keydown does not leak to document
       const docKeySpy = vi.fn();
@@ -359,15 +443,15 @@ describe('InventoryCompleteDialog', () => {
         document.removeEventListener('keydown', docKeySpy);
       }
 
-      // Shift+Tab from dialog wraps to last button (confirmBtn)
+      // Shift+Tab from dialog wraps to last button (step1Btn)
       dialog.focus();
       dialog.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
       );
-      expect(document.activeElement).toBe(confirmBtn);
+      expect(document.activeElement).toBe(step1Btn);
 
       // Tab from last button wraps to first (closeBtn)
-      confirmBtn.dispatchEvent(
+      step1Btn.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
       );
       expect(document.activeElement).toBe(closeBtn);

@@ -7,6 +7,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   input,
   output,
   signal,
@@ -14,7 +15,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
-import { LucideRotateCw, LucideX } from '@lucide/angular';
+import { LucideCheck, LucideRotateCw, LucideTriangleAlert, LucideX } from '@lucide/angular';
 import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { InventorySessionSummaryDto } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
@@ -30,7 +31,14 @@ export interface InventoryCompleteDialogSession {
 
 @Component({
   selector: 'app-inventory-complete-dialog',
-  imports: [BackdropDismissDirective, DecimalPipe, LucideRotateCw, LucideX],
+  imports: [
+    BackdropDismissDirective,
+    DecimalPipe,
+    LucideCheck,
+    LucideRotateCw,
+    LucideTriangleAlert,
+    LucideX,
+  ],
   templateUrl: './inventory-complete-dialog.html',
   host: {
     '(document:keydown.escape)': 'onEscapeKey($event)',
@@ -39,9 +47,12 @@ export interface InventoryCompleteDialogSession {
 export class InventoryCompleteDialog {
   readonly session = input.required<InventoryCompleteDialogSession>();
   readonly returnFocusTo = input<HTMLElement | null>(null);
+  readonly showViewUnscanned = input<boolean>(false);
   readonly completed = output<InventorySessionSummaryDto>();
+  readonly viewUnscanned = output<void>();
   readonly closed = output<void>();
 
+  readonly confirming = signal(false);
   readonly submitting = signal(false);
 
   readonly hasRegisteredAssets = computed(() => this.session().registeredInScopeAssets > 0);
@@ -55,9 +66,13 @@ export class InventoryCompleteDialog {
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly toastService = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private readonly dialogEl = viewChild<ElementRef<HTMLElement>>('dialogEl');
+  private readonly completeBtn = viewChild<ElementRef<HTMLButtonElement>>('completeBtn');
+  private readonly confirmBtn = viewChild<ElementRef<HTMLButtonElement>>('confirmBtn');
 
   private completeSub: Subscription | null = null;
+  private skipRestoreFocus = false;
   private returnFocus: HTMLElement | null =
     typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
       ? document.activeElement
@@ -76,6 +91,42 @@ export class InventoryCompleteDialog {
       this.completeSub = null;
       this.restoreFocus();
     });
+  }
+
+  promptComplete(): void {
+    if (this.submitting()) {
+      return;
+    }
+    this.confirming.set(true);
+    afterNextRender(
+      () => {
+        this.confirmBtn()?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  cancelConfirmation(): void {
+    if (this.submitting()) {
+      return;
+    }
+    this.confirming.set(false);
+    afterNextRender(
+      () => {
+        const btn = this.completeBtn()?.nativeElement;
+        const target = btn && !btn.disabled ? btn : this.dialogEl()?.nativeElement;
+        target?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  requestViewUnscanned(): void {
+    if (this.submitting()) {
+      return;
+    }
+    this.skipRestoreFocus = true;
+    this.viewUnscanned.emit();
   }
 
   confirmComplete(): void {
@@ -106,6 +157,15 @@ export class InventoryCompleteDialog {
               ? { title: fallback }
               : { title: 'Не вдалося завершити інвентаризацію', detail },
           );
+          afterNextRender(
+            () => {
+              const confirm = this.confirmBtn()?.nativeElement;
+              const target =
+                confirm && !confirm.disabled ? confirm : this.dialogEl()?.nativeElement;
+              target?.focus();
+            },
+            { injector: this.injector },
+          );
         },
       });
   }
@@ -114,12 +174,20 @@ export class InventoryCompleteDialog {
     if (this.submitting()) {
       return;
     }
+    this.confirming.set(false);
     this.closed.emit();
   }
 
   onEscapeKey(event: Event): void {
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (this.submitting()) {
+      return;
+    }
+    if (this.confirming()) {
+      this.cancelConfirmation();
+      return;
+    }
     this.requestClose();
   }
 
@@ -168,7 +236,7 @@ export class InventoryCompleteDialog {
   private restoreFocus(): void {
     const target = this.returnFocusTo() ?? this.returnFocus;
     this.returnFocus = null;
-    if (!target || !target.isConnected) {
+    if (this.skipRestoreFocus || !target || !target.isConnected) {
       return;
     }
     const active = typeof document !== 'undefined' ? document.activeElement : null;

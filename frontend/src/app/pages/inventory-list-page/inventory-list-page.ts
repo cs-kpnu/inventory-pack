@@ -965,6 +965,20 @@ export class InventoryListPage {
     }
   }
 
+  onCreateBodyFocusIn(event: FocusEvent): void {
+    if (typeof window === 'undefined' || window.innerWidth >= 768) {
+      return;
+    }
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      target.matches('input, select, textarea') &&
+      typeof target.scrollIntoView === 'function'
+    ) {
+      target.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
   onTitleChange(value: string): void {
     if (this.submitting()) {
       return;
@@ -1257,6 +1271,18 @@ export class InventoryListPage {
     this.toastService.showSuccess({
       title: 'Інвентаризацію завершено',
       detail: updated.title,
+    });
+  }
+
+  onCompleteViewUnscanned(): void {
+    const target = this.completeSession();
+    if (!target) {
+      return;
+    }
+    this.completeSession.set(null);
+    void this.router.navigate(['/inventory', target.id], {
+      queryParams: { tab: 'reconciliation', status: 'missing' },
+      state: { viewUnscanned: true },
     });
   }
 

@@ -247,6 +247,8 @@ describe('InventoryDesktopWorkspace', () => {
     spies.getSessionItems.mockReturnValue(
       of(makeReconciliationResponse({ session: makeSessionProgress({ status: 'Completed', completedAt: '2026-12-26T12:00:00Z' }) })),
     );
+    el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+    fixture.detectChanges();
     el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
     fixture.detectChanges();
 
@@ -527,6 +529,8 @@ describe('InventoryDesktopWorkspace', () => {
       );
       component.openCompleteDialog();
       fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
       el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
       fixture.detectChanges();
       await fixture.whenStable();
@@ -535,6 +539,133 @@ describe('InventoryDesktopWorkspace', () => {
       expect(document.activeElement).toBe(directExportBtn);
     } finally {
       fixture.nativeElement.remove();
+    }
+  });
+
+  it('handles viewUnscanned from reconciliation, feed, filtered state, and router history state with one-shot partial fallback', () => {
+    const { fixture, component, spies } = setup({
+      recResp: makeReconciliationResponse({
+        session: makeSessionProgress({ matchedScans: 2, registeredInScopeAssets: 4 }),
+        statusCounts: { all: 4, missing: 0, partial: 2, found: 2, unlabeled: 0 },
+      }),
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    // 1. Unfiltered reconciliation view with missing=0, partial=2 selects partial directly
+    component.openCompleteDialog();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!.click();
+    fixture.detectChanges();
+
+    expect(component.completeDialogOpen()).toBe(false);
+    expect(component.queryState()).toMatchObject({
+      tab: 'reconciliation',
+      status: 'partial',
+      search: '',
+    });
+
+    // 2. Coming from feed tab triggers unfiltered missing fetch, then one-shot falls back to partial
+    el.querySelector<HTMLButtonElement>('[data-tab="feed"]')!.click();
+    fixture.detectChanges();
+    expect(component.tab()).toBe('feed');
+
+    const feedToRec$ = new Subject<InventoryReconciliationListResponse>();
+    spies.getSessionItems.mockReturnValueOnce(feedToRec$);
+    spies.navigateSpy.mockClear();
+
+    component.openCompleteDialog();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!.click();
+    fixture.detectChanges();
+
+    expect(component.queryState()).toMatchObject({
+      tab: 'reconciliation',
+      status: 'missing',
+      search: '',
+    });
+
+    feedToRec$.next(
+      makeReconciliationResponse({
+        session: makeSessionProgress({ matchedScans: 2, registeredInScopeAssets: 4 }),
+        statusCounts: { all: 4, missing: 0, partial: 2, found: 2, unlabeled: 0 },
+      }),
+    );
+    feedToRec$.complete();
+    fixture.detectChanges();
+
+    expect(component.queryState()).toMatchObject({
+      tab: 'reconciliation',
+      status: 'partial',
+      search: '',
+    });
+    expect(spies.navigateSpy).toHaveBeenLastCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: expect.objectContaining({ status: 'partial' }),
+        replaceUrl: true,
+      }),
+    );
+
+    // One-shot fallback must NOT trigger again on subsequent manual click to missing
+    spies.getSessionItems.mockReturnValue(
+      of(
+        makeReconciliationResponse({
+          session: makeSessionProgress({ matchedScans: 2, registeredInScopeAssets: 4 }),
+          statusCounts: { all: 4, missing: 0, partial: 2, found: 2, unlabeled: 0 },
+        }),
+      ),
+    );
+    el.querySelector<HTMLButtonElement>('[data-radio-option="missing"]')!.click();
+    fixture.detectChanges();
+    expect(component.queryState().status).toBe('missing');
+
+    // 3. Active search/MVO filter does NOT trust stale filtered counts; loads fresh unfiltered counts
+    component.setMvos(['Іванчук М.І.']);
+    fixture.detectChanges();
+
+    spies.getSessionItems.mockReturnValue(
+      of(
+        makeReconciliationResponse({
+          session: makeSessionProgress({ matchedScans: 1, registeredInScopeAssets: 4 }),
+          statusCounts: { all: 4, missing: 2, partial: 1, found: 1, unlabeled: 0 },
+        }),
+      ),
+    );
+    component.openCompleteDialog();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!.click();
+    fixture.detectChanges();
+
+    expect(component.queryState()).toMatchObject({
+      tab: 'reconciliation',
+      status: 'missing',
+      search: '',
+      mvo: [],
+    });
+  });
+
+  it('applies one-shot partial fallback when navigated with history.state.viewUnscanned and clears state flag', () => {
+    const originalState = history.state;
+    history.replaceState({ viewUnscanned: true }, '');
+    try {
+      const { fixture, component } = setup(
+        { tab: 'reconciliation', status: 'missing' },
+        {
+          recResp: makeReconciliationResponse({
+            session: makeSessionProgress({ matchedScans: 2, registeredInScopeAssets: 4 }),
+            statusCounts: { all: 4, missing: 0, partial: 2, found: 2, unlabeled: 0 },
+          }),
+        },
+      );
+      fixture.detectChanges();
+
+      expect(history.state?.viewUnscanned).toBeUndefined();
+      expect(component.queryState()).toMatchObject({
+        tab: 'reconciliation',
+        status: 'partial',
+      });
+    } finally {
+      history.replaceState(originalState, '');
     }
   });
 
