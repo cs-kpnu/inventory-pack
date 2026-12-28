@@ -29,13 +29,21 @@ public record LedgerEntryStatusCounts(
     int Registered
 );
 
+public record LedgerEntryPrintStatusCounts(
+    int All,
+    int Unprinted,
+    int Partial,
+    int Printed
+);
+
 public record LedgerEntryListResponse(
     IReadOnlyList<LedgerEntrySummaryDto> Items,
     int Page,
     int PageSize,
     int TotalCount,
     bool HasRejectedRows,
-    LedgerEntryStatusCounts StatusCounts
+    LedgerEntryStatusCounts StatusCounts,
+    LedgerEntryPrintStatusCounts PrintStatusCounts
 );
 
 public record LedgerEntryDetailCodeDto(

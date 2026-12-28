@@ -56,6 +56,12 @@ function makeResponse(
       partial: 0,
       registered: 0,
     },
+    printStatusCounts: overrides.printStatusCounts ?? {
+      all: items.length,
+      unprinted: 0,
+      partial: 0,
+      printed: 0,
+    },
   };
 }
 
@@ -546,17 +552,19 @@ describe('CatalogPage', () => {
     );
     expect(fixture.componentInstance.ledgerService.selectedId()).toBe('e-2');
 
-    // updatePrintMarks -> success toast and error toast
+    // updatePrintMarks -> success toast, catalog refresh, and error toast
     const printService = TestBed.inject(AssetPrintService);
     const showSuccessSpy = vi.spyOn(toast, 'showSuccess');
     const showErrorSpy = vi.spyOn(toast, 'showError');
     const confirmSpy = vi.spyOn(printService, 'setPrintConfirmation');
+    const loadEntriesSpy = vi.spyOn(fixture.componentInstance.ledgerService, 'loadEntries');
 
     confirmSpy.mockImplementationOnce(async () => {
       printService.message.set('Оновлено 2 об’єкти');
       return true;
     });
     await fixture.componentInstance.updatePrintMarks(true);
+    expect(loadEntriesSpy).toHaveBeenCalledWith(true);
     expect(showSuccessSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Позначено надрукованими',
@@ -792,6 +800,75 @@ describe('CatalogPage', () => {
     expect(toggleBtn.getAttribute('aria-controls')).toBeNull();
   });
 
+  it('renders print status radiogroup with counts, roving tabindex, keyboard cycling, and refreshes facets on print confirmation', () => {
+    const { fixture, entries$, queryParams$, apiMock, navSpy } = setupPage(adminUser);
+    entries$.next(
+      makeResponse([makeEntry()], {
+        totalCount: 1,
+        printStatusCounts: { all: 9, unprinted: 4, partial: 2, printed: 3 },
+      }),
+    );
+    fixture.componentInstance.sidebarOpen.set(true);
+    fixture.detectChanges();
+
+    const printCounts = Array.from(
+      fixture.nativeElement.querySelectorAll('[data-print-status-count]') as NodeListOf<HTMLElement>,
+    ).map((el) => el.textContent?.trim());
+    expect(printCounts).toEqual(['9', '4', '2', '3']);
+
+    const allRadio = fixture.nativeElement.querySelector(
+      '[data-print-status-option="all"]',
+    ) as HTMLButtonElement;
+    const unprintedRadio = fixture.nativeElement.querySelector(
+      '[data-print-status-option="unprinted"]',
+    ) as HTMLButtonElement;
+    const printedRadio = fixture.nativeElement.querySelector(
+      '[data-print-status-option="printed"]',
+    ) as HTMLButtonElement;
+    expect(allRadio.tabIndex).toBe(0);
+    expect(unprintedRadio.tabIndex).toBe(-1);
+
+    navSpy.mockClear();
+    allRadio.focus();
+    allRadio.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: expect.objectContaining({ printStatus: 'unprinted' }),
+    });
+    expect(document.activeElement).toBe(unprintedRadio);
+
+    navSpy.mockClear();
+    allRadio.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: expect.objectContaining({ printStatus: 'printed' }),
+    });
+    expect(document.activeElement).toBe(printedRadio);
+
+    queryParams$.next({ printStatus: 'printed' });
+    fixture.detectChanges();
+    expect(allRadio.tabIndex).toBe(-1);
+    expect(printedRadio.tabIndex).toBe(0);
+    expect(fixture.componentInstance.ledgerService.activeFilterCount()).toBe(1);
+
+    // Confirming print while printStatus !== 'all' refreshes entries and both facets
+    apiMock.getEntries.mockClear();
+    apiMock.getMvos.mockClear();
+    apiMock.getSubaccounts.mockClear();
+    fixture.componentInstance.handlePrintConfirmed();
+    expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
+    expect(apiMock.getMvos).toHaveBeenCalledWith({
+      search: '',
+      status: 'all',
+      printStatus: 'printed',
+      subaccount: [],
+    });
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
+      mvo: [],
+      search: '',
+      status: 'all',
+      printStatus: 'printed',
+    });
+  });
+
   it('auto-collapses filter sidebar when resizing below 1024px and dismisses mobile overlay sidebar on Escape', () => {
     const originalWidth = window.innerWidth;
     const setViewportWidth = (width: number) => {
@@ -983,12 +1060,14 @@ describe('CatalogPage', () => {
     expect(apiMock.getMvos).toHaveBeenCalledWith({
       search: '',
       status: 'registered',
+      printStatus: 'all',
       subaccount: ['1113'],
     });
     expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
       mvo: ['Іванчук М.І.'],
       search: '',
       status: 'registered',
+      printStatus: 'all',
     });
 
     // API returns only Косінов (3) and 1014 (2), so selected Іванчук and 1113 stay visible with count 0
@@ -1010,12 +1089,14 @@ describe('CatalogPage', () => {
     expect(apiMock.getMvos).toHaveBeenCalledWith({
       search: '',
       status: 'registered',
+      printStatus: 'all',
       subaccount: ['1113'],
     });
     expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
       mvo: ['Іванчук М.І.'],
       search: '',
       status: 'registered',
+      printStatus: 'all',
     });
   });
 

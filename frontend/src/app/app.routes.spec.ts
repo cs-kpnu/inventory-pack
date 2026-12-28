@@ -220,11 +220,21 @@ describe('App Routes', () => {
       pageSize: 25,
       search: 'стіл',
       status: 'registered',
+      printStatus: 'all',
       mvo: [],
       subaccount: [],
       sortBy: 'rowNumber',
       sortDir: 'asc',
     });
+
+    ledgerService.setPrintStatus('unprinted');
+    await harness.fixture.whenStable();
+    expect(ledgerService.printStatus()).toBe('unprinted');
+    expect(ledgerService.page()).toBe(1);
+    expect(router.url).toContain('printStatus=unprinted');
+
+    ledgerService.setPrintStatus('all');
+    await harness.fixture.whenStable();
 
     ledgerService.setMvos(['Іванчук М.І.']);
     await harness.fixture.whenStable();

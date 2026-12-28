@@ -15,25 +15,30 @@ public class GetLedgerEntriesHandler(AppDbContext db)
         ArgumentOutOfRangeException.ThrowIfLessThan(request.PageSize, 1);
 
         var baseQuery = BuildBaseQuery(request.Search, request.Mvos, request.Subaccounts);
-        var statusCounts = await LoadStatusCountsAsync(baseQuery, ct);
+        var statusCounts = await LoadStatusCountsAsync(baseQuery.FilterByPrintStatus(request.PrintStatus), ct);
+        var printStatusCounts = await LoadPrintStatusCountsAsync(baseQuery.FilterByStatus(request.Status), ct);
 
-        var totalCount = request.Status switch
+        var totalCount = request.PrintStatus switch
         {
-            LedgerEntryStatus.Registered => statusCounts.Registered,
-            LedgerEntryStatus.Partial => statusCounts.Partial,
-            LedgerEntryStatus.Unregistered => statusCounts.Unregistered,
-            null => statusCounts.All,
-            _ => throw new ArgumentOutOfRangeException(nameof(request), request.Status, null)
+            LedgerEntryPrintStatus.Unprinted => printStatusCounts.Unprinted,
+            LedgerEntryPrintStatus.Partial => printStatusCounts.Partial,
+            LedgerEntryPrintStatus.Printed => printStatusCounts.Printed,
+            null => printStatusCounts.All,
+            _ => throw new ArgumentOutOfRangeException(nameof(request), request.PrintStatus, null)
         };
 
         var hasRejectedRows = await db.RejectedRows.AnyAsync(ct);
         var offset = (long)(request.Page - 1) * request.PageSize;
         if (offset >= totalCount)
         {
-            return new LedgerEntryListResponse([], request.Page, request.PageSize, totalCount, hasRejectedRows, statusCounts);
+            return new LedgerEntryListResponse(
+                [], request.Page, request.PageSize, totalCount, hasRejectedRows, statusCounts, printStatusCounts);
         }
 
-        var rows = await ApplySorting(baseQuery.FilterByStatus(request.Status), request.SortBy, request.SortDir)
+        var rows = await ApplySorting(
+                baseQuery.FilterByStatus(request.Status).FilterByPrintStatus(request.PrintStatus),
+                request.SortBy,
+                request.SortDir)
             .Skip((int)offset)
             .Take(request.PageSize)
             .Select(e => new LedgerEntrySummaryDto(
@@ -44,19 +49,29 @@ public class GetLedgerEntriesHandler(AppDbContext db)
         var codesByRow = await LoadCodeSummariesAsync(rows.Select(r => r.Id).ToList(), ct);
         var items = rows.Select(row => row with { Codes = codesByRow[row.Id].ToList() }).ToList();
 
-        return new LedgerEntryListResponse(items, request.Page, request.PageSize, totalCount, hasRejectedRows, statusCounts);
+        return new LedgerEntryListResponse(
+            items, request.Page, request.PageSize, totalCount, hasRejectedRows, statusCounts, printStatusCounts);
     }
 
     internal IQueryable<LedgerEntry> BuildOrderedQuery(LedgerEntryListQuery request)
     {
         var baseQuery = BuildBaseQuery(request.Search, request.Mvos, request.Subaccounts);
-        return ApplySorting(baseQuery.FilterByStatus(request.Status), request.SortBy, request.SortDir);
+        return ApplySorting(
+            baseQuery.FilterByStatus(request.Status).FilterByPrintStatus(request.PrintStatus),
+            request.SortBy,
+            request.SortDir);
     }
 
     internal IQueryable<LedgerEntryStatusCounts> BuildStatusCountsQuery(LedgerEntryListQuery request)
     {
         var baseQuery = BuildBaseQuery(request.Search, request.Mvos, request.Subaccounts);
-        return BuildStatusCountsQuery(baseQuery);
+        return BuildStatusCountsQuery(baseQuery.FilterByPrintStatus(request.PrintStatus));
+    }
+
+    internal IQueryable<LedgerEntryPrintStatusCounts> BuildPrintStatusCountsQuery(LedgerEntryListQuery request)
+    {
+        var baseQuery = BuildBaseQuery(request.Search, request.Mvos, request.Subaccounts);
+        return BuildPrintStatusCountsQuery(baseQuery.FilterByStatus(request.Status));
     }
 
     private IQueryable<LedgerEntry> BuildBaseQuery(
@@ -97,6 +112,34 @@ public class GetLedgerEntriesHandler(AppDbContext db)
     {
         var counts = await BuildStatusCountsQuery(baseQuery).FirstOrDefaultAsync(ct);
         return counts ?? new LedgerEntryStatusCounts(0, 0, 0, 0);
+    }
+
+    private static IQueryable<LedgerEntryPrintStatusCounts> BuildPrintStatusCountsQuery(
+        IQueryable<LedgerEntry> baseQuery) =>
+        baseQuery
+            .Select(e => new
+            {
+                HasMvo = e.Mvo != null && e.Mvo.Trim() != "",
+                HasPrintedAsset = e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                    SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo) &&
+                    a.PrintConfirmedAt != null)),
+                HasUnprintedAsset = e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                    SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo) &&
+                    a.PrintConfirmedAt == null))
+            })
+            .GroupBy(_ => 1)
+            .Select(g => new LedgerEntryPrintStatusCounts(
+                g.Count(),
+                g.Sum(x => x.HasMvo && x.HasUnprintedAsset && !x.HasPrintedAsset ? 1 : 0),
+                g.Sum(x => x.HasMvo && x.HasPrintedAsset && x.HasUnprintedAsset ? 1 : 0),
+                g.Sum(x => x.HasMvo && x.HasPrintedAsset && !x.HasUnprintedAsset ? 1 : 0)));
+
+    private static async Task<LedgerEntryPrintStatusCounts> LoadPrintStatusCountsAsync(
+        IQueryable<LedgerEntry> baseQuery,
+        CancellationToken ct)
+    {
+        var counts = await BuildPrintStatusCountsQuery(baseQuery).FirstOrDefaultAsync(ct);
+        return counts ?? new LedgerEntryPrintStatusCounts(0, 0, 0, 0);
     }
 
     private IQueryable<LedgerEntry> ApplySorting(

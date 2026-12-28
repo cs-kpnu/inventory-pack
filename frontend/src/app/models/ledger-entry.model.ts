@@ -32,6 +32,20 @@ export const EMPTY_STATUS_COUNTS: LedgerEntryStatusCounts = {
   registered: 0,
 };
 
+export interface LedgerEntryPrintStatusCounts {
+  all: number;
+  unprinted: number;
+  partial: number;
+  printed: number;
+}
+
+export const EMPTY_PRINT_STATUS_COUNTS: LedgerEntryPrintStatusCounts = {
+  all: 0,
+  unprinted: 0,
+  partial: 0,
+  printed: 0,
+};
+
 export type LedgerSortBy = 'rowNumber' | 'subaccount' | 'name' | 'mvo' | 'quantity';
 export type SortDirection = 'asc' | 'desc';
 
@@ -42,6 +56,7 @@ export interface LedgerEntryListResponse {
   totalCount: number;
   hasRejectedRows: boolean;
   statusCounts: LedgerEntryStatusCounts;
+  printStatusCounts: LedgerEntryPrintStatusCounts;
 }
 
 export interface MvoSummaryDto {
@@ -97,6 +112,7 @@ export interface RegisterAssetsRequest {
 }
 
 export type StatusFilter = 'all' | 'unregistered' | 'partial' | 'registered';
+export type LedgerPrintStatusFilter = 'all' | 'unprinted' | 'partial' | 'printed';
 
 export interface DetailState {
   entry: LedgerEntryDetailDto | null;

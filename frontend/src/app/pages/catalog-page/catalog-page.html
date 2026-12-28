@@ -327,6 +327,58 @@
 
           <div class="border-t border-[#E5E5E5]"></div>
 
+          <!-- Print Status Radio Group -->
+          <div class="space-y-2">
+            <div class="text-xs font-semibold uppercase tracking-wider text-[#525252]">
+              Статус друку
+            </div>
+            <div aria-label="Статус друку" class="space-y-1" role="radiogroup">
+              @for (opt of printStatusOptions; track opt.value) {
+                @let active = ledgerService.printStatus() === opt.value;
+                <button
+                  (click)="ledgerService.setPrintStatus(opt.value)"
+                  (keydown)="onPrintStatusRadioKeydown($event, $index)"
+                  [attr.aria-checked]="active"
+                  [attr.data-print-status-option]="opt.value"
+                  [tabindex]="active ? 0 : -1"
+                  class="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded text-sm cursor-pointer hover:bg-black/[0.03] transition-colors"
+                  role="radio"
+                  type="button"
+                >
+                  <span class="flex items-center gap-2.5 min-w-0">
+                    <span
+                      [class]="
+                        active
+                          ? 'border-[5px] border-[#059669] bg-white'
+                          : 'border border-[#A3A3A3] bg-white'
+                      "
+                      class="w-4 h-4 rounded-full shrink-0"
+                    ></span>
+                    <span
+                      [class]="
+                        active ? 'text-[#171717] font-semibold' : 'text-[#525252]'
+                      "
+                      class="truncate"
+                    >
+                      {{ opt.label }}
+                    </span>
+                  </span>
+                  <span
+                    [class]="
+                      active ? 'text-[#171717] font-semibold' : 'text-[#737373]'
+                    "
+                    class="font-mono text-[13px] shrink-0"
+                    data-print-status-count
+                  >
+                    {{ printStatusCountFor(opt.value) }}
+                  </span>
+                </button>
+              }
+            </div>
+          </div>
+
+          <div class="border-t border-[#E5E5E5]"></div>
+
           <app-multi-select
             (selectedChange)="onMvosChange($event)"
             [loading]="ledgerService.mvosLoading()"
@@ -386,6 +438,9 @@
   }
 
   @if (printDialogOpen()) {
-    <app-asset-print-dialog (dismiss)="closePrintDialog()" />
+    <app-asset-print-dialog
+      (confirmed)="handlePrintConfirmed()"
+      (dismiss)="closePrintDialog()"
+    />
   }
 </app-desktop-only-gate>
