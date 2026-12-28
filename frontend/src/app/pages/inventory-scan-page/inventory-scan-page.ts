@@ -24,6 +24,7 @@ import {
   LucideDownload,
   LucideEllipsis,
   LucideKeyboard,
+  LucideListChecks,
   LucideQrCode,
   LucideRotateCw,
   LucideTriangleAlert,
@@ -50,6 +51,7 @@ import {
   ScanFeedbackBanner,
 } from '../../utils/inventory-scan.util';
 import { InventoryMobileScanFeed } from '../../components/inventory-mobile-scan-feed/inventory-mobile-scan-feed';
+import { InventoryMobileRemainingList } from '../../components/inventory-mobile-remaining-list/inventory-mobile-remaining-list';
 import { InventoryMobileScanToast } from '../../components/inventory-mobile-scan-toast/inventory-mobile-scan-toast';
 import { InventoryMobileSheets } from '../../components/inventory-mobile-sheets/inventory-mobile-sheets';
 import { InventoryDesktopWorkspace } from '../../components/inventory-desktop-workspace/inventory-desktop-workspace';
@@ -70,6 +72,7 @@ export type { MobileScanSheet, ScanFeedbackBanner };
     QrCameraScanner,
     InventoryExportDialog,
     InventoryMobileScanFeed,
+    InventoryMobileRemainingList,
     InventoryMobileScanToast,
     InventoryMobileSheets,
     InventoryDesktopWorkspace,
@@ -79,6 +82,7 @@ export type { MobileScanSheet, ScanFeedbackBanner };
     LucideChevronDown,
     LucideEllipsis,
     LucideKeyboard,
+    LucideListChecks,
     LucideRotateCw,
     LucideCircleCheck,
     LucideDownload,
@@ -124,6 +128,9 @@ export class InventoryScanPage {
   readonly cameraOpen = signal(false);
 
   readonly activeMobileSheet = signal<MobileScanSheet>(null);
+  readonly mobileScansSheetTab = signal<'scans' | 'remaining'>('scans');
+  readonly mobileCompletedTab = signal<'scans' | 'remaining'>('scans');
+  readonly mobileRemainingRefreshVersion = signal<number>(0);
   readonly mobileCameraStopped = signal(false);
   readonly mobileToastVisible = signal(false);
   readonly reticleFlash = signal<ReticleFeedbackTone>(null);
@@ -171,6 +178,11 @@ export class InventoryScanPage {
     return current ? current.scans.length : 0;
   });
 
+  readonly remainingTagsCount = computed(() => {
+    const current = this.session();
+    return current ? Math.max(0, current.registeredInScopeAssets - current.matchedScans) : 0;
+  });
+
   readonly hudScopeSubtitle = computed(() => {
     const current = this.session();
     return current ? formatHudScopeSubtitle(current) : '';
@@ -209,6 +221,8 @@ export class InventoryScanPage {
       this.confirmCompleteOpen.set(false);
       this.exportSession.set(null);
       this.activeMobileSheet.set(null);
+      this.mobileScansSheetTab.set('scans');
+      this.mobileCompletedTab.set('scans');
       this.mobileCameraStopped.set(false);
       this.completeError.set(null);
       this.pollError.set(null);
@@ -273,6 +287,24 @@ export class InventoryScanPage {
 
   openMobileSheet(sheet: Exclude<MobileScanSheet, null>): void {
     this.activeMobileSheet.set(sheet);
+  }
+
+  openMobileScansTab(tab: 'scans' | 'remaining'): void {
+    this.mobileScansSheetTab.set(tab);
+    this.openMobileSheet('scans');
+  }
+
+  setMobileScansSheetTab(tab: 'scans' | 'remaining'): void {
+    this.mobileScansSheetTab.set(tab);
+  }
+
+  setMobileCompletedTab(tab: 'scans' | 'remaining'): void {
+    this.mobileCompletedTab.set(tab);
+  }
+
+  onPrefillManualPayload(payload: string): void {
+    this.manualPayloadInput.set(payload);
+    this.openMobileSheet('manual');
   }
 
   closeMobileSheet(): void {
@@ -601,6 +633,7 @@ export class InventoryScanPage {
       return;
     }
 
+    let matchedIncremented = false;
     this.session.update((current) => {
       if (!current) {
         return current;
@@ -613,6 +646,7 @@ export class InventoryScanPage {
       const isMatched = response.outcome === 'Matched';
       const isForeign =
         response.outcome === 'OutOfScopeMvo' || response.outcome === 'OutOfScopeSubaccount';
+      matchedIncremented = isMatched;
 
       return {
         ...current,
@@ -621,6 +655,9 @@ export class InventoryScanPage {
         scans: [response.scan, ...current.scans],
       };
     });
+    if (matchedIncremented) {
+      this.mobileRemainingRefreshVersion.update((v) => v + 1);
+    }
     this.lastSyncedAt.set(new Date());
   }
 
@@ -701,7 +738,17 @@ export class InventoryScanPage {
             return;
           }
 
+          const previous = this.session();
           this.session.set(detail);
+          if (
+            previous &&
+            previous.id === detail.id &&
+            (previous.matchedScans !== detail.matchedScans ||
+              previous.registeredInScopeAssets !== detail.registeredInScopeAssets ||
+              previous.scans.length !== detail.scans.length)
+          ) {
+            this.mobileRemainingRefreshVersion.update((v) => v + 1);
+          }
           if (detail.status !== 'Open') {
             this.cameraOpen.set(false);
             this.mobileToastVisible.set(false);

@@ -458,7 +458,10 @@ describe('InventoryScanPage', () => {
     expect(el.querySelector('[data-mobile-open-session]')).not.toBeNull();
     expect(el.querySelector('[data-fullscreen-camera]')).not.toBeNull();
     expect(el.querySelector('[data-mobile-progress-pill]')?.textContent).toContain('1/4');
-    expect(el.querySelector('[data-mobile-manual-btn]')?.textContent).toContain('Ввести UA1 вручну');
+    const manualBtn = el.querySelector<HTMLButtonElement>('[data-mobile-manual-btn]');
+    expect(manualBtn?.textContent).toContain('Вручну');
+    expect(manualBtn?.getAttribute('aria-label')).toBe('Ввести UA1 вручну');
+    expect(el.querySelector('[data-mobile-remaining-btn]')?.textContent).toContain('Залишилось');
     expect(el.querySelector('[data-mobile-autoscan-toggle]')).not.toBeNull();
     expect(component.anyMobileSheetOpen()).toBe(false);
 
@@ -820,5 +823,126 @@ describe('InventoryScanPage', () => {
     expect(completedView.querySelector('[data-mobile-scan-filtered-count]')?.textContent).toContain(
       'Показано 1 із 2',
     );
+  });
+
+  it('opens remaining items tab from bottom dock, switches sheet tabs, and prefills manual UA1 payload', () => {
+    const { fixture, component, spies } = setup();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const remainingBtn = el.querySelector<HTMLButtonElement>('[data-mobile-remaining-btn]');
+    expect(remainingBtn).not.toBeNull();
+    expect(remainingBtn?.textContent).toContain('3');
+
+    remainingBtn!.click();
+    fixture.detectChanges();
+
+    expect(component.activeMobileSheet()).toBe('scans');
+    expect(component.mobileScansSheetTab()).toBe('remaining');
+    const sheet = el.querySelector('[data-mobile-scans-sheet]') as HTMLElement;
+    expect(sheet).not.toBeNull();
+    expect(sheet.querySelector('app-inventory-mobile-remaining-list')).not.toBeNull();
+    expect(spies.getSessionItems).toHaveBeenCalledWith('session-1', {
+      status: 'partial',
+      page: 1,
+      pageSize: 100,
+      sortBy: 'name',
+      sortDir: 'asc',
+    });
+
+    // Switch to Скани tab and back to Залишилось
+    sheet.querySelector<HTMLButtonElement>('[data-mobile-sheet-tab="scans"]')!.click();
+    fixture.detectChanges();
+    expect(component.mobileScansSheetTab()).toBe('scans');
+    expect(sheet.querySelector('app-inventory-mobile-scan-feed')).not.toBeNull();
+
+    sheet.querySelector<HTMLButtonElement>('[data-mobile-sheet-tab="remaining"]')!.click();
+    fixture.detectChanges();
+    expect(component.mobileScansSheetTab()).toBe('remaining');
+
+    // Clicking Вручну on remaining item with single unscanned tag prefills manual sheet
+    sheet.querySelector<HTMLButtonElement>('[data-mobile-remaining-manual-btn]')!.click();
+    fixture.detectChanges();
+
+    expect(component.activeMobileSheet()).toBe('manual');
+    expect(component.manualPayloadInput()).toBe('UA1:AAAAAAAABBBBBBBBCCCCCCCCDDDDDDDD');
+    const manualSheet = el.querySelector('[data-mobile-manual-sheet]') as HTMLElement;
+    expect(manualSheet).not.toBeNull();
+    expect(manualSheet.querySelector('input')?.value).toBe('UA1:AAAAAAAABBBBBBBBCCCCCCCCDDDDDDDD');
+  });
+
+  it('increments mobileRemainingRefreshVersion and decrements remainingTagsCount on Matched scan', () => {
+    const { fixture, component, spies } = setup();
+
+    expect(component.remainingTagsCount()).toBe(3);
+    expect(component.mobileRemainingRefreshVersion()).toBe(0);
+
+    // Keep follow-up poll pending so we verify immediate local update before server confirmation
+    const followUpPoll$ = new Subject<InventorySessionDetailDto>();
+    spies.getSession.mockReturnValueOnce(followUpPoll$);
+
+    component.submitScanPayload(validPayload, 'manual');
+    fixture.detectChanges();
+
+    expect(component.remainingTagsCount()).toBe(2);
+    expect(component.mobileRemainingRefreshVersion()).toBe(1);
+
+    // When follow-up poll confirms the exact same counts, no duplicate refreshVersion bump happens
+    followUpPoll$.next({
+      ...baseSession,
+      matchedScans: 2,
+      scans: [
+        {
+          scanId: 'scan-2',
+          assetId: 'asset-2',
+          payload: validPayload,
+          code: '1014002',
+          name: 'Ноутбук Lenovo',
+          registeredForMvo: 'Іванчук М.І.',
+          outcome: 'Matched',
+          scannedByName: 'Оператор',
+          scannedAt: '2026-12-13T10:06:00Z',
+        },
+        existingScan,
+      ],
+    });
+    followUpPoll$.complete();
+    fixture.detectChanges();
+
+    expect(component.remainingTagsCount()).toBe(2);
+    expect(component.mobileRemainingRefreshVersion()).toBe(1);
+  });
+
+  it('switches between Стрічка сканів and Залишилось tabs in Completed mobile view in read-only mode', () => {
+    const { fixture, component, spies } = setup({
+      session: {
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T11:00:00Z',
+      },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    const completedView = el.querySelector('[data-mobile-completed-session]') as HTMLElement;
+    expect(completedView).not.toBeNull();
+    expect(completedView.querySelector('[data-mobile-completed-tab="scans"]')?.textContent).toContain(
+      'Стрічка сканів (1)',
+    );
+    expect(
+      completedView.querySelector('[data-mobile-completed-tab="remaining"]')?.textContent,
+    ).toContain('Залишилось (3)');
+
+    completedView.querySelector<HTMLButtonElement>('[data-mobile-completed-tab="remaining"]')!.click();
+    fixture.detectChanges();
+
+    expect(component.mobileCompletedTab()).toBe('remaining');
+    expect(completedView.querySelector('app-inventory-mobile-remaining-list')).not.toBeNull();
+    expect(spies.getSessionItems).toHaveBeenCalledWith('session-1', {
+      status: 'partial',
+      page: 1,
+      pageSize: 100,
+      sortBy: 'name',
+      sortDir: 'asc',
+    });
+    expect(completedView.querySelectorAll('[data-mobile-remaining-manual-btn]').length).toBe(0);
   });
 });
