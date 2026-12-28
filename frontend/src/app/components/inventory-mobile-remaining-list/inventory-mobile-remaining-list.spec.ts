@@ -175,9 +175,166 @@ describe('InventoryMobileRemainingList', () => {
     expect(rows[1].textContent).toContain('11130009');
     expect(rows[1].textContent).toContain('Петренко О.О.');
 
+    // Status labels are plain text (no pill background) while inventory codes keep subtle mono chips
+    const partialStatusLabel = rows[0].querySelector<HTMLElement>('[data-mobile-remaining-status-label]')!;
+    expect(partialStatusLabel.className).not.toContain('bg-');
+    expect(partialStatusLabel.className).toContain('text-[#171717]');
+    const missingStatusLabel = rows[1].querySelector<HTMLElement>('[data-mobile-remaining-status-label]')!;
+    expect(missingStatusLabel.className).not.toContain('bg-');
+    expect(missingStatusLabel.className).toContain('text-[#525252]');
+    const codeChip = rows[0].querySelector<HTMLElement>('[data-mobile-remaining-code-chip]')!;
+    expect(codeChip.className).toContain('bg-[#F5F5F5]');
+    expect(codeChip.className).toContain('font-mono');
+
     const statusStrip = el.querySelector('[data-mobile-remaining-status-strip]')?.textContent ?? '';
     expect(statusStrip).toContain('Показано 2 із 5 — уточніть пошуком');
     expect(statusStrip).toContain('Ще 3 позицій без QR-міток');
+  });
+
+  it('uses red plain text for Не знайдено on completed sessions (isOpen=false)', () => {
+    const { el } = setup({ isOpen: false });
+    const rows = el.querySelectorAll('[data-mobile-remaining-item]');
+    const missingStatusLabel = rows[1].querySelector<HTMLElement>('[data-mobile-remaining-status-label]')!;
+    expect(missingStatusLabel.className).not.toContain('bg-');
+    expect(missingStatusLabel.className).toContain('text-[#DC2626]');
+  });
+
+  it('supports in-panel filters drawer for status, MVO, subaccount, reset, Escape precedence, and session reset', async () => {
+    const { fixture, component, el, spies } = setup({
+      partialResponse: makeReconciliationResponse({
+        items: [partialItem],
+        totalCount: 1,
+        statusCounts: { all: 5, missing: 1, partial: 1, found: 1, unlabeled: 2 },
+        facets: {
+          mvos: [{ value: 'Іванчук М.І.', count: 1 }],
+          subaccounts: [{ value: '1014', count: 1 }],
+        },
+      }),
+      missingResponse: makeReconciliationResponse({
+        items: [missingItem],
+        totalCount: 1,
+        statusCounts: { all: 5, missing: 1, partial: 1, found: 1, unlabeled: 2 },
+        facets: {
+          mvos: [{ value: 'Петренко О.О.', count: 1 }],
+          subaccounts: [{ value: '1113', count: 1 }],
+        },
+      }),
+    });
+    document.body.appendChild(el);
+
+    try {
+      const filtersBtn = el.querySelector<HTMLButtonElement>('[data-mobile-remaining-filters-btn]')!;
+      expect(filtersBtn).not.toBeNull();
+      expect(filtersBtn.textContent?.trim()).toBe('Фільтри');
+      filtersBtn.focus();
+      filtersBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const panel = el.querySelector<HTMLElement>('[data-mobile-remaining-filters-panel]')!;
+      expect(panel).not.toBeNull();
+      expect(document.activeElement).toBe(panel);
+      expect(panel.querySelector('[data-mobile-remaining-status="all"]')?.textContent).toContain('2');
+      expect(panel.querySelector('[data-mobile-remaining-status="missing"]')?.textContent).toContain('1');
+      expect(panel.querySelector('[data-mobile-remaining-status="partial"]')?.textContent).toContain('1');
+      expect(panel.querySelector('[data-mobile-remaining-filters-apply]')?.textContent?.trim()).toBe('Показати (2)');
+      expect(component.mvoOptions()).toEqual([
+        { value: 'Іванчук М.І.', label: 'Іванчук М.І.', count: 1 },
+        { value: 'Петренко О.О.', label: 'Петренко О.О.', count: 1 },
+      ]);
+
+      // Selecting 'missing' fetches only status: 'missing'
+      spies.getSessionItems.mockClear();
+      panel.querySelector<HTMLButtonElement>('[data-mobile-remaining-status="missing"]')!.click();
+      fixture.detectChanges();
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(1);
+      expect(spies.getSessionItems).toHaveBeenCalledWith('session-1', {
+        status: 'missing',
+        page: 1,
+        pageSize: 100,
+        sortBy: 'name',
+        sortDir: 'asc',
+      });
+      expect(filtersBtn.textContent?.replace(/\s+/g, ' ').trim()).toBe('Фільтри (1)');
+      expect(panel.querySelector('[data-mobile-remaining-filters-apply]')?.textContent?.trim()).toBe('Показати (1)');
+
+      // Filtering MVO & Subaccount passes arrays to API and keeps selected facets visible with count 0
+      spies.getSessionItems.mockClear();
+      component.setMvoFilter(['Іванчук М.І.']);
+      component.setSubaccountFilter(['1113']);
+      fixture.detectChanges();
+      expect(spies.getSessionItems).toHaveBeenLastCalledWith('session-1', {
+        status: 'missing',
+        mvo: ['Іванчук М.І.'],
+        subaccount: ['1113'],
+        page: 1,
+        pageSize: 100,
+        sortBy: 'name',
+        sortDir: 'asc',
+      });
+      expect(filtersBtn.textContent?.replace(/\s+/g, ' ').trim()).toBe('Фільтри (3)');
+      expect(component.mvoOptions().find((o) => o.value === 'Іванчук М.І.')?.count).toBe(0);
+
+      // Escape inside open MultiSelect closes only dropdown; second Escape closes panel and restores focus
+      const mvoInput = panel.querySelector<HTMLInputElement>(
+        '[data-mobile-remaining-filter-mvo] input[type="text"]',
+      )!;
+      mvoInput.focus();
+      fixture.detectChanges();
+      expect(panel.querySelector('[data-mobile-remaining-filter-mvo] [data-ms-panel]')).not.toBeNull();
+      mvoInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(panel.querySelector('[data-mobile-remaining-filter-mvo] [data-ms-panel]')).toBeNull();
+      expect(component.filtersOpen()).toBe(true);
+
+      const escEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      const docSpy = vi.fn();
+      document.addEventListener('keydown', docSpy);
+      try {
+        mvoInput.dispatchEvent(escEvent);
+        fixture.detectChanges();
+        expect(docSpy).not.toHaveBeenCalled();
+      } finally {
+        document.removeEventListener('keydown', docSpy);
+      }
+      expect(component.filtersOpen()).toBe(false);
+      expect(document.activeElement).toBe(filtersBtn);
+
+      // Background refreshVersion preserves active filters silently
+      spies.getSessionItems.mockClear();
+      fixture.componentRef.setInput('refreshVersion', 1);
+      fixture.detectChanges();
+      expect(spies.getSessionItems).toHaveBeenCalledWith('session-1', {
+        status: 'missing',
+        mvo: ['Іванчук М.І.'],
+        subaccount: ['1113'],
+        page: 1,
+        pageSize: 100,
+        sortBy: 'name',
+        sortDir: 'asc',
+      });
+
+      // Reset clears all filters
+      component.openFilters();
+      fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[data-mobile-remaining-filters-reset]')!.click();
+      fixture.detectChanges();
+      expect(component.activeFilterCount()).toBe(0);
+      expect(component.statusFilter()).toBe('all');
+
+      // Changing sessionId resets filters and closes panel
+      component.setStatusFilter('partial');
+      fixture.componentRef.setInput('sessionId', 'session-2');
+      fixture.detectChanges();
+      expect(component.filtersOpen()).toBe(false);
+      expect(component.statusFilter()).toBe('all');
+      expect(component.selectedMvos()).toEqual([]);
+      expect(component.selectedSubaccounts()).toEqual([]);
+    } finally {
+      el.remove();
+    }
   });
 
   it('shows all-found empty state when there are no remaining items and no search query', () => {

@@ -1,13 +1,17 @@
 import {
+  afterNextRender,
   Component,
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   output,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -25,23 +29,29 @@ import {
   timer,
 } from 'rxjs';
 import {
+  LucideArrowLeft,
   LucideChevronDown,
   LucideChevronUp,
   LucideCircleCheck,
+  LucideFilter,
   LucideKeyboard,
   LucideRefreshCw,
   LucideSearch,
   LucideX,
 } from '@lucide/angular';
 import {
+  InventoryFacetOptionDto,
   InventoryItemTagDto,
   InventoryItemTagsResponse,
   InventoryItemTagsState,
   InventoryReconciliationItemDto,
+  InventoryReconciliationListResponse,
   InventorySessionItemsQuery,
 } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ToastService } from '../../services/toast.service';
+import { MultiSelect, MultiSelectOption } from '../multi-select/multi-select';
+import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 
 const PAGE_SIZE = 100;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -56,9 +66,14 @@ interface TagCountSnapshot {
   scannedTagCount: number;
 }
 
+export type RemainingStatusFilter = 'all' | 'missing' | 'partial';
+
 interface LoadRequest {
   sessionId: string;
   search: string;
+  status: RemainingStatusFilter;
+  mvos: readonly string[];
+  subaccounts: readonly string[];
   silent: boolean;
 }
 
@@ -67,13 +82,69 @@ interface SearchEvent {
   immediate: boolean;
 }
 
+interface LoadResultPayload {
+  partial: InventoryReconciliationListResponse | null;
+  missing: InventoryReconciliationListResponse | null;
+}
+
+function combineFacetOptions(
+  first: readonly InventoryFacetOptionDto[],
+  second: readonly InventoryFacetOptionDto[],
+  sortMode: 'alpha' | 'numeric',
+): MultiSelectOption[] {
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const group of [first, second]) {
+    for (const opt of group) {
+      const value = opt.value.trim();
+      if (!value) {
+        continue;
+      }
+      const key = value.toLowerCase();
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += opt.count;
+      } else {
+        counts.set(key, { label: value, count: opt.count });
+      }
+    }
+  }
+  return [...counts.values()]
+    .sort((a, b) =>
+      a.label.localeCompare(b.label, 'uk', {
+        numeric: sortMode === 'numeric',
+        sensitivity: 'base',
+      }),
+    )
+    .map((entry) => ({ value: entry.label, label: entry.label, count: entry.count }));
+}
+
+function normalizeFilterValues(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  return result;
+}
+
 @Component({
   selector: 'app-inventory-mobile-remaining-list',
   imports: [
     CommonModule,
+    MultiSelect,
+    LucideArrowLeft,
     LucideChevronDown,
     LucideChevronUp,
     LucideCircleCheck,
+    LucideFilter,
     LucideKeyboard,
     LucideRefreshCw,
     LucideSearch,
@@ -81,13 +152,18 @@ interface SearchEvent {
   ],
   templateUrl: './inventory-mobile-remaining-list.html',
   host: {
-    class: 'flex flex-col flex-1 min-h-0 overflow-hidden bg-white',
+    class: 'relative flex flex-col flex-1 min-h-0 overflow-hidden bg-white',
   },
 })
 export class InventoryMobileRemainingList {
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly toastService = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  private readonly filtersBtn = viewChild<ElementRef<HTMLButtonElement>>('filtersBtn');
+  private readonly filtersDrawerEl = viewChild<ElementRef<HTMLElement>>('filtersDrawerEl');
 
   readonly sessionId = input.required<string>();
   readonly isOpen = input<boolean>(true);
@@ -96,9 +172,17 @@ export class InventoryMobileRemainingList {
   readonly prefillManualPayload = output<string>();
 
   readonly searchQuery = signal<string>('');
+  readonly filtersOpen = signal<boolean>(false);
+  readonly statusFilter = signal<RemainingStatusFilter>('all');
+  readonly selectedMvos = signal<string[]>([]);
+  readonly selectedSubaccounts = signal<string[]>([]);
   readonly items = signal<readonly InventoryReconciliationItemDto[]>([]);
   readonly totalRemainingItems = signal<number>(0);
+  readonly missingCount = signal<number>(0);
+  readonly partialCount = signal<number>(0);
   readonly unlabeledCount = signal<number>(0);
+  private readonly rawMvoFacets = signal<readonly MultiSelectOption[]>([]);
+  private readonly rawSubaccountFacets = signal<readonly MultiSelectOption[]>([]);
   readonly loading = signal<boolean>(false);
   readonly hasLoadedOnce = signal<boolean>(false);
   readonly error = signal<string | null>(null);
@@ -107,6 +191,29 @@ export class InventoryMobileRemainingList {
   readonly tagsByEntryId = signal<ReadonlyMap<string, InventoryItemTagsState>>(new Map());
 
   readonly normalizedQuery = computed(() => this.searchQuery().trim());
+  readonly activeFilterCount = computed(
+    () =>
+      (this.statusFilter() !== 'all' ? 1 : 0) +
+      this.selectedMvos().length +
+      this.selectedSubaccounts().length,
+  );
+  readonly statusFilterOptions = computed<
+    ReadonlyArray<{ value: RemainingStatusFilter; label: string; count: number }>
+  >(() => [
+    {
+      value: 'all',
+      label: 'Усі залишкові',
+      count: this.missingCount() + this.partialCount(),
+    },
+    { value: 'missing', label: 'Не знайдено', count: this.missingCount() },
+    { value: 'partial', label: 'Частково', count: this.partialCount() },
+  ]);
+  readonly mvoOptions = computed<MultiSelectOption[]>(() =>
+    mergeSelectedFacetOptions(this.rawMvoFacets(), this.selectedMvos(), 'alpha'),
+  );
+  readonly subaccountOptions = computed<MultiSelectOption[]>(() =>
+    mergeSelectedFacetOptions(this.rawSubaccountFacets(), this.selectedSubaccounts(), 'numeric'),
+  );
   readonly hasTruncatedItems = computed(() => this.items().length < this.totalRemainingItems());
   readonly showStatusStrip = computed(
     () => this.hasLoadedOnce() && (this.unlabeledCount() > 0 || this.hasTruncatedItems()),
@@ -122,10 +229,12 @@ export class InventoryMobileRemainingList {
   private activeSessionId: string | null = null;
   private lastRefreshVersion = 0;
   private lastDispatchedSearch: string | null = '';
+  private filtersReturnFocus: HTMLElement | null = null;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.cancelAllTagSubscriptions();
+      this.filtersReturnFocus = null;
     });
 
     this.searchInput$
@@ -150,7 +259,7 @@ export class InventoryMobileRemainingList {
 
     this.loadTrigger$
       .pipe(
-        switchMap(({ sessionId, search, silent }) => {
+        switchMap(({ sessionId, search, status, mvos, subaccounts, silent }) => {
           if (!silent) {
             this.loading.set(true);
             this.error.set(null);
@@ -162,18 +271,31 @@ export class InventoryMobileRemainingList {
             sortBy: 'name',
             sortDir: 'asc',
             ...(search ? { search } : {}),
+            ...(mvos.length > 0 ? { mvo: mvos } : {}),
+            ...(subaccounts.length > 0 ? { subaccount: subaccounts } : {}),
           };
 
-          return forkJoin({
-            partial: this.inventoryApi.getSessionItems(sessionId, {
-              ...baseQuery,
-              status: 'partial',
-            }),
-            missing: this.inventoryApi.getSessionItems(sessionId, {
-              ...baseQuery,
-              status: 'missing',
-            }),
-          }).pipe(
+          const request$ =
+            status === 'partial'
+              ? this.inventoryApi
+                  .getSessionItems(sessionId, { ...baseQuery, status: 'partial' })
+                  .pipe(map((partial): LoadResultPayload => ({ partial, missing: null })))
+              : status === 'missing'
+                ? this.inventoryApi
+                    .getSessionItems(sessionId, { ...baseQuery, status: 'missing' })
+                    .pipe(map((missing): LoadResultPayload => ({ partial: null, missing })))
+                : forkJoin({
+                    partial: this.inventoryApi.getSessionItems(sessionId, {
+                      ...baseQuery,
+                      status: 'partial',
+                    }),
+                    missing: this.inventoryApi.getSessionItems(sessionId, {
+                      ...baseQuery,
+                      status: 'missing',
+                    }),
+                  });
+
+          return request$.pipe(
             catchError((err: unknown) => {
               if (this.sessionId() === sessionId) {
                 if (err instanceof HttpErrorResponse && err.status === 401) {
@@ -213,20 +335,41 @@ export class InventoryMobileRemainingList {
           return;
         }
 
-        const seen = new Set(response.partial.items.map((item) => item.ledgerEntryId));
-        const uniqueMissing = response.missing.items.filter(
-          (item) => !seen.has(item.ledgerEntryId),
-        );
-        const duplicateCount = response.missing.items.length - uniqueMissing.length;
-        const combined = [...response.partial.items, ...uniqueMissing];
+        const partial = response.partial;
+        const missing = response.missing;
+        const partialItems = partial?.items ?? [];
+        const missingItems = missing?.items ?? [];
+
+        const seen = new Set(partialItems.map((item) => item.ledgerEntryId));
+        const uniqueMissing = missingItems.filter((item) => !seen.has(item.ledgerEntryId));
+        const duplicateCount = missingItems.length - uniqueMissing.length;
+        const combined = [...partialItems, ...uniqueMissing];
+
         this.items.set(combined);
         this.totalRemainingItems.set(
           Math.max(
             combined.length,
-            response.partial.totalCount + response.missing.totalCount - duplicateCount,
+            (partial?.totalCount ?? 0) + (missing?.totalCount ?? 0) - duplicateCount,
           ),
         );
-        this.unlabeledCount.set(response.missing.statusCounts.unlabeled);
+        const counts = missing?.statusCounts ?? partial?.statusCounts;
+        this.missingCount.set(counts?.missing ?? 0);
+        this.partialCount.set(counts?.partial ?? 0);
+        this.unlabeledCount.set(counts?.unlabeled ?? 0);
+        this.rawMvoFacets.set(
+          combineFacetOptions(
+            partial?.facets?.mvos ?? [],
+            missing?.facets?.mvos ?? [],
+            'alpha',
+          ),
+        );
+        this.rawSubaccountFacets.set(
+          combineFacetOptions(
+            partial?.facets?.subaccounts ?? [],
+            missing?.facets?.subaccounts ?? [],
+            'numeric',
+          ),
+        );
         this.hasLoadedOnce.set(true);
         this.loading.set(false);
         this.error.set(null);
@@ -267,6 +410,152 @@ export class InventoryMobileRemainingList {
     this.searchQuery.set('');
     this.cancelPendingSearch$.next();
     this.searchInput$.next({ query: '', immediate: true });
+  }
+
+  openFilters(): void {
+    this.filtersReturnFocus =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : (this.filtersBtn()?.nativeElement ?? null);
+    this.filtersOpen.set(true);
+
+    afterNextRender(
+      () => {
+        this.filtersDrawerEl()?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  closeFilters(): void {
+    this.filtersOpen.set(false);
+    const target = this.filtersReturnFocus;
+    this.filtersReturnFocus = null;
+    if (target && target.isConnected) {
+      target.focus();
+    }
+  }
+
+  setStatusFilter(status: RemainingStatusFilter): void {
+    if (this.statusFilter() === status) {
+      return;
+    }
+    this.statusFilter.set(status);
+    this.cancelPendingSearch$.next();
+    this.triggerLoad(false, this.searchQuery().trim());
+  }
+
+  onStatusRadioKeydown(event: KeyboardEvent, index: number): void {
+    const options = this.statusFilterOptions();
+    const count = options.length;
+    if (count === 0) {
+      return;
+    }
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % count;
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + count) % count;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = count - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const nextOption = options[nextIndex];
+    this.setStatusFilter(nextOption.value);
+    this.hostEl.nativeElement
+      .querySelector<HTMLButtonElement>(`[data-mobile-remaining-status="${nextOption.value}"]`)
+      ?.focus();
+  }
+
+  setMvoFilter(values: string[]): void {
+    this.selectedMvos.set(normalizeFilterValues(values));
+    this.cancelPendingSearch$.next();
+    this.triggerLoad(false, this.searchQuery().trim());
+  }
+
+  setSubaccountFilter(values: string[]): void {
+    this.selectedSubaccounts.set(normalizeFilterValues(values));
+    this.cancelPendingSearch$.next();
+    this.triggerLoad(false, this.searchQuery().trim());
+  }
+
+  resetFilters(): void {
+    this.statusFilter.set('all');
+    this.selectedMvos.set([]);
+    this.selectedSubaccounts.set([]);
+    this.cancelPendingSearch$.next();
+    this.triggerLoad(false, this.searchQuery().trim());
+  }
+
+  resetFiltersAndSearch(): void {
+    this.searchQuery.set('');
+    this.statusFilter.set('all');
+    this.selectedMvos.set([]);
+    this.selectedSubaccounts.set([]);
+    this.cancelPendingSearch$.next();
+    this.triggerLoad(false, '');
+  }
+
+  onFiltersDrawerKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeFilters();
+      return;
+    }
+    event.stopPropagation();
+    if (event.key !== 'Tab') {
+      return;
+    }
+    const dialog = this.filtersDrawerEl()?.nativeElement;
+    if (!dialog) {
+      return;
+    }
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button, input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      ),
+    )
+      .filter(
+        (el) => !(el as HTMLButtonElement | HTMLInputElement).disabled && !el.closest('[inert]'),
+      )
+      .sort((a, b) =>
+        a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      );
+    if (focusable.length === 0) {
+      event.preventDefault();
+      dialog.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (event.shiftKey) {
+      if (!active || active === first || active === dialog || !dialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !dialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  onFiltersBodyFocusIn(event: FocusEvent): void {
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      target.matches('input, select, textarea') &&
+      typeof target.scrollIntoView === 'function'
+    ) {
+      target.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   retryLoad(): void {
@@ -476,7 +765,14 @@ export class InventoryMobileRemainingList {
       return;
     }
     this.lastDispatchedSearch = search;
-    this.loadTrigger$.next({ sessionId: id, search, silent });
+    this.loadTrigger$.next({
+      sessionId: id,
+      search,
+      status: this.statusFilter(),
+      mvos: this.selectedMvos(),
+      subaccounts: this.selectedSubaccounts(),
+      silent,
+    });
   }
 
   private resetForSession(): void {
@@ -484,6 +780,15 @@ export class InventoryMobileRemainingList {
     this.cancelAllTagSubscriptions();
     this.tagSnapshotByEntryId.clear();
     this.searchQuery.set('');
+    this.filtersOpen.set(false);
+    this.filtersReturnFocus = null;
+    this.statusFilter.set('all');
+    this.selectedMvos.set([]);
+    this.selectedSubaccounts.set([]);
+    this.rawMvoFacets.set([]);
+    this.rawSubaccountFacets.set([]);
+    this.missingCount.set(0);
+    this.partialCount.set(0);
     this.lastDispatchedSearch = '';
     this.items.set([]);
     this.totalRemainingItems.set(0);
