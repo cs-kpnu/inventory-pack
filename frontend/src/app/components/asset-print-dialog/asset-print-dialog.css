@@ -68,7 +68,14 @@ input.no-spin {
   display: table-header-group;
 }
 .checklist-number {
-  width: 6mm;
+  width: 11mm;
+}
+.checklist-document th.checklist-number,
+.checklist-document td.checklist-number {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-variant-numeric: tabular-nums;
 }
 .checklist-check {
   width: 7mm;

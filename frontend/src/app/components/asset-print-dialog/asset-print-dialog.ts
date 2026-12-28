@@ -23,6 +23,7 @@ import {
   LucideSlidersHorizontal,
   LucideX,
 } from '@lucide/angular';
+import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { PrintableLabelItem } from '../../models/printable-label.model';
 import { AssetPrintService } from '../../services/asset-print.service';
 
@@ -33,6 +34,7 @@ const MAX_TWO_COLUMN_WIDTH_MM = 80;
 @Component({
   selector: 'app-asset-print-dialog',
   imports: [
+    BackdropDismissDirective,
     DatePipe,
     LucideCheck,
     LucideFileText,

@@ -115,9 +115,23 @@ export class CatalogPage {
     source: () => this.selectionService.hasSelection() && !this.ledgerService.isCatalogEmpty(),
     computation: () => false,
   });
-  readonly contextMenuPos = linkedSignal<boolean, { x: number; y: number } | null>({
-    source: () => this.ledgerService.isCatalogEmpty() || this.ledgerService.error() !== null,
-    computation: () => null,
+  readonly contextMenuPos = linkedSignal<
+    { reset: boolean; hasActiveContext: boolean },
+    { x: number; y: number } | null
+  >({
+    source: () => ({
+      reset: this.ledgerService.isCatalogEmpty() || this.ledgerService.error() !== null,
+      hasActiveContext: this.selectionService.hasSelection() || this.loadingSelectedAssets(),
+    }),
+    computation: (current, previous) => {
+      if (current.reset) {
+        return null;
+      }
+      if (previous?.source.hasActiveContext && !current.hasActiveContext) {
+        return null;
+      }
+      return previous?.value ?? null;
+    },
   });
   readonly registrationDialogOpen = signal(false);
   readonly printDialogOpen = signal(false);

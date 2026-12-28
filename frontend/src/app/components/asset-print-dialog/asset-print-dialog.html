@@ -1,11 +1,11 @@
 <!-- Modal Overlay & Dialog for Screen -->
 <div
-  (click)="requestDismiss()"
+  (backdropDismiss)="requestDismiss()"
+  appBackdropDismiss
   class="print-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fade-in"
 >
   <section
     #dialogEl
-    (click)="$event.stopPropagation()"
     (keydown)="onDialogKeydown($event)"
     aria-labelledby="print-dialog-title"
     aria-modal="true"
@@ -22,9 +22,10 @@
           Друк QR-етикеток
         </h2>
         <span
-          class="shrink-0 whitespace-nowrap rounded border border-[#E5E5E5] bg-[#F5F5F5] px-2 py-0.5 font-mono text-xs font-semibold text-[#525252]"
+          class="inline-flex min-w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[#E5E5E5] bg-[#F5F5F5] px-2.5 py-0.5 text-xs font-semibold leading-normal text-[#525252]"
+          data-print-label-count
         >
-          {{ preparedLabels().length }} шт
+          <span class="font-mono tabular-nums">{{ preparedLabels().length }}</span>{{ ' ' }}<span>шт</span>
         </span>
       </div>
 
@@ -431,7 +432,7 @@
       <tbody>
         @for (item of outputLabels(); track item.assetId; let index = $index) {
           <tr>
-            <td>{{ index + 1 }}</td><td></td>
+            <td class="checklist-number">{{ index + 1 }}</td><td></td>
             <td>{{ item.code }}</td><td>{{ item.name }}</td>
             <td>{{ item.registeredForMvo || '—' }}</td>
             <td class="checklist-payload">{{ item.payload }}</td>

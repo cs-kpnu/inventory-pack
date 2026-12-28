@@ -35,6 +35,7 @@ export class LoginPage implements OnInit {
   private readonly googleButtonHost = viewChild<ElementRef<HTMLDivElement>>('googleButtonHost');
 
   readonly loadingConfig = signal(true);
+  readonly configLoadError = signal(false);
   readonly signingIn = signal(false);
   readonly googleClientId = signal<string | null>(null);
   readonly devBypassActive = signal(false);
@@ -90,6 +91,21 @@ export class LoginPage implements OnInit {
   }
 
   ngOnInit(): void {
+    this.loadConfig();
+  }
+
+  retryLoadConfig(): void {
+    if (this.loadingConfig()) {
+      return;
+    }
+    this.loadConfig();
+  }
+
+  private loadConfig(): void {
+    this.loadingConfig.set(true);
+    this.configLoadError.set(false);
+    this.errorMessage.set(null);
+
     this.authService
       .getConfig()
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -97,15 +113,25 @@ export class LoginPage implements OnInit {
         next: (config) => {
           this.googleClientId.set(config.googleClientId);
           this.devBypassActive.set(config.devBypassActive);
+          this.configLoadError.set(false);
           this.loadingConfig.set(false);
 
           if (!config.devBypassActive) {
             void this.redirectIfAlreadyAuthenticated();
           }
         },
-        error: () => {
+        error: (error: unknown) => {
+          const isNetworkError =
+            (error as { status?: unknown } | null)?.status === 0 ||
+            (typeof navigator !== 'undefined' && navigator.onLine === false);
+
+          this.configLoadError.set(true);
           this.loadingConfig.set(false);
-          this.errorMessage.set('Не вдалося отримати конфігурацію входу із сервера.');
+          this.errorMessage.set(
+            isNetworkError
+              ? 'Немає з’єднання із сервером. Перевірте підключення до інтернету та спробуйте ще раз.'
+              : 'Не вдалося отримати конфігурацію входу із сервера.',
+          );
         },
       });
   }

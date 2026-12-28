@@ -1,10 +1,10 @@
 <div
-  (click)="requestDismiss()"
+  (backdropDismiss)="requestDismiss()"
+  appBackdropDismiss
   class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden animate-fade-in"
 >
   <section
     #dialogEl
-    (click)="$event.stopPropagation()"
     (keydown)="onDialogKeydown($event)"
     aria-describedby="registration-dialog-subtitle"
     aria-labelledby="registration-dialog-title"

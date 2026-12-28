@@ -1,6 +1,7 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { LoginPage } from './login-page';
 import { AuthService } from '../../services/auth.service';
@@ -179,5 +180,117 @@ describe('LoginPage mobile Google Sign-In button', () => {
     });
     await component.continueWithDevBypass();
     expect(navSpy).toHaveBeenLastCalledWith('/catalog', { replaceUrl: true });
+  });
+
+  it('shows offline error and retry button without GOOGLE_CLIENT_ID warning when getConfig fails with status 0', async () => {
+    const initialize = vi.fn();
+    const renderButton = vi.fn((parent: HTMLElement) => {
+      const marker = document.createElement('div');
+      marker.className = 'gsi-mock-btn';
+      parent.appendChild(marker);
+    });
+    window.google = {
+      accounts: {
+        id: {
+          initialize,
+          renderButton,
+          disableAutoSelect: vi.fn(),
+        },
+      },
+    };
+
+    const getConfig = vi
+      .fn()
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })))
+      .mockReturnValueOnce(
+        of({
+          googleClientId: 'recovered-client-id.apps.googleusercontent.com',
+          devBypassActive: false,
+        }),
+      );
+
+    TestBed.configureTestingModule({
+      imports: [LoginPage],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: {
+            getConfig,
+            ensureLoaded: vi.fn().mockResolvedValue(null),
+            loadSession: vi.fn().mockResolvedValue(null),
+            loginWithGoogle: vi.fn(),
+          },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(LoginPage);
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain(
+      'Немає з’єднання із сервером. Перевірте підключення до інтернету та спробуйте ще раз.',
+    );
+    expect(el.textContent).not.toContain('GOOGLE_CLIENT_ID не задано');
+
+    const retryBtn = el.querySelector<HTMLButtonElement>('[data-retry-config]');
+    expect(retryBtn).not.toBeNull();
+    retryBtn!.click();
+    fixture.detectChanges();
+    await Promise.resolve();
+
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.configLoadError()).toBe(false);
+    expect(fixture.componentInstance.googleClientId()).toBe(
+      'recovered-client-id.apps.googleusercontent.com',
+    );
+    expect(initialize).toHaveBeenCalledTimes(1);
+    expect(renderButton).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('[data-retry-config]')).toBeNull();
+  });
+
+  it('shows server config error without GOOGLE_CLIENT_ID warning on HTTP 500, and shows warning only when googleClientId is empty on success', () => {
+    const getConfig = vi
+      .fn()
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+      .mockReturnValueOnce(
+        of({
+          googleClientId: null,
+          devBypassActive: false,
+        }),
+      );
+
+    TestBed.configureTestingModule({
+      imports: [LoginPage],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: {
+            getConfig,
+            ensureLoaded: vi.fn().mockResolvedValue(null),
+            loadSession: vi.fn().mockResolvedValue(null),
+            loginWithGoogle: vi.fn(),
+          },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(LoginPage);
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Не вдалося отримати конфігурацію входу із сервера.');
+    expect(el.textContent).not.toContain('GOOGLE_CLIENT_ID не задано');
+
+    el.querySelector<HTMLButtonElement>('[data-retry-config]')!.click();
+    fixture.detectChanges();
+
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.configLoadError()).toBe(false);
+    expect(el.textContent).toContain('GOOGLE_CLIENT_ID');
+    expect(el.textContent).toContain('не задано');
+    expect(el.querySelector('[data-retry-config]')).toBeNull();
   });
 });

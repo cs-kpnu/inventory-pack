@@ -22,6 +22,7 @@ import {
 } from '@lucide/angular';
 import { InventorySessionDetailDto } from '../../models/inventory.model';
 import { MobileScanSheet } from '../../utils/inventory-scan.util';
+import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
 import { InventoryMobileScanFeed } from '../inventory-mobile-scan-feed/inventory-mobile-scan-feed';
 import { InventoryMobileRemainingList } from '../inventory-mobile-remaining-list/inventory-mobile-remaining-list';
@@ -30,6 +31,7 @@ import { InventoryMobileRemainingList } from '../inventory-mobile-remaining-list
   selector: 'app-inventory-mobile-sheets',
   imports: [
     CommonModule,
+    BackdropDismissDirective,
     SheetSwipeDismissDirective,
     InventoryMobileScanFeed,
     InventoryMobileRemainingList,

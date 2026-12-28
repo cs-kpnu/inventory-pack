@@ -1,9 +1,9 @@
 <div
-  (click)="requestDismiss()"
+  (backdropDismiss)="requestDismiss()"
+  appBackdropDismiss
   class="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/50 md:bg-black/40 p-0 md:p-4 animate-fade-in"
 >
   <section
-    (click)="$event.stopPropagation()"
     (sheetDismiss)="requestDismiss()"
     [sheetSwipeDisabled]="downloading()"
     appSheetSwipeDismiss

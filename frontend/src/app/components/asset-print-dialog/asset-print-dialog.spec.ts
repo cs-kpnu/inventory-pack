@@ -299,6 +299,37 @@ describe('AssetPrintDialog', () => {
     expect(el.querySelector('[role="status"]')?.textContent).toContain('Позначку друку збережено');
   });
 
+  it('ignores backdrop click after mousedown inside dialog and marks checklist numbers with checklist-number class', async () => {
+    const { fixture, host, el } = await setup();
+
+    const countBadge = el.querySelector<HTMLElement>('[data-print-label-count]');
+    expect(countBadge).not.toBeNull();
+    expect(countBadge!.textContent?.replace(/\s+/g, ' ').trim()).toBe('2 шт');
+    expect(countBadge!.className).toContain('min-w-fit');
+    expect(countBadge!.className).toContain('px-2.5');
+    expect(countBadge!.querySelector('.font-mono.tabular-nums')?.textContent?.trim()).toBe('2');
+
+    const checklistNumCells = el.querySelectorAll<HTMLElement>(
+      '#checklist-print-output tbody tr td.checklist-number',
+    );
+    expect(checklistNumCells.length).toBe(2);
+    expect(checklistNumCells[0].textContent?.trim()).toBe('1');
+    expect(checklistNumCells[1].textContent?.trim()).toBe('2');
+
+    const backdrop = el.querySelector<HTMLElement>('.print-dialog-backdrop')!;
+    const dialog = el.querySelector<HTMLElement>('[role="dialog"]')!;
+
+    dialog.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    backdrop.click();
+    fixture.detectChanges();
+    expect(host.dismissCount).toBe(0);
+
+    backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    backdrop.click();
+    fixture.detectChanges();
+    expect(host.dismissCount).toBe(1);
+  });
+
   it('stops immediate Escape propagation on document, traps Tab/Shift+Tab, and contains ArrowDown', async () => {
     vi.spyOn(window, 'print').mockImplementation(() => {});
     const { fixture, host, el, findButton } = await setup();

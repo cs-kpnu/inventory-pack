@@ -1301,4 +1301,37 @@ describe('CatalogPage', () => {
     expect(selection.selectedAssetCount()).toBe(0);
     expect(selection.isRowChecked(rowB)).toBe(true);
   });
+
+  it('auto-closes floating context menu when the last selected row checkbox is unchecked', () => {
+    const { fixture, entries$ } = setupPage(adminUser);
+    const first = makeEntry({ id: 'entry-1', sourceRowNumber: 1 });
+    const second = makeEntry({ id: 'entry-2', sourceRowNumber: 2 });
+    entries$.next(makeResponse([first, second], { totalCount: 2 }));
+    fixture.detectChanges();
+
+    const selection = TestBed.inject(LedgerSelectionService);
+    selection.setRowChecked(first, true);
+    selection.setRowChecked(second, true);
+    fixture.detectChanges();
+
+    const row1 = fixture.nativeElement.querySelector('[data-ledger-row="entry-1"]') as HTMLElement;
+    row1.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 120, clientY: 160, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(fixture.componentInstance.contextMenuPos()).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-floating-context-menu]')).not.toBeNull();
+
+    // Unchecking one of two rows keeps menu open
+    selection.setRowChecked(first, false);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.contextMenuPos()).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-floating-context-menu]')).not.toBeNull();
+
+    // Unchecking the last selected row closes floating context menu immediately
+    selection.setRowChecked(second, false);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.contextMenuPos()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-floating-context-menu]')).toBeNull();
+  });
 });

@@ -306,13 +306,13 @@
 
   @if (showShellHeader() && logoutModalOpen() && authService.currentUser(); as user) {
     <div
-      (click)="cancelLogout()"
+      (backdropDismiss)="cancelLogout()"
+      appBackdropDismiss
       class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden animate-fade-in"
       data-logout-backdrop
     >
       <div
         #logoutDialog
-        (click)="$event.stopPropagation()"
         (keydown.tab)="onLogoutDialogTab($event)"
         (keydown.shift.tab)="onLogoutDialogTab($event)"
         aria-describedby="logout-dialog-description"
@@ -372,12 +372,12 @@
     } @error {
       @if (assetImportService.uploadModalOpen()) {
         <div
-          (click)="assetImportService.closeUploadModal()"
+          (backdropDismiss)="assetImportService.closeUploadModal()"
+          appBackdropDismiss
           class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden animate-fade-in"
           data-import-error-dialog
         >
           <div
-            (click)="$event.stopPropagation()"
             aria-labelledby="import-modal-error-title"
             aria-modal="true"
             class="w-full max-w-sm rounded-md border border-[#E5E5E5] bg-white p-5 shadow-2xl space-y-3"

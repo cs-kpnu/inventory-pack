@@ -23,19 +23,14 @@ describe('InventoryDetailContextMenu', () => {
     return fixture;
   }
 
-  it('renders Level 1 ledgerEntry actions with real catalog anchor, expand/collapse toggle, and keyboard nav', async () => {
+  it('renders Level 1 ledgerEntry actions with real catalog anchor and keyboard nav without expand/collapse item', async () => {
     const fixture = setup({
       kind: 'ledgerEntry',
-      ledgerEntryId: 'entry-1',
       code: '10140001',
-      expanded: false,
-      expandable: true,
     });
     const copySpy = vi.fn();
-    const toggleSpy = vi.fn();
     const closeSpy = vi.fn();
     fixture.componentInstance.copyCode.subscribe(copySpy);
-    fixture.componentInstance.toggleExpand.subscribe(toggleSpy);
     fixture.componentInstance.closed.subscribe(closeSpy);
 
     try {
@@ -44,30 +39,29 @@ describe('InventoryDetailContextMenu', () => {
       const menu = el.querySelector<HTMLElement>('[data-detail-context-menu]')!;
       const copyBtn = el.querySelector<HTMLButtonElement>('[data-ctx-copy-code]')!;
       const catalogLink = el.querySelector<HTMLAnchorElement>('[data-ctx-open-catalog]')!;
-      const expandBtn = el.querySelector<HTMLButtonElement>('[data-ctx-toggle-expand]')!;
 
       expect(document.activeElement).toBe(copyBtn);
       expect(catalogLink.tagName).toBe('A');
       expect(catalogLink.getAttribute('href')).toBe('/catalog?search=10140001');
-      expect(expandBtn.textContent).toContain('Розгорнути мітки');
+      expect(el.querySelector('[data-ctx-toggle-expand]')).toBeNull();
+      expect(el.textContent).not.toContain('Розгорнути мітки');
+      expect(el.textContent).not.toContain('Згорнути мітки');
 
-      // Keyboard navigation traverses buttons AND real <a> link
+      // Keyboard navigation traverses button AND real <a> link
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
       expect(document.activeElement).toBe(catalogLink);
 
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
-      expect(document.activeElement).toBe(expandBtn);
+      expect(document.activeElement).toBe(catalogLink);
 
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
       expect(document.activeElement).toBe(copyBtn);
 
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
-      expect(document.activeElement).toBe(expandBtn);
+      expect(document.activeElement).toBe(catalogLink);
 
       copyBtn.click();
-      expandBtn.click();
       expect(copySpy).toHaveBeenCalledWith('10140001');
-      expect(toggleSpy).toHaveBeenCalledWith('entry-1');
 
       // Space activates the <a> link, and middle-click auxclick closes menu (right-click button 2 does not)
       const clickSpy = vi.spyOn(catalogLink, 'click').mockImplementation(() => {});
@@ -112,13 +106,10 @@ describe('InventoryDetailContextMenu', () => {
       el.querySelector<HTMLButtonElement>('[data-ctx-copy-payload]')!.click();
       expect(payloadSpy).toHaveBeenCalledWith('UA1:11111111222233334444555566667777');
 
-      // ledgerEntry with code=null and expandable=false hides copy, catalog, and expand items
+      // ledgerEntry with blank code renders no menu items
       fixture.componentRef.setInput('target', {
         kind: 'ledgerEntry',
-        ledgerEntryId: 'entry-empty',
-        code: null,
-        expanded: false,
-        expandable: false,
+        code: '',
       });
       fixture.detectChanges();
       expect(el.querySelectorAll('[role="menuitem"]').length).toBe(0);
