@@ -366,102 +366,35 @@
           </div>
         </header>
 
-        <section class="px-3.5 py-3 bg-[#F2F4F7] shrink-0 space-y-2.5">
-          <div class="flex items-center justify-between gap-2 text-[11px]">
-            <span class="inline-flex items-center gap-1.5 font-medium text-[#475467]">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#98A2B3] shrink-0"></span>
-              <span>
-                Завершено
-                @if (current.completedAt) {
-                  · <span class="font-mono">{{ current.completedAt | date: 'dd.MM.yyyy HH:mm' }}</span>
-                }
+        <div
+          class="px-3.5 py-2 bg-[#FAFAFA] border-b border-[#EFEFEF] flex items-center justify-between gap-2 text-xs shrink-0"
+          data-mobile-completed-summary
+        >
+          <span class="min-w-0 truncate text-[#737373]">
+            <span class="font-medium">Завершено</span>
+            @if (current.completedAt) {
+              <span> · </span>
+              <span class="font-mono tabular-nums">{{ current.completedAt | date: 'dd.MM.yyyy HH:mm' }}</span>
+            }
+          </span>
+          <span class="shrink-0 whitespace-nowrap tabular-nums">
+            @if (current.registeredInScopeAssets > 0) {
+              <span class="font-mono font-medium text-[#171717]">
+                {{ current.matchedScans | number }}/{{ current.registeredInScopeAssets | number }} ({{ progressPercent() }}%)
               </span>
-            </span>
-            <span class="font-mono font-semibold text-[#20262E]">
-              @if (current.registeredInScopeAssets > 0) {
-                {{ current.matchedScans }}/{{ current.registeredInScopeAssets }} ({{ progressPercent() }}%)
-              } @else {
-                0 міток
-              }
-            </span>
-          </div>
+            } @else {
+              <span class="text-[#737373]">Без міток</span>
+            }
+            @if (current.outOfScopeScans > 0) {
+              <span class="font-medium text-[#B45309]"> · {{ current.outOfScopeScans }} поза межами</span>
+            }
+          </span>
+        </div>
 
-          <div class="grid grid-cols-3 gap-2">
-            <div class="bg-white shadow-[0_2px_8px_rgba(16,24,40,0.045)] px-2.5 py-2 rounded-xl">
-              <div class="text-[10px] text-[#667085]">Знайдено</div>
-              <div class="font-mono text-sm font-bold text-[#20262E] mt-0.5">
-                {{ current.matchedScans | number }}
-                <span class="text-[11px] font-normal text-[#98A2B3]">
-                  /{{ current.registeredInScopeAssets | number }}
-                </span>
-              </div>
-            </div>
-            <div
-              [class]="
-                current.outOfScopeScans > 0
-                  ? 'bg-amber-50'
-                  : 'bg-white shadow-[0_2px_8px_rgba(16,24,40,0.045)]'
-              "
-              class="px-2.5 py-2 rounded-xl"
-            >
-              <div
-                [class]="current.outOfScopeScans > 0 ? 'text-amber-900' : 'text-[#667085]'"
-                class="text-[10px]"
-              >
-                Поза межами
-              </div>
-              <div
-                [class]="current.outOfScopeScans > 0 ? 'text-amber-900' : 'text-[#20262E]'"
-                class="font-mono text-sm font-bold mt-0.5"
-              >
-                {{ current.outOfScopeScans | number }}
-              </div>
-            </div>
-            <div class="bg-white shadow-[0_2px_8px_rgba(16,24,40,0.045)] px-2.5 py-2 rounded-xl">
-              <div class="text-[10px] text-[#667085]">За обліком</div>
-              <div class="font-mono text-sm font-bold text-[#20262E] mt-0.5">
-                {{ current.expectedLedgerRows | number }}
-              </div>
-            </div>
-          </div>
-
-          @if (auth.isAdmin()) {
-            <div class="flex items-center gap-2">
-              <button
-                (click)="openExportDialog(current)"
-                class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-transparent bg-[#202124] hover:bg-[#303134] text-white text-xs font-semibold cursor-pointer transition-colors"
-                type="button"
-              >
-                <svg [size]="14" class="shrink-0" lucideDownload></svg>
-                <span>Експорт звіту</span>
-              </button>
-              <button
-                (click)="reopenSession()"
-                [disabled]="reopening()"
-                class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-white border border-[#D0D5DD] hover:bg-[#F9FAFB] text-[#20262E] text-xs font-semibold cursor-pointer transition-colors disabled:opacity-50"
-                data-mobile-reopen-btn
-                type="button"
-              >
-                <svg [size]="14" class="shrink-0" lucideRotateCcw></svg>
-                <span>{{ reopening() ? 'Відкриття…' : 'Відкрити знову' }}</span>
-              </button>
-            </div>
-          } @else {
-            <button
-              (click)="openExportDialog(current)"
-              class="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#202124] hover:bg-[#303134] text-white text-xs font-semibold cursor-pointer transition-colors"
-              type="button"
-            >
-              <svg [size]="14" lucideDownload></svg>
-              <span>Експорт звіту</span>
-            </button>
-          }
-        </section>
-
-        <div class="shrink-0 px-3.5 pt-2.5 pb-2 bg-white border-b border-[#F0F2F5]">
+        <div class="shrink-0 px-3.5 py-2 bg-white border-b border-[#EFEFEF]">
           <div
             aria-label="Вкладки завершеної сесії"
-            class="flex items-center p-1 rounded-xl bg-[#F2F4F7] gap-1"
+            class="flex items-center p-0.5 rounded-md bg-[#F5F5F5] border border-[#E5E5E5] gap-0.5"
             role="tablist"
           >
             <button
@@ -469,10 +402,10 @@
               [attr.aria-selected]="mobileCompletedTab() === 'scans'"
               [class]="
                 mobileCompletedTab() === 'scans'
-                  ? 'bg-white text-[#20262E] shadow-xs'
-                  : 'text-[#667085] hover:text-[#20262E]'
+                  ? 'bg-white text-[#171717] shadow-xs'
+                  : 'text-[#737373] hover:text-[#171717]'
               "
-              class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
               data-mobile-completed-tab="scans"
               role="tab"
               type="button"
@@ -484,10 +417,10 @@
               [attr.aria-selected]="mobileCompletedTab() === 'remaining'"
               [class]="
                 mobileCompletedTab() === 'remaining'
-                  ? 'bg-white text-[#20262E] shadow-xs'
-                  : 'text-[#667085] hover:text-[#20262E]'
+                  ? 'bg-white text-[#171717] shadow-xs'
+                  : 'text-[#737373] hover:text-[#171717]'
               "
-              class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
               data-mobile-completed-tab="remaining"
               role="tab"
               type="button"
