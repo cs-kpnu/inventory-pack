@@ -8,6 +8,7 @@ import { InventoryApiService } from '../../services/inventory-api.service';
 import { LedgerApiService } from '../../services/ledger-api.service';
 import { ReportsApiService } from '../../services/reports-api.service';
 import { ToastService } from '../../services/toast.service';
+import { AuthService } from '../../services/auth.service';
 import { AssetImportResponse, AssetImportService } from '../../services/asset-import.service';
 import { InventorySessionSummaryDto } from '../../models/inventory.model';
 import { MvoSummaryDto, SubaccountSummaryDto } from '../../models/ledger-entry.model';
@@ -87,6 +88,7 @@ describe('InventoryListPage', () => {
     initialQueryParams?: Record<string, string | string[]>;
     imported$?: Subject<AssetImportResponse>;
     windowWidth?: number;
+    isAdmin?: boolean;
   }) {
     if (options?.windowWidth !== undefined) {
       setWindowWidth(options.windowWidth);
@@ -120,6 +122,15 @@ describe('InventoryListPage', () => {
         completedAt: '2026-12-26T15:00:00Z',
       }),
     );
+    const reopenSession = vi.fn().mockImplementation((id: string) =>
+      of({
+        ...(options?.sessions?.find((s) => s.id === id) ?? completedSession),
+        id,
+        status: 'Open' as const,
+        completedAt: null,
+      }),
+    );
+    const isAdmin = vi.fn().mockReturnValue(options?.isAdmin ?? true);
 
     const downloadSessionReport = vi.fn().mockReturnValue(of('inventory-report-session1.xlsx'));
     const showSuccess = vi.fn();
@@ -141,6 +152,13 @@ describe('InventoryListPage', () => {
             getSessions,
             createSession,
             completeSession,
+            reopenSession,
+          },
+        },
+        {
+          provide: AuthService,
+          useValue: {
+            isAdmin,
           },
         },
         {
@@ -187,9 +205,11 @@ describe('InventoryListPage', () => {
         getSubaccounts,
         createSession,
         completeSession,
+        reopenSession,
         downloadSessionReport,
         showSuccess,
         showError,
+        isAdmin,
       },
     };
   }
@@ -270,10 +290,9 @@ describe('InventoryListPage', () => {
 
     expect(progressCells[1].textContent?.replace(/\s+/g, ' ').trim()).toBe('3/4');
     expect(progressCells[2].textContent?.replace(/\s+/g, ' ').trim()).toBe('10/10');
-    const doneProgressSpan = progressCells[2].querySelector('.text-\\[\\#059669\\].font-semibold');
-    expect(doneProgressSpan).not.toBeNull();
-    expect(doneProgressSpan!.textContent?.trim()).toBe('10/10');
-    expect(progressCells[2].querySelector('.text-\\[\\#737373\\]')).toBeNull();
+    // Completed rows are muted/grayed out (even at 10/10)
+    expect(progressCells[2].querySelector('.text-\\[\\#737373\\]')).not.toBeNull();
+    expect(progressCells[2].querySelector('.text-\\[\\#059669\\]')).toBeNull();
 
     expect(progressCells[3].textContent?.replace(/\s+/g, ' ').trim()).toBe('Без міток (6)');
     expect(progressCells[4].textContent?.replace(/\s+/g, ' ').trim()).toBe('Без міток');
@@ -351,7 +370,7 @@ describe('InventoryListPage', () => {
       sessions: [sampleSession, multiScopeSession, completedSession],
     });
 
-    // Default: startedAt desc (newest first)
+    // Default: Open first, then Completed; startedAt desc within each group
     expect(component.filteredSessions().map((s) => s.id)).toEqual([
       'session-3',
       'session-1',
@@ -361,13 +380,13 @@ describe('InventoryListPage', () => {
 
     component.toggleSort('startedAt');
     expect(component.filteredSessions().map((s) => s.id)).toEqual([
-      'session-2',
       'session-1',
       'session-3',
+      'session-2',
     ]);
     expect(component.ariaSortFor('startedAt')).toBe('ascending');
 
-    // Sort by progress ratio: 50% (session-3), 75% (session-1), 100% (session-2)
+    // Sort by progress ratio within status groups: Open (50%, 75%) before Completed (100%)
     component.toggleSort('matched');
     expect(component.filteredSessions().map((s) => s.id)).toEqual([
       'session-3',
@@ -378,9 +397,9 @@ describe('InventoryListPage', () => {
 
     component.toggleSort('matched');
     expect(component.filteredSessions().map((s) => s.id)).toEqual([
-      'session-2',
       'session-1',
       'session-3',
+      'session-2',
     ]);
     expect(component.ariaSortFor('matched')).toBe('descending');
 
@@ -389,13 +408,13 @@ describe('InventoryListPage', () => {
     expect(component.sortBy()).toBe('startedAt');
     expect(component.sortDir()).toBe('desc');
 
-    // Sort by title asc -> desc -> default
+    // Sort by title asc -> desc -> default (Open always stays above Completed)
     component.toggleSort('title');
     expect(component.ariaSortFor('title')).toBe('ascending');
     expect(component.filteredSessions().map((s) => s.id)).toEqual([
-      'session-2', // Загальна перевірка
-      'session-1', // Інвентаризація — Іванчук М.І.
-      'session-3', // Комплексна перевірка
+      'session-1', // Інвентаризація — Іванчук М.І. (Open)
+      'session-3', // Комплексна перевірка (Open)
+      'session-2', // Загальна перевірка (Completed)
     ]);
 
     component.toggleSort('title');
@@ -1396,9 +1415,7 @@ describe('InventoryListPage', () => {
 
       const openMenu = host.querySelector<HTMLElement>('[data-inventory-session-menu]')!;
       expect(openMenu).not.toBeNull();
-      expect(openMenu.querySelector('[data-menu-open-session]')?.getAttribute('href')).toBe(
-        '/inventory/session-1',
-      );
+      expect(openMenu.querySelector('[data-menu-open-session]')).toBeNull();
       expect(openMenu.querySelector('[data-menu-export]')).not.toBeNull();
       expect(openMenu.querySelector('[role="separator"]')).not.toBeNull();
       expect(openMenu.querySelector('[data-menu-complete]')).not.toBeNull();
@@ -1464,11 +1481,10 @@ describe('InventoryListPage', () => {
       expect(completedCtxEvent.defaultPrevented).toBe(true);
       expect(openRow.hasAttribute('data-menu-open')).toBe(false);
       expect(completedRow.hasAttribute('data-menu-open')).toBe(true);
-      expect(host.querySelector('[data-menu-open-session]')?.getAttribute('href')).toBe(
-        '/inventory/session-2',
-      );
+      expect(host.querySelector('[data-menu-open-session]')).toBeNull();
       expect(host.querySelector('[data-menu-export]')).not.toBeNull();
-      expect(host.querySelector('[role="separator"]')).toBeNull();
+      expect(host.querySelector('[role="separator"]')).not.toBeNull();
+      expect(host.querySelector('[data-menu-reopen]')).not.toBeNull();
       expect(host.querySelector('[data-menu-complete]')).toBeNull();
 
       // 6) Scrolling table container closes floating menu
@@ -1590,13 +1606,16 @@ describe('InventoryListPage', () => {
       expect(component.openSessionCount()).toBe(0);
       expect(component.completedSessionCount()).toBe(2);
       expect(openRow.querySelector('.session-live-dot')).toBeNull();
+      expect(openRow.getAttribute('data-session-status')).toBe('Completed');
       expect(openRow.textContent).toContain('Завершено');
+      expect(openRow.textContent).not.toContain('З розбіжностями');
       expect(document.activeElement).toBe(menuBtn);
 
-      // Re-opening menu on the now-completed row omits Завершити інвентаризацію
+      // Re-opening menu on the now-completed row omits Завершити інвентаризацію and shows Відкрити знову (Admin)
       menuBtn.click();
       fixture.detectChanges();
       expect(host.querySelector('[data-menu-complete]')).toBeNull();
+      expect(host.querySelector('[data-menu-reopen]')).not.toBeNull();
     } finally {
       host.remove();
     }
@@ -1758,24 +1777,24 @@ describe('InventoryListPage', () => {
     });
     const host = fixture.nativeElement as HTMLElement;
 
-    // Sort ascending by matched: unlabeled (-1) -> 3/4 (0.75) -> 10/10 (1.0) -> 6/5 (1.2)
+    // Sort ascending by matched within status groups: Open (3/4, 6/5) before Completed (unlabeled -1, 10/10)
     component.toggleSort('matched');
     fixture.detectChanges();
     expect(component.filteredSessions().map((s) => s.id)).toEqual([
-      'session-unlabeled',
       'session-1',
-      'session-2',
       'session-over',
+      'session-unlabeled',
+      'session-2',
     ]);
 
     const progressCells = Array.from(host.querySelectorAll<HTMLElement>('[data-progress-cell]'));
-    expect(progressCells[0].textContent?.trim()).toBe('Без міток');
-    expect(progressCells[0].getAttribute('title')).toBe('Без зареєстрованих QR-міток');
+    expect(progressCells[2].textContent?.trim()).toBe('Без міток');
+    expect(progressCells[2].getAttribute('title')).toBe('Без зареєстрованих QR-міток');
 
-    expect(progressCells[3].textContent?.replace(/\s+/g, ' ').trim()).toBe('6/5');
-    expect(progressCells[3].querySelector('.text-\\[\\#059669\\].font-semibold')).not.toBeNull();
-    expect(progressCells[3].getAttribute('title')).toBe(
-      'Знайдено 6 із 5 зареєстрованих QR-міток',
+    expect(progressCells[1].textContent?.replace(/\s+/g, ' ').trim()).toBe('6/5');
+    expect(progressCells[1].querySelector('.text-\\[\\#059669\\].font-semibold')).not.toBeNull();
+    expect(progressCells[1].getAttribute('title')).toBe(
+      'Знайдено 6 із 5 зареєстрованих QR-міток; поза межами: 1',
     );
   });
 
@@ -1889,5 +1908,127 @@ describe('InventoryListPage', () => {
       { value: 'Іванчук М.І.', label: 'Іванчук М.І.', count: 0 },
       { value: 'Косінов С.В.', label: 'Косінов С.В.', count: 3 },
     ]);
+  });
+
+  it('orders Open sessions before Completed sessions regardless of date and grays out Completed rows with Завершено (BUG-25)', () => {
+    const newerCompleted: InventorySessionSummaryDto = {
+      ...completedSession,
+      id: 'session-completed-newest',
+      title: 'Нещодавно завершена',
+      startedAt: '2026-12-28T10:00:00Z',
+      matchedScans: 2,
+      registeredInScopeAssets: 319,
+      outOfScopeScans: 1,
+    };
+    const olderOpen: InventorySessionSummaryDto = {
+      ...sampleSession,
+      id: 'session-open-older',
+      title: 'Старіша активна',
+      startedAt: '2026-12-01T08:00:00Z',
+      matchedScans: 1,
+      registeredInScopeAssets: 10,
+      outOfScopeScans: 0,
+    };
+
+    const { fixture, component } = setup({
+      sessions: [newerCompleted, olderOpen, completedSession],
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    // Even though newerCompleted is newer (2026-12-28 vs 2026-12-01), Open stays first
+    expect(component.filteredSessions().map((s) => s.id)).toEqual([
+      'session-open-older',
+      'session-completed-newest',
+      'session-2',
+    ]);
+
+    const rows = Array.from(el.querySelectorAll<HTMLTableRowElement>('tr[data-inventory-row]'));
+    expect(rows[0].getAttribute('data-session-status')).toBe('Open');
+    expect(rows[0].querySelector('[data-status-cell]')?.textContent?.trim()).toBe('Триває');
+    expect(rows[0].querySelector('[data-status-cell] span')?.className).toContain('text-[#059669]');
+    expect(rows[0].querySelector('.session-live-dot')?.className).toContain('bg-[#059669]');
+    expect(rows[0].querySelector('td a')?.className).toContain('text-[#171717]');
+
+    // Both Completed rows show Завершено (no З розбіжностями) and grayed-out text across cells
+    for (const completedRow of [rows[1], rows[2]]) {
+      expect(completedRow.getAttribute('data-session-status')).toBe('Completed');
+      expect(completedRow.querySelector('[data-status-cell]')?.textContent?.trim()).toBe('Завершено');
+      expect(completedRow.textContent).not.toContain('З розбіжностями');
+      expect(completedRow.querySelector('[data-status-cell] span')?.className).toContain(
+        'text-[#737373]',
+      );
+      expect(completedRow.querySelector('td a')?.className).toContain('text-[#737373]');
+      expect(completedRow.querySelectorAll('td')[5].className).toContain('text-[#A3A3A3]');
+      expect(completedRow.querySelectorAll('td')[6].className).toContain('text-[#A3A3A3]');
+    }
+    expect(rows[1].querySelector('[data-progress-cell]')?.getAttribute('title')).toContain(
+      'поза межами: 1',
+    );
+  });
+
+  it('reopens Completed session from context menu for Admin with optimistic patch, guards duplicates, skips 401 errors, and hides action for non-Admin (BUG-26)', () => {
+    const reopenPending$ = new Subject<InventorySessionSummaryDto>();
+    const refreshPending$ = new Subject<InventorySessionSummaryDto[]>();
+    const sessionWithRows: InventorySessionSummaryDto = {
+      ...completedSession,
+      expectedLedgerRows: 9,
+    };
+    const { fixture, component, spies } = setup({
+      sessions: [sessionWithRows],
+      isAdmin: true,
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    // Click ⋯ on completed row -> Відкрити знову is shown, Відкрити is gone
+    const menuBtn = el.querySelector<HTMLButtonElement>('[data-row-menu-btn]')!;
+    menuBtn.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-menu-open-session]')).toBeNull();
+    const reopenBtn = el.querySelector<HTMLButtonElement>('[data-menu-reopen]')!;
+    expect(reopenBtn).not.toBeNull();
+
+    // First reopen triggers API, concurrent call is ignored
+    spies.reopenSession.mockReturnValueOnce(reopenPending$.asObservable());
+    spies.getSessions.mockClear();
+    spies.getSessions.mockReturnValueOnce(refreshPending$.asObservable());
+    reopenBtn.click();
+    component.onMenuReopenSession(sessionWithRows);
+    expect(spies.reopenSession).toHaveBeenCalledTimes(1);
+    expect(spies.reopenSession).toHaveBeenCalledWith('session-2');
+
+    // Optimistic patch marks session Open while refresh GET is still in flight, preserving expectedLedgerRows
+    reopenPending$.next({ ...completedSession, status: 'Open', completedAt: null });
+    reopenPending$.complete();
+    expect(component.sessions().find((s) => s.id === 'session-2')?.status).toBe('Open');
+    expect(component.sessions().find((s) => s.id === 'session-2')?.expectedLedgerRows).toBe(9);
+    expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Сесію відкрито знову' });
+    expect(spies.showError).not.toHaveBeenCalled();
+    expect(spies.getSessions).toHaveBeenCalledTimes(1);
+    refreshPending$.next([{ ...sessionWithRows, status: 'Open', completedAt: null }]);
+    refreshPending$.complete();
+
+    // 401 error skips ToastService.showError
+    spies.reopenSession.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 401, error: 'Unauthorized' })),
+    );
+    component.onMenuReopenSession(completedSession);
+    expect(spies.showError).not.toHaveBeenCalled();
+
+    // Non-401 error shows ToastService.showError
+    spies.reopenSession.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 500, error: 'Server error' })),
+    );
+    component.onMenuReopenSession(completedSession);
+    expect(spies.showError).toHaveBeenCalledWith({ title: 'Не вдалося відкрити сесію знову.' });
+
+    // Non-Admin does not see Відкрити знову and cannot trigger reopen
+    spies.reopenSession.mockClear();
+    spies.isAdmin.mockReturnValue(false);
+    fixture.detectChanges();
+    menuBtn.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-menu-reopen]')).toBeNull();
+    component.onMenuReopenSession(completedSession);
+    expect(spies.reopenSession).not.toHaveBeenCalled();
   });
 });

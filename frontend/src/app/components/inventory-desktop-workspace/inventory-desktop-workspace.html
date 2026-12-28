@@ -303,6 +303,7 @@
       [flashedIds]="flashedIds()"
       [items]="store.reconciliationItems()"
       [loading]="store.loading()"
+      [sessionStatus]="store.session()?.status ?? 'Open'"
       [sortBy]="recSortBy()"
       [sortDir]="queryState().sortDir"
       [tagsByEntryId]="tagsByEntryId()"

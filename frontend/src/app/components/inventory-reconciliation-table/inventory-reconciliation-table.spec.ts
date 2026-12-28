@@ -8,7 +8,7 @@ import {
 import { InventoryItemTagsState } from '../../models/inventory.model';
 
 describe('InventoryReconciliationTable', () => {
-  it('renders 8 columns, visual invariants (no italic/pills/bars), and uniform green Found styling', () => {
+  it('renders 8 columns with no colored row/panel fills, green Found text, neutral Partial with amber status, red completed Missing text, and grayed-out Unlabeled row', () => {
     const fixture = TestBed.createComponent(InventoryReconciliationTable);
     fixture.componentRef.setInput('items', [
       makeReconciliationItem({
@@ -22,6 +22,12 @@ describe('InventoryReconciliationTable', () => {
         status: 'Partial',
         registeredTagCount: 3,
         scannedTagCount: 1,
+      }),
+      makeReconciliationItem({
+        ledgerEntryId: 'e-missing',
+        status: 'Missing',
+        registeredTagCount: 2,
+        scannedTagCount: 0,
       }),
       makeReconciliationItem({
         ledgerEntryId: 'e-unlabeled',
@@ -39,21 +45,161 @@ describe('InventoryReconciliationTable', () => {
     expect(el.querySelector('[role="progressbar"]')).toBeNull();
     expect(el.textContent).not.toContain('%');
 
+    const rows = el.querySelectorAll<HTMLTableRowElement>('[data-reconciliation-row]');
+    for (const row of Array.from(rows)) {
+      expect(row.className).toContain('bg-white');
+      expect(row.className).not.toContain('bg-emerald-50');
+      expect(row.className).not.toContain('bg-red-50');
+    }
+
     const statusCells = el.querySelectorAll('[data-status-cell]');
-    expect(statusCells[0].querySelector('span > span')?.getAttribute('aria-hidden')).toBe('true');
-    expect(statusCells[1].querySelector('span > span')?.getAttribute('aria-hidden')).toBe('true');
+    expect(statusCells[0].textContent?.trim()).toBe('Знайдено');
+    expect(statusCells[0].querySelector('span')?.className).toContain('text-[#15803D]');
+    expect(statusCells[1].textContent?.trim()).toBe('Частково');
+    expect(statusCells[1].querySelector('span')?.className).toContain('text-[#171717]');
+    expect(statusCells[1].querySelector('span')?.className).not.toContain('text-[#B45309]');
+    expect(statusCells[2].querySelector('span')?.className).toContain('text-[#737373]');
+    expect(statusCells[3].querySelector('span')?.className).toContain('text-[#A3A3A3]');
 
     const chips = el.querySelectorAll('[data-code-chip]');
-    expect(chips[0].className).toContain('bg-[#F0FDF4]');
-    expect(chips[1].className).not.toContain('bg-[#F0FDF4]');
-    expect(chips[2].className).not.toContain('bg-[#F0FDF4]');
+    expect(chips[0].className).toContain('text-[#15803D]');
+    expect(chips[0].className).not.toContain('bg-[#DCFCE7]');
+    expect(chips[1].className).toContain('text-[#525252]');
+    expect(chips[1].className).not.toContain('bg-[#FEE2E2]');
+    expect(chips[2].className).toContain('text-[#525252]');
+    expect(chips[3].className).toContain('text-[#A3A3A3]');
 
     const progressCells = el.querySelectorAll('[data-progress-cell]');
-    expect(progressCells[0].querySelector('span')?.className).toContain('text-[#059669]');
+    expect(progressCells[0].querySelector('span')?.className).toContain('text-[#15803D]');
     expect(progressCells[0].textContent?.trim()).toBe('2/2');
+    expect(progressCells[1].querySelector('span')?.className).toContain('text-[#171717]');
+    expect(progressCells[1].querySelector('span')?.className).not.toContain('text-[#B45309]');
     expect(progressCells[1].querySelector('span > span')?.className).toContain('text-[#737373]');
     expect(progressCells[1].textContent?.trim()).toBe('1/3');
-    expect(progressCells[2].textContent?.trim()).toBe('—');
+    expect(progressCells[2].textContent?.trim()).toBe('0/2');
+    expect(progressCells[3].textContent?.trim()).toBe('—');
+    expect(progressCells[3].querySelector('span')?.className).toContain('text-[#A3A3A3]');
+
+    // Found row uses dark green text; Partial keeps crisp dark text; Unlabeled is grayed out across entire row
+    expect(rows[0].querySelectorAll('td')[4].className).toContain('text-[#14532D]');
+    expect(rows[1].querySelectorAll('td')[4].className).toContain('text-[#171717]');
+    expect(rows[3].querySelectorAll('td')[4].className).toContain('text-[#737373]');
+    expect(rows[3].querySelectorAll('td')[6].className).toContain('text-[#A3A3A3]');
+    expect(rows[3].querySelectorAll('td')[7].querySelector('span')?.className).toContain('text-[#737373]');
+
+    // Completed session highlights Missing status & progress text in red WITHOUT red row background
+    fixture.componentRef.setInput('sessionStatus', 'Completed');
+    fixture.detectChanges();
+    expect(rows[2].className).toContain('bg-white');
+    expect(rows[2].className).not.toContain('bg-red-50');
+    expect(statusCells[2].querySelector('span')?.className).toContain('text-[#B91C1C]');
+    expect(progressCells[2].querySelector('span')?.className).toContain('text-[#B91C1C]');
+    expect(chips[2].className).not.toContain('bg-[#FEE2E2]');
+  });
+
+  it('keeps expanded Partial panel background neutral while styling scanned codes/tags green and unscanned/partial neutral', () => {
+    const fixture = TestBed.createComponent(InventoryReconciliationTable);
+    const partialItem = makeReconciliationItem({
+      ledgerEntryId: 'e-partial',
+      status: 'Partial',
+      registeredTagCount: 3,
+      scannedTagCount: 1,
+    });
+    const tagsMap = new Map<string, InventoryItemTagsState>([
+      [
+        'e-partial',
+        {
+          loading: false,
+          error: null,
+          data: makeItemTagsResponse({
+            ledgerEntryId: 'e-partial',
+            codes: [
+              {
+                codeGroupId: 'cg-scanned',
+                code: '1113168027',
+                sourceRowCount: 1,
+                registeredTagCount: 1,
+                scannedTagCount: 1,
+                assets: [
+                  {
+                    assetId: 'a-1',
+                    payload: 'UA1:11111111222233334444555566667777',
+                    isScanned: true,
+                    scannedByName: 'Пусьок',
+                    scannedAt: '2026-12-28T19:59:31Z',
+                  },
+                ],
+              },
+              {
+                codeGroupId: 'cg-partial',
+                code: '1113168028',
+                sourceRowCount: 1,
+                registeredTagCount: 2,
+                scannedTagCount: 1,
+                assets: [
+                  {
+                    assetId: 'a-2',
+                    payload: 'UA1:AAAA1111222233334444555566667777',
+                    isScanned: true,
+                    scannedByName: 'Пусьок',
+                    scannedAt: '2026-12-28T19:59:40Z',
+                  },
+                  {
+                    assetId: 'a-3',
+                    payload: 'UA1:BBBB1111222233334444555566667777',
+                    isScanned: false,
+                    scannedByName: null,
+                    scannedAt: null,
+                  },
+                ],
+              },
+              {
+                codeGroupId: 'cg-unreg',
+                code: '1113168029',
+                sourceRowCount: 1,
+                registeredTagCount: 0,
+                scannedTagCount: 0,
+                assets: [],
+              },
+            ],
+          }),
+        },
+      ],
+    ]);
+
+    fixture.componentRef.setInput('items', [partialItem]);
+    fixture.componentRef.setInput('expandedIds', new Set(['e-partial']));
+    fixture.componentRef.setInput('tagsByEntryId', tagsMap);
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const panel = el.querySelector<HTMLElement>('[data-expanded-panel]')!;
+    expect(panel.className).toContain('bg-[#FAFAFA]');
+    expect(panel.className).not.toContain('bg-red-50');
+    expect(panel.className).not.toContain('bg-emerald-50');
+
+    const headers = el.querySelectorAll<HTMLElement>('[data-code-group-header]');
+    expect(headers[0].className).not.toContain('justify-between');
+    expect(headers[0].className).not.toContain('bg-emerald-50');
+    expect(headers[0].textContent).toContain('1113168027');
+    expect(headers[0].querySelector('span.font-mono')?.className).toContain('text-[#15803D]');
+
+    expect(headers[1].className).not.toContain('bg-red-50');
+    expect(headers[1].querySelector('span.font-mono')?.className).toContain('text-[#525252]');
+
+    expect(headers[2].className).not.toContain('bg-red-50');
+    expect(headers[2].className).not.toContain('bg-emerald-50');
+
+    const tagRows = el.querySelectorAll<HTMLElement>('[data-tag-row]');
+    for (const tagRow of Array.from(tagRows)) {
+      expect(tagRow.className).not.toContain('justify-between');
+      expect(tagRow.className).not.toContain('bg-emerald-50');
+      expect(tagRow.className).not.toContain('bg-red-50');
+    }
+    expect(tagRows[0].querySelector('span.font-mono')?.className).toContain('text-[#15803D]');
+    expect(tagRows[1].querySelector('span.font-mono')?.className).toContain('text-[#15803D]');
+    expect(tagRows[2].querySelector('span.font-mono')?.className).toContain('text-[#525252]');
+    expect(tagRows[2].textContent).toContain('○');
   });
 
   it('emits sortChange and toggleExpand events', () => {

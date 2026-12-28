@@ -19,12 +19,14 @@ import {
   LucideChevronsUpDown,
   LucideChevronUp,
   LucideFilter,
+  LucideInfo,
   LucideRotateCw,
   LucideSearch,
   LucideX,
 } from '@lucide/angular';
 import {
   ConflictingCodeGroupDto,
+  getRejectionReasonDescription,
   REJECTION_REASON_LABELS,
   REJECTION_REASON_ORDER,
   RejectedRowDto,
@@ -55,6 +57,7 @@ import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 interface ReasonRadioOption {
   value: RejectionReasonFilter;
   label: string;
+  description: string;
   count: number;
 }
 
@@ -99,6 +102,7 @@ const SORT_DIR_BY_LOWER = new Map<string, RejectedRowSortDirection>([
     LucideX,
     LucideRotateCw,
     LucideFilter,
+    LucideInfo,
     LucideCheckCircle2,
     LucideChevronUp,
     LucideChevronDown,
@@ -250,11 +254,13 @@ export class RejectedRowsPage {
       {
         value: 'all',
         label: 'Усі причини',
+        description: 'Показати всі відхилені рядки незалежно від причини.',
         count: this.matchingWithoutReasonCount(),
       },
       ...REJECTION_REASON_ORDER.map((r) => ({
         value: r as RejectionReasonFilter,
         label: REJECTION_REASON_LABELS[r],
+        description: getRejectionReasonDescription(r),
         count: counts[r] ?? 0,
       })),
     ];
@@ -674,6 +680,10 @@ export class RejectedRowsPage {
 
   getReasonLabel(reason: RejectionReason): string {
     return REJECTION_REASON_LABELS[reason] ?? reason;
+  }
+
+  getReasonDescription(reason: RejectionReason): string {
+    return getRejectionReasonDescription(reason);
   }
 
   getReasonTextClass(reason: RejectionReason): string {

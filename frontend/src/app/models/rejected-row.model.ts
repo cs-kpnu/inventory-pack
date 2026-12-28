@@ -81,6 +81,23 @@ export const REJECTION_REASON_LABELS: Record<RejectionReason, string> = {
   ConflictingNamesForCode: 'Конфлікт назв коду',
 };
 
+export const REJECTION_REASON_DESCRIPTIONS: Record<RejectionReason, string> = {
+  NoValidCodes: 'У тексті рядка Excel не знайдено жодного коректного інвентарного коду.',
+  MissingContext:
+    'У рядку відсутній обов’язковий контекст (субрахунок або МВО) із заголовків відомості.',
+  RepeatedCodeWithinRow:
+    'Один і той самий інвентарний код зустрічається у цьому рядку кілька разів.',
+  CodeQuantityMismatch:
+    'Кількість розпізнаних інвентарних кодів не збігається зі значенням кількості у рядку.',
+  InvalidQuantity: 'Значення кількості порожнє, не є числом, дорівнює нулю або від’ємне.',
+  ConflictingNamesForCode:
+    'Один інвентарний код має різні найменування у кількох рядках відомості.',
+};
+
+export function getRejectionReasonDescription(reason: RejectionReason): string {
+  return REJECTION_REASON_DESCRIPTIONS[reason] ?? '';
+}
+
 export const REJECTION_REASON_ORDER: readonly RejectionReason[] = [
   'NoValidCodes',
   'MissingContext',

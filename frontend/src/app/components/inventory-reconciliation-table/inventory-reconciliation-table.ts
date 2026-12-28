@@ -11,6 +11,7 @@ import {
   InventoryItemTagsState,
   InventoryReconciliationItemDto,
   InventoryReconciliationSortBy,
+  InventorySessionStatus,
   InventorySortDirection,
 } from '../../models/inventory.model';
 import {
@@ -88,6 +89,7 @@ const RECONCILIATION_COLUMNS: readonly ReconciliationColumn[] = [
 export class InventoryReconciliationTable {
   readonly items = input.required<readonly InventoryReconciliationItemDto[]>();
   readonly loading = input<boolean>(false);
+  readonly sessionStatus = input<InventorySessionStatus>('Open');
   readonly sortBy = input<InventoryReconciliationSortBy>('status');
   readonly sortDir = input<InventorySortDirection>('asc');
   readonly expandedIds = input<ReadonlySet<string>>(new Set());
@@ -153,6 +155,26 @@ export class InventoryReconciliationTable {
 
   isFlashed(entryId: string): boolean {
     return this.flashedIds().has(entryId);
+  }
+
+  isRowGreen(item: InventoryReconciliationItemDto): boolean {
+    return item.status === 'Found';
+  }
+
+  isRowCompletedMissing(item: InventoryReconciliationItemDto): boolean {
+    return item.status === 'Missing' && this.sessionStatus() === 'Completed';
+  }
+
+  isRowUnlabeled(item: InventoryReconciliationItemDto): boolean {
+    return item.status === 'Unlabeled';
+  }
+
+  isCodeComplete(code: InventoryItemCodeTagsDto): boolean {
+    return (
+      code.assets.length > 0 &&
+      code.registeredTagCount > 0 &&
+      code.scannedTagCount >= code.registeredTagCount
+    );
   }
 
   tagsStateFor(entryId: string): InventoryItemTagsState | undefined {

@@ -16,7 +16,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
 import {
   LucideAlertCircle,
-  LucideCheck,
   LucideChevronDown,
   LucideChevronRight,
   LucideChevronsUpDown,
@@ -42,6 +41,7 @@ import { MvoSummaryDto, SubaccountSummaryDto } from '../../models/ledger-entry.m
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { LedgerApiService } from '../../services/ledger-api.service';
 import { ToastService } from '../../services/toast.service';
+import { AuthService } from '../../services/auth.service';
 import { AssetImportService } from '../../services/asset-import.service';
 import { InventoryCompleteDialog } from '../../components/inventory-complete-dialog/inventory-complete-dialog';
 import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
@@ -62,6 +62,7 @@ import {
 import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
 import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
+import { extractApiErrorMessage } from '../../utils/api-error.util';
 
 export type SessionStatusFilter = 'all' | 'Open' | 'Completed';
 
@@ -150,7 +151,6 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
     LucideChevronUp,
     LucideChevronDown,
     LucideChevronsUpDown,
-    LucideCheck,
     LucideDownload,
     LucideEllipsis,
     LucideFilter,
@@ -192,6 +192,7 @@ export class InventoryListPage {
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly ledgerApi = inject(LedgerApiService);
   private readonly toastService = inject(ToastService);
+  readonly auth = inject(AuthService);
   private readonly assetImportService = inject(AssetImportService, { optional: true });
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -248,6 +249,7 @@ export class InventoryListPage {
   private wasLgViewport = typeof window === 'undefined' || window.innerWidth >= 1024;
   private createModalReturnFocus: HTMLElement | null = null;
   private exportReturnFocus: HTMLElement | null = null;
+  private readonly reopeningIds = new Set<string>();
   readonly completeReturnFocus = signal<HTMLElement | null>(null);
 
   readonly resolvedRowMenu = computed(() => {
@@ -351,6 +353,12 @@ export class InventoryListPage {
     );
 
     return [...matched].sort((left, right) => {
+      const statusRankDiff =
+        (left.status === 'Open' ? 0 : 1) - (right.status === 'Open' ? 0 : 1);
+      if (statusRankDiff !== 0) {
+        return statusRankDiff;
+      }
+
       let diff = 0;
 
       if (col === 'title') {
@@ -1156,6 +1164,53 @@ export class InventoryListPage {
     this.completeSession.set(session);
   }
 
+  onMenuReopenSession(session: InventorySessionSummaryDto): void {
+    const returnFocus = this.resolvedRowMenu()?.returnFocus ?? null;
+    this.activeRowMenu.set(null);
+    if (returnFocus?.isConnected) {
+      returnFocus.focus();
+    }
+    if (
+      !this.auth.isAdmin() ||
+      session.status !== 'Completed' ||
+      this.reopeningIds.has(session.id)
+    ) {
+      return;
+    }
+
+    this.reopeningIds.add(session.id);
+    this.inventoryApi
+      .reopenSession(session.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => {
+          this.reopeningIds.delete(session.id);
+          this.sessions.update((list) =>
+            list.map((item) =>
+              item.id === updated.id
+                ? {
+                    ...item,
+                    ...updated,
+                    expectedLedgerRows: updated.expectedLedgerRows ?? item.expectedLedgerRows,
+                  }
+                : item,
+            ),
+          );
+          this.toastService.showSuccess({ title: 'Сесію відкрито знову' });
+          this.loadSessions();
+        },
+        error: (err: unknown) => {
+          this.reopeningIds.delete(session.id);
+          if (err instanceof HttpErrorResponse && err.status === 401) {
+            return;
+          }
+          this.toastService.showError({
+            title: extractApiErrorMessage(err, 'Не вдалося відкрити сесію знову.'),
+          });
+        },
+      });
+  }
+
   closeCompleteDialog(): void {
     const returnTarget = this.completeReturnFocus();
     this.completeSession.set(null);
@@ -1272,14 +1327,16 @@ export class InventoryListPage {
   }
 
   sessionProgressTooltip(session: InventorySessionSummaryDto): string {
+    const extra =
+      session.outOfScopeScans > 0 ? `; поза межами: ${session.outOfScopeScans}` : '';
     if (session.registeredInScopeAssets > 0) {
-      return `Знайдено ${session.matchedScans} із ${session.registeredInScopeAssets} зареєстрованих QR-міток`;
+      return `Знайдено ${session.matchedScans} із ${session.registeredInScopeAssets} зареєстрованих QR-міток${extra}`;
     }
     const expectedRows = session.expectedLedgerRows ?? 0;
     if (expectedRows > 0) {
-      return `Без зареєстрованих QR-міток (позицій в обліку: ${expectedRows})`;
+      return `Без зареєстрованих QR-міток (позицій в обліку: ${expectedRows})${extra}`;
     }
-    return 'Без зареєстрованих QR-міток';
+    return `Без зареєстрованих QR-міток${extra}`;
   }
 
   private scheduleUrlSync(): void {
