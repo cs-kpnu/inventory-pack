@@ -180,6 +180,29 @@
       <div aria-hidden="true" class="h-5 w-px bg-[#E5E5E5] mx-0.5"></div>
 
       <button
+        (click)="scanAudio.toggleMuted()"
+        [attr.aria-label]="
+          scanAudio.muted() ? 'Увімкнути звук сканування' : 'Вимкнути звук сканування'
+        "
+        [attr.aria-pressed]="scanAudio.muted()"
+        [class]="
+          scanAudio.muted()
+            ? 'bg-[#F5F5F5] border-[#A3A3A3] text-[#171717]'
+            : 'bg-white border-[#D4D4D4] text-[#525252] hover:bg-[#F5F5F5] hover:text-[#171717]'
+        "
+        [title]="scanAudio.muted() ? 'Увімкнути звук' : 'Вимкнути звук'"
+        class="w-8 h-8 rounded-md border inline-flex items-center justify-center cursor-pointer transition-colors"
+        data-desktop-audio-mute-btn
+        type="button"
+      >
+        @if (scanAudio.muted()) {
+          <svg [size]="15" aria-hidden="true" lucideVolumeX></svg>
+        } @else {
+          <svg [size]="15" aria-hidden="true" lucideVolume2></svg>
+        }
+      </button>
+
+      <button
         (click)="refresh()"
         [disabled]="store.loading()"
         aria-label="Оновити дані"

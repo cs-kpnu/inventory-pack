@@ -33,7 +33,7 @@ public class GetLedgerEntriesHandler(AppDbContext db)
             return new LedgerEntryListResponse([], request.Page, request.PageSize, totalCount, hasRejectedRows, statusCounts);
         }
 
-        var rows = await ApplySorting(FilterByStatus(baseQuery, request.Status), request.SortBy, request.SortDir)
+        var rows = await ApplySorting(baseQuery.FilterByStatus(request.Status), request.SortBy, request.SortDir)
             .Skip((int)offset)
             .Take(request.PageSize)
             .Select(e => new LedgerEntrySummaryDto(
@@ -50,7 +50,7 @@ public class GetLedgerEntriesHandler(AppDbContext db)
     internal IQueryable<LedgerEntry> BuildOrderedQuery(LedgerEntryListQuery request)
     {
         var baseQuery = BuildBaseQuery(request.Search, request.Mvos, request.Subaccounts);
-        return ApplySorting(FilterByStatus(baseQuery, request.Status), request.SortBy, request.SortDir);
+        return ApplySorting(baseQuery.FilterByStatus(request.Status), request.SortBy, request.SortDir);
     }
 
     internal IQueryable<LedgerEntryStatusCounts> BuildStatusCountsQuery(LedgerEntryListQuery request)
@@ -67,7 +67,7 @@ public class GetLedgerEntriesHandler(AppDbContext db)
         var normalizedMvos = LedgerEntryFilterExtensions.NormalizeValues(mvos);
         var normalizedSubaccounts = LedgerEntryFilterExtensions.NormalizeValues(subaccounts);
 
-        var query = FilterBySearch(db.LedgerEntries.AsNoTracking(), search);
+        var query = db.LedgerEntries.AsNoTracking().FilterBySearch(search);
         query = query.WhereEqualsAnyIgnoreCase(e => e.Mvo, normalizedMvos, checkNotNull: true);
         query = query.WhereEqualsAnyIgnoreCase(e => e.Subaccount, normalizedSubaccounts);
         return query;
@@ -165,53 +165,6 @@ public class GetLedgerEntriesHandler(AppDbContext db)
             ? ordered.ThenBy(e => e.Id)
             : ordered.ThenBy(e => e.SourceRowNumber).ThenBy(e => e.Id);
     }
-
-    private static IQueryable<LedgerEntry> FilterBySearch(IQueryable<LedgerEntry> query, string? search)
-    {
-        if (string.IsNullOrWhiteSpace(search))
-        {
-            return query;
-        }
-
-        var term = search.Trim();
-
-        return query.Where(e =>
-            SqliteCustomFunctions.ContainsIgnoreCase(e.Name, term) ||
-            (e.Mvo != null && SqliteCustomFunctions.ContainsIgnoreCase(e.Mvo, term)) ||
-            SqliteCustomFunctions.ContainsIgnoreCase(e.Subaccount, term) ||
-            e.Codes.Any(c => SqliteCustomFunctions.ContainsIgnoreCase(c.CodeGroup.Code, term)));
-    }
-
-    private static IQueryable<LedgerEntry> FilterByStatus(IQueryable<LedgerEntry> query, LedgerEntryStatus? status) =>
-        status switch
-        {
-            LedgerEntryStatus.Registered => FilterRegistered(query),
-            LedgerEntryStatus.Partial => FilterPartial(query),
-            LedgerEntryStatus.Unregistered => FilterUnregistered(query),
-            null => query,
-            _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
-        };
-
-    private static IQueryable<LedgerEntry> FilterRegistered(IQueryable<LedgerEntry> query) =>
-        query.Where(e =>
-            e.Mvo != null && e.Mvo.Trim() != "" &&
-            e.Codes.Any() &&
-            e.Codes.All(c => c.CodeGroup.Assets.Any(a =>
-                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))));
-
-    private static IQueryable<LedgerEntry> FilterPartial(IQueryable<LedgerEntry> query) =>
-        query.Where(e =>
-            e.Mvo != null && e.Mvo.Trim() != "" &&
-            e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
-                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))) &&
-            e.Codes.Any(c => !c.CodeGroup.Assets.Any(a =>
-                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))));
-
-    private static IQueryable<LedgerEntry> FilterUnregistered(IQueryable<LedgerEntry> query) =>
-        query.Where(e =>
-            e.Mvo == null || e.Mvo.Trim() == "" ||
-            !e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
-                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))));
 
     private async Task<ILookup<Guid, LedgerEntryCodeDto>> LoadCodeSummariesAsync(
         List<Guid> rowIds, CancellationToken ct)

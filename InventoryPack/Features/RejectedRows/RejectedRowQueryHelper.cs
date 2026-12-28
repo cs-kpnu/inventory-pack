@@ -19,6 +19,13 @@ internal static class RejectedRowQueryHelper
         return query;
     }
 
+    public static IQueryable<RejectedRow> FilterByReason(
+        IQueryable<RejectedRow> query,
+        RejectionReason? reason) =>
+        reason is { } r
+            ? query.Where(row => row.Issues.Any(link => link.RejectionIssue.Reason == r))
+            : query;
+
     public static IQueryable<RejectedRowReasonCountsProjection> BuildReasonCountsQuery(IQueryable<RejectedRow> query) =>
         query
             .Select(r => new

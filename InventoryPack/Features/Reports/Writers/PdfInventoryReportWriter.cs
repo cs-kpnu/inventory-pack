@@ -220,6 +220,9 @@ public sealed class PdfInventoryReportWriter
         var matched = rows.Count(r => r.Status == ReconciliationStatus.Matched);
         var discrepancies = rows.Count(r => r.Status == ReconciliationStatus.Discrepancy);
         var unlabeled = rows.Count(r => r.Status == ReconciliationStatus.Unlabeled);
+        var unconfirmedMissing = includeMissingTags
+            ? rows.SelectMany(r => r.MissingAssets).Count(m => m.PrintConfirmedAt is null)
+            : 0;
 
         container.Table(table =>
         {
@@ -230,8 +233,8 @@ public sealed class PdfInventoryReportWriter
                 c.RelativeColumn(1f);  // Найменування (+ inline відсутні мітки)
                 c.ConstantColumn(54);  // Облік
                 c.ConstantColumn(52);  // Скан/Міток
-                c.ConstantColumn(40);  // Δ Облік
-                c.ConstantColumn(62);  // Статус
+                c.ConstantColumn(38);  // Δ Облік
+                c.ConstantColumn(76);  // Статус (+ підпричина розбіжності)
             });
 
             table.Header(h =>
@@ -321,17 +324,8 @@ public sealed class PdfInventoryReportWriter
                     diff.FontColor(InkMuted);
                 }
 
-                var statusText = GridBodyCell(table.Cell(), bg, keepEntire)
-                    .Text(row.Status.ToUkrainian())
-                    .FontSize(7.8f);
-                if (isDisc)
-                {
-                    statusText.Bold().FontColor(InkBlack);
-                }
-                else
-                {
-                    statusText.FontColor(InkMuted);
-                }
+                GridBodyCell(table.Cell(), bg, keepEntire)
+                    .Element(cell => ComposeStatusCell(cell, row));
             }
 
             var summaryParts = new List<string>
@@ -347,6 +341,11 @@ public sealed class PdfInventoryReportWriter
                 summaryParts.Add($"без міток {unlabeled}");
             }
 
+            if (unconfirmedMissing > 0)
+            {
+                summaryParts.Add($"без підтв. друку {unconfirmedMissing} міт.");
+            }
+
             table.Cell()
                 .ColumnSpan(7)
                 .ShowEntire()
@@ -359,6 +358,43 @@ public sealed class PdfInventoryReportWriter
                 .FontSize(7.5f)
                 .Bold()
                 .FontColor(InkDark);
+        });
+    }
+
+    private static void ComposeStatusCell(IContainer container, InventoryReportRow row)
+    {
+        if (row.Status != ReconciliationStatus.Discrepancy)
+        {
+            container
+                .Text(row.Status.ToUkrainian())
+                .FontSize(7.8f)
+                .FontColor(InkMuted);
+            return;
+        }
+
+        if (row.DiscrepancyReason is not { } reason)
+        {
+            container
+                .Text(row.Status.ToUkrainian())
+                .FontSize(7.8f)
+                .Bold()
+                .FontColor(InkBlack);
+            return;
+        }
+
+        container.Column(col =>
+        {
+            col.Item()
+                .Text(row.Status.ToUkrainian())
+                .FontSize(7.7f)
+                .Bold()
+                .FontColor(InkBlack);
+
+            col.Item()
+                .PaddingTop(1f)
+                .Text(reason.ToUkrainian())
+                .FontSize(6.5f)
+                .FontColor(InkBody);
         });
     }
 
@@ -402,6 +438,13 @@ public sealed class PdfInventoryReportWriter
                     {
                         t.Span("Відсутня: ").FontSize(6.6f).FontColor(InkMuted);
                         t.Span(missingTags[0].Payload).FontSize(6.6f).FontColor(InkBody);
+                        if (missingTags[0].PrintConfirmedAt is null)
+                        {
+                            t.Span(" · " + ReportFormatting.UnconfirmedPrintLabel)
+                                .FontSize(6.4f)
+                                .SemiBold()
+                                .FontColor(InkDark);
+                        }
                     });
             }
             else
@@ -420,6 +463,13 @@ public sealed class PdfInventoryReportWriter
                         {
                             t.Span("• ").FontSize(6.6f).FontColor(InkMuted);
                             t.Span(missing.Payload).FontSize(6.6f).FontColor(InkBody);
+                            if (missing.PrintConfirmedAt is null)
+                            {
+                                t.Span(" · " + ReportFormatting.UnconfirmedPrintLabel)
+                                    .FontSize(6.4f)
+                                    .SemiBold()
+                                    .FontColor(InkDark);
+                            }
                         });
                 }
             }

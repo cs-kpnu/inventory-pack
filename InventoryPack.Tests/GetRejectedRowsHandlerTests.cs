@@ -202,11 +202,68 @@ public sealed class GetRejectedRowsHandlerTests
     }
 
     [Fact]
+    public async Task FacetHandlers_CrossFilterBySearchReasonAndOppositeFacet()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        await SeedRejectedRowsAsync(fixture.Db);
+
+        var mvoHandler = new GetRejectedRowMvosHandler(fixture.Db);
+        var subHandler = new GetRejectedRowSubaccountsHandler(fixture.Db);
+
+        // MVOs filtered by reason=NoValidCodes: only Іванчук (row 30; row 50 has whitespace MVO)
+        var noCodesMvos = await mvoHandler.HandleAsync(reason: RejectionReason.NoValidCodes);
+        Assert.Equal(
+            [("Іванчук М.І.", 1)],
+            noCodesMvos.Select(m => (m.Mvo, m.RejectedRowCount)).ToArray());
+
+        // MVOs filtered by subaccount=[1014]: Іванчук (row 30) + Косінов (row 10)
+        var sub1014Mvos = await mvoHandler.HandleAsync(subaccounts: ["1014"]);
+        Assert.Equal(
+            [("Іванчук М.І.", 1), ("Косінов С.В.", 1)],
+            sub1014Mvos.Select(m => (m.Mvo, m.RejectedRowCount)).ToArray());
+
+        // MVOs filtered by search="10140077" (code in issue) + reason=ConflictingNamesForCode: Іванчук (row 40)
+        var codeSearchMvos = await mvoHandler.HandleAsync(
+            search: "10140077",
+            reason: RejectionReason.ConflictingNamesForCode);
+        Assert.Equal(
+            [("Іванчук М.І.", 1)],
+            codeSearchMvos.Select(m => (m.Mvo, m.RejectedRowCount)).ToArray());
+
+        // MVOs filtered by exact #rowNumber search "#20": Косінов (row 20)
+        var rowNumMvos = await mvoHandler.HandleAsync(search: "#20");
+        Assert.Equal(
+            [("косінов с.в.", 1)],
+            rowNumMvos.Select(m => (m.Mvo, m.RejectedRowCount)).ToArray());
+
+        // Subaccounts filtered by reason=NoValidCodes: 1014 (row 30) + 1113 (row 50)
+        var noCodesSubs = await subHandler.HandleAsync(reason: RejectionReason.NoValidCodes);
+        Assert.Equal(
+            [("1014", 1), ("1113", 1)],
+            noCodesSubs.Select(s => (s.Subaccount, s.RejectedRowCount)).ToArray());
+
+        // Subaccounts filtered by mvo=[Іванчук] + reason=NoValidCodes: only 1014 (row 30)
+        var mvoNoCodesSubs = await subHandler.HandleAsync(
+            mvos: ["Іванчук М.І."],
+            reason: RejectionReason.NoValidCodes);
+        Assert.Equal(
+            [("1014", 1)],
+            mvoNoCodesSubs.Select(s => (s.Subaccount, s.RejectedRowCount)).ToArray());
+
+        // Subaccounts filtered by search="монітор": only 1014/А (row 40)
+        var searchSubs = await subHandler.HandleAsync(search: "монітор");
+        Assert.Equal(
+            [("1014/А", 1)],
+            searchSubs.Select(s => (s.Subaccount, s.RejectedRowCount)).ToArray());
+    }
+
+    [Fact]
     public async Task Endpoints_ValidateParametersAndRejectExcessFilterValues()
     {
         await using var fixture = await SqliteTestFixture.CreateAsync();
         await SeedRejectedRowsAsync(fixture.Db);
         var handler = new GetRejectedRowsHandler(fixture.Db);
+        var mvoHandler = new GetRejectedRowMvosHandler(fixture.Db);
         var subHandler = new GetRejectedRowSubaccountsHandler(fixture.Db);
 
         Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetPagedAsync(
@@ -252,8 +309,17 @@ public sealed class GetRejectedRowsHandlerTests
         Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetPagedAsync(
             null, null, null, tooMany, null, null, 1, 25, handler, CancellationToken.None));
 
+        Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetMvosAsync(
+            null, "UnknownReason", null, mvoHandler, CancellationToken.None));
+
+        Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetMvosAsync(
+            null, null, tooMany, mvoHandler, CancellationToken.None));
+
         Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetSubaccountsAsync(
-            tooMany, subHandler, CancellationToken.None));
+            tooMany, null, null, subHandler, CancellationToken.None));
+
+        Assert.IsType<BadRequest<string>>(await RejectedRowsEndpoints.GetSubaccountsAsync(
+            null, null, "UnknownReason", subHandler, CancellationToken.None));
 
         // Valid case-insensitive reason/sortBy/sortDir succeeds
         var ok = await RejectedRowsEndpoints.GetPagedAsync(
@@ -282,7 +348,7 @@ public sealed class GetRejectedRowsHandlerTests
         Assert.Equal([10, 30, 40], dupListOk.Value!.Items.Select(i => i.RowNumber).ToArray());
 
         var dupSubResult = await RejectedRowsEndpoints.GetSubaccountsAsync(
-            collapsedDuplicates, subHandler, CancellationToken.None);
+            collapsedDuplicates, null, null, subHandler, CancellationToken.None);
         var dupSubOk = Assert.IsType<Ok<IReadOnlyList<RejectedRowSubaccountSummaryDto>>>(dupSubResult);
         Assert.Equal(["1014", "1014/1", "1014/А"], dupSubOk.Value!.Select(s => s.Subaccount).ToArray());
     }

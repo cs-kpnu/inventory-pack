@@ -21,10 +21,10 @@ public static class RejectedRowsEndpoints
             .WithSummary("Get paginated ConflictingNamesForCode rejected rows grouped by inventory code");
 
         group.MapGet("/mvos", GetMvosAsync)
-            .WithSummary("Get distinct MVOs present in rejected rows");
+            .WithSummary("Get distinct MVOs present in rejected rows with optional search, reason, and subaccount cross-filters");
 
         group.MapGet("/subaccounts", GetSubaccountsAsync)
-            .WithSummary("Get distinct subaccounts present in rejected rows with optional MVO filter");
+            .WithSummary("Get distinct subaccounts present in rejected rows with optional MVO, search, and reason cross-filters");
 
         group.MapGet("/{id:guid}", GetByIdAsync)
             .WithSummary("Get a rejected row by its ID");
@@ -124,26 +124,49 @@ public static class RejectedRowsEndpoints
         return Results.Ok(response);
     }
 
-    private static async Task<IResult> GetMvosAsync(
+    internal static async Task<IResult> GetMvosAsync(
+        string? search,
+        string? reason,
+        [FromQuery] string[]? subaccount,
         GetRejectedRowMvosHandler handler,
         CancellationToken ct)
     {
-        var mvos = await handler.HandleAsync(ct);
+        if (!TryParseReason(reason, out var filterReason))
+        {
+            return Results.BadRequest(
+                $"Reason must be 'all' or one of: {string.Join(", ", Enum.GetNames<RejectionReason>())}.");
+        }
+
+        var normalizedSubaccounts = RejectedRowFilterExtensions.NormalizeValues(subaccount);
+        if (normalizedSubaccounts.Count > MaxFilterValues)
+        {
+            return Results.BadRequest($"At most {MaxFilterValues} distinct filter values are allowed per parameter.");
+        }
+
+        var mvos = await handler.HandleAsync(search, filterReason, normalizedSubaccounts, ct);
         return Results.Ok(mvos);
     }
 
     internal static async Task<IResult> GetSubaccountsAsync(
         [FromQuery] string[]? mvo,
+        string? search,
+        string? reason,
         GetRejectedRowSubaccountsHandler handler,
         CancellationToken ct)
     {
+        if (!TryParseReason(reason, out var filterReason))
+        {
+            return Results.BadRequest(
+                $"Reason must be 'all' or one of: {string.Join(", ", Enum.GetNames<RejectionReason>())}.");
+        }
+
         var normalizedMvos = RejectedRowFilterExtensions.NormalizeValues(mvo);
         if (normalizedMvos.Count > MaxFilterValues)
         {
             return Results.BadRequest($"At most {MaxFilterValues} distinct filter values are allowed per parameter.");
         }
 
-        var subaccounts = await handler.HandleAsync(normalizedMvos, ct);
+        var subaccounts = await handler.HandleAsync(normalizedMvos, search, filterReason, ct);
         return Results.Ok(subaccounts);
     }
 

@@ -216,7 +216,12 @@ public sealed class InventoryReportBuilder(AppDbContext db)
             allMissingTags.AddRange(missingAssets);
 
             var isCountable = IsCountableWholeUnit(representative.Unit, expectedQuantity);
-            var status = ClassifyStatus(isCountable, expectedQuantity, registeredCount, scannedCount);
+            var discrepancyReason = ClassifyDiscrepancyReason(isCountable, expectedQuantity, registeredCount, scannedCount);
+            var status = registeredCount == 0
+                ? ReconciliationStatus.Unlabeled
+                : discrepancyReason is not null
+                    ? ReconciliationStatus.Discrepancy
+                    : ReconciliationStatus.Matched;
             decimal? difference = isCountable && registeredCount > 0
                 ? scannedCount - expectedQuantity
                 : null;
@@ -233,7 +238,8 @@ public sealed class InventoryReportBuilder(AppDbContext db)
                 scannedCount,
                 difference,
                 status,
-                missingAssets));
+                missingAssets,
+                discrepancyReason));
         }
 
         allRows.Sort((left, right) => CompareReportRows(left, right, options.SortBy));
@@ -248,7 +254,11 @@ public sealed class InventoryReportBuilder(AppDbContext db)
             TotalRegisteredTags: allRows.Sum(r => r.RegisteredCount),
             TotalMatchedScans: totalMatchedScans,
             MissingTagsCount: allMissingTags.Count,
-            OutOfScopeScansCount: outOfScopeScans.Count);
+            OutOfScopeScansCount: outOfScopeScans.Count,
+            MissingTagsDiscrepancyItems: allRows.Count(r => r.DiscrepancyReason == DiscrepancyReason.MissingTags),
+            PartiallyLabeledDiscrepancyItems: allRows.Count(r => r.DiscrepancyReason == DiscrepancyReason.PartiallyLabeled),
+            SurplusDiscrepancyItems: allRows.Count(r => r.DiscrepancyReason == DiscrepancyReason.Surplus),
+            UnconfirmedPrintMissingTagsCount: allMissingTags.Count(t => t.PrintConfirmedAt is null));
 
         var filteredRows = allRows
             .Where(row =>
@@ -300,6 +310,43 @@ public sealed class InventoryReportBuilder(AppDbContext db)
         return !string.IsNullOrEmpty(normalized) && CountableUnits.Contains(normalized);
     }
 
+    internal static DiscrepancyReason? ClassifyDiscrepancyReason(
+        bool isCountableUnit,
+        decimal expectedQuantity,
+        int registeredCount,
+        int scannedCount)
+    {
+        if (registeredCount == 0)
+        {
+            return null;
+        }
+
+        if (scannedCount < registeredCount)
+        {
+            return DiscrepancyReason.MissingTags;
+        }
+
+        if (scannedCount > registeredCount)
+        {
+            return DiscrepancyReason.Surplus;
+        }
+
+        if (isCountableUnit)
+        {
+            if (scannedCount < expectedQuantity)
+            {
+                return DiscrepancyReason.PartiallyLabeled;
+            }
+
+            if (scannedCount > expectedQuantity)
+            {
+                return DiscrepancyReason.Surplus;
+            }
+        }
+
+        return null;
+    }
+
     internal static ReconciliationStatus ClassifyStatus(
         bool isCountableUnit,
         decimal expectedQuantity,
@@ -311,28 +358,26 @@ public sealed class InventoryReportBuilder(AppDbContext db)
             return ReconciliationStatus.Unlabeled;
         }
 
-        if (scannedCount != registeredCount)
-        {
-            return ReconciliationStatus.Discrepancy;
-        }
-
-        if (isCountableUnit && scannedCount != expectedQuantity)
-        {
-            return ReconciliationStatus.Discrepancy;
-        }
-
-        return ReconciliationStatus.Matched;
+        return ClassifyDiscrepancyReason(isCountableUnit, expectedQuantity, registeredCount, scannedCount) is not null
+            ? ReconciliationStatus.Discrepancy
+            : ReconciliationStatus.Matched;
     }
 
     internal static int GetStatusSortRank(InventoryReportRow row)
     {
         return row.Status switch
         {
-            ReconciliationStatus.Discrepancy => 0,
-            ReconciliationStatus.Unlabeled => 1,
-            ReconciliationStatus.Matched when !row.IsCountableUnit => 2,
-            ReconciliationStatus.Matched => 3,
-            _ => 4
+            ReconciliationStatus.Discrepancy => row.DiscrepancyReason switch
+            {
+                DiscrepancyReason.MissingTags => 0,
+                DiscrepancyReason.Surplus => 1,
+                DiscrepancyReason.PartiallyLabeled => 2,
+                _ => 3
+            },
+            ReconciliationStatus.Unlabeled => 4,
+            ReconciliationStatus.Matched when !row.IsCountableUnit => 5,
+            ReconciliationStatus.Matched => 6,
+            _ => 7
         };
     }
 

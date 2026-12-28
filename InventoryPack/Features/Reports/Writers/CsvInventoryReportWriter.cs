@@ -21,6 +21,7 @@ public sealed class CsvInventoryReportWriter
         "Відскановано",
         "Δ Облік",
         "Статус",
+        "Причина розбіжності",
         "Відсутні мітки (UA1)"
     ];
 
@@ -35,7 +36,7 @@ public sealed class CsvInventoryReportWriter
             foreach (var row in report.Rows)
             {
                 var missingPayloads = report.Options.IncludeMissingTags && row.MissingAssets.Count > 0
-                    ? string.Join("; ", row.MissingAssets.Select(a => a.Payload))
+                    ? string.Join("; ", row.MissingAssets.Select(ReportFormatting.FormatMissingTagForCsv))
                     : string.Empty;
 
                 WriteRow(writer,
@@ -52,6 +53,7 @@ public sealed class CsvInventoryReportWriter
                         ? ReportFormatting.FormatQuantity(diff)
                         : string.Empty,
                     row.Status.ToUkrainian(),
+                    row.DiscrepancyReason?.ToUkrainian() ?? string.Empty,
                     ReportFormatting.SanitizeSpreadsheetText(missingPayloads)
                 ]);
             }

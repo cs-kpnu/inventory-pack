@@ -1,5 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
+import {
+  SCAN_AUDIO_MUTE_STORAGE_KEY,
+  ScanAudioFeedbackService,
+} from '../../services/scan-audio-feedback.service';
 import { QrCameraScanner } from './qr-camera-scanner';
 
 describe('QrCameraScanner', () => {
@@ -812,6 +816,73 @@ describe('QrCameraScanner', () => {
     expect(component.torchEnabled()).toBe(true);
     expect(applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: true }] });
 
+    fixture.destroy();
+  });
+
+  it('renders fullscreen audio mute button only when showAudioToggle is true, toggles ScanAudioFeedbackService, and stops propagation', async () => {
+    const storage = mockMemoryLocalStorage();
+    mockSecureContext(true);
+    mockCameraEnvironment({
+      devices: [{ deviceId: 'cam-main', kind: 'videoinput', label: 'Back Main' }],
+    });
+
+    TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+    const scanAudio = TestBed.inject(ScanAudioFeedbackService);
+
+    // Hidden by default (showAudioToggle = false)
+    const defaultFixture = TestBed.createComponent(QrCameraScanner);
+    defaultFixture.componentRef.setInput('mode', 'fullscreen');
+    defaultFixture.detectChanges();
+    await waitForCameraReady(defaultFixture.componentInstance);
+    defaultFixture.detectChanges();
+
+    expect(
+      (defaultFixture.nativeElement as HTMLElement).querySelector('[data-audio-mute-btn]'),
+    ).toBeNull();
+    defaultFixture.destroy();
+
+    // Visible when showAudioToggle = true even if showStopButton=false, torchSupported=false, and single camera
+    const fixture = TestBed.createComponent(QrCameraScanner);
+    fixture.componentRef.setInput('mode', 'fullscreen');
+    fixture.componentRef.setInput('showAudioToggle', true);
+    fixture.detectChanges();
+    await waitForCameraReady(fixture.componentInstance);
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const muteBtn = host.querySelector<HTMLButtonElement>('[data-audio-mute-btn]');
+    expect(muteBtn).not.toBeNull();
+    expect(muteBtn!.getAttribute('aria-pressed')).toBe('false');
+    expect(muteBtn!.querySelector('svg[lucideVolume2]')).not.toBeNull();
+
+    const parentClickSpy = vi.fn();
+    host.addEventListener('click', parentClickSpy);
+
+    // toggleAudioMute closes lensMenuOpen and stops propagation
+    fixture.componentInstance.lensMenuOpen.set(true);
+    muteBtn!.click();
+    fixture.detectChanges();
+
+    expect(parentClickSpy).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.lensMenuOpen()).toBe(false);
+    expect(scanAudio.muted()).toBe(true);
+    expect(storage.getItem(SCAN_AUDIO_MUTE_STORAGE_KEY)).toBe('true');
+    expect(muteBtn!.getAttribute('aria-pressed')).toBe('true');
+    expect(muteBtn!.querySelector('svg[lucideVolumeX]')).not.toBeNull();
+
+    muteBtn!.click();
+    fixture.detectChanges();
+    expect(scanAudio.muted()).toBe(false);
+    expect(storage.getItem(SCAN_AUDIO_MUTE_STORAGE_KEY)).toBe('false');
+    expect(muteBtn!.getAttribute('aria-pressed')).toBe('false');
+
+    // captureDetected unlocks audio
+    const unlockSpy = vi.spyOn(scanAudio, 'unlock').mockImplementation(() => undefined);
+    fixture.componentInstance.detectedPayload.set(validPayload);
+    fixture.componentInstance.captureDetected();
+    expect(unlockSpy).toHaveBeenCalledTimes(1);
+
+    host.removeEventListener('click', parentClickSpy);
     fixture.destroy();
   });
 });

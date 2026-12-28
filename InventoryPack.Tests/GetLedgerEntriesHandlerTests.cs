@@ -323,11 +323,71 @@ public sealed class GetLedgerEntriesHandlerTests
     }
 
     [Fact]
+    public async Task FacetHandlers_CrossFilterBySearchStatusAndOppositeFacet()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        await SeedCatalogAsync(fixture.Db);
+        var mvoHandler = new GetMvosHandler(fixture.Db);
+        var subHandler = new GetSubaccountsHandler(fixture.Db);
+
+        // MVOs filtered by status=Registered: Косінов (row 1) + Іванчук (row 4)
+        var regMvos = await mvoHandler.HandleAsync(status: LedgerEntryStatus.Registered);
+        Assert.Equal(
+            [("Іванчук М.І.", 1), ("Косінов С.В.", 1)],
+            regMvos.Select(m => (m.Mvo, m.LedgerEntryCount)).ToArray());
+
+        // MVOs filtered by status=Partial: only Косінов (row 2)
+        var partialMvos = await mvoHandler.HandleAsync(status: LedgerEntryStatus.Partial);
+        Assert.Equal(
+            [("Косінов С.В.", 1)],
+            partialMvos.Select(m => (m.Mvo, m.LedgerEntryCount)).ToArray());
+
+        // MVOs filtered by status=Registered + subaccount=[1014]: only Косінов (row 1)
+        var reg1014Mvos = await mvoHandler.HandleAsync(
+            status: LedgerEntryStatus.Registered,
+            subaccounts: ["1014"]);
+        Assert.Equal(
+            [("Косінов С.В.", 1)],
+            reg1014Mvos.Select(m => (m.Mvo, m.LedgerEntryCount)).ToArray());
+
+        // MVOs filtered by search="Ноутбук" + status=Unregistered: only Іванчук (row 3)
+        var searchUnregMvos = await mvoHandler.HandleAsync(
+            search: "ноутбук",
+            status: LedgerEntryStatus.Unregistered);
+        Assert.Equal(
+            [("Іванчук М.І.", 1)],
+            searchUnregMvos.Select(m => (m.Mvo, m.LedgerEntryCount)).ToArray());
+
+        // Subaccounts filtered by status=Registered: 1014 (row 1) + 1113 (row 4), excludes 1014/1 (Partial)
+        var regSubs = await subHandler.HandleAsync(status: LedgerEntryStatus.Registered);
+        Assert.Equal(
+            [("1014", 1), ("1113", 1)],
+            regSubs.Select(s => (s.Subaccount, s.LedgerEntryCount)).ToArray());
+
+        // Subaccounts filtered by status=Unregistered + search="Стіл": 1113 (row 6 "Стілець")
+        var unregSearchSubs = await subHandler.HandleAsync(
+            search: "стіл",
+            status: LedgerEntryStatus.Unregistered);
+        Assert.Equal(
+            [("1113", 1)],
+            unregSearchSubs.Select(s => (s.Subaccount, s.LedgerEntryCount)).ToArray());
+
+        // Subaccounts filtered by mvo=[Косінов] + status=Partial: only 1014/1 (row 2)
+        var mvoPartialSubs = await subHandler.HandleAsync(
+            mvos: ["Косінов С.В."],
+            status: LedgerEntryStatus.Partial);
+        Assert.Equal(
+            [("1014/1", 1)],
+            mvoPartialSubs.Select(s => (s.Subaccount, s.LedgerEntryCount)).ToArray());
+    }
+
+    [Fact]
     public async Task Endpoints_ValidateQueryParametersAndRejectInvalidValues()
     {
         await using var fixture = await SqliteTestFixture.CreateAsync();
         await SeedCatalogAsync(fixture.Db);
         var entriesHandler = new GetLedgerEntriesHandler(fixture.Db);
+        var mvosHandler = new GetMvosHandler(fixture.Db);
         var subaccountsHandler = new GetSubaccountsHandler(fixture.Db);
 
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetPagedAsync(
@@ -352,8 +412,14 @@ public sealed class GetLedgerEntriesHandlerTests
             null, null, tooManyDistinct, null, null, null, 1, 25, entriesHandler, CancellationToken.None));
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetPagedAsync(
             null, null, null, tooManyDistinct, null, null, 1, 25, entriesHandler, CancellationToken.None));
+        Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetMvosAsync(
+            null, "unknown", null, mvosHandler, CancellationToken.None));
+        Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetMvosAsync(
+            null, null, tooManyDistinct, mvosHandler, CancellationToken.None));
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetSubaccountsAsync(
-            tooManyDistinct, subaccountsHandler, CancellationToken.None));
+            tooManyDistinct, null, null, subaccountsHandler, CancellationToken.None));
+        Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetSubaccountsAsync(
+            null, null, "unknown", subaccountsHandler, CancellationToken.None));
 
         // Exact boundary (MaxFilterValues distinct values) is accepted on both endpoints.
         var exactLimit = Enumerable.Range(1, LedgerEntriesEndpoints.MaxFilterValues)
@@ -363,8 +429,10 @@ public sealed class GetLedgerEntriesHandlerTests
             null, null, exactLimit, null, null, null, 1, 25, entriesHandler, CancellationToken.None));
         Assert.IsType<Ok<LedgerEntryListResponse>>(await LedgerEntriesEndpoints.GetPagedAsync(
             null, null, null, exactLimit, null, null, 1, 25, entriesHandler, CancellationToken.None));
+        Assert.IsType<Ok<IReadOnlyList<MvoSummaryDto>>>(await LedgerEntriesEndpoints.GetMvosAsync(
+            null, "registered", exactLimit, mvosHandler, CancellationToken.None));
         Assert.IsType<Ok<IReadOnlyList<SubaccountSummaryDto>>>(await LedgerEntriesEndpoints.GetSubaccountsAsync(
-            exactLimit, subaccountsHandler, CancellationToken.None));
+            exactLimit, null, "registered", subaccountsHandler, CancellationToken.None));
 
         // Duplicates collapsing below the limit are accepted.
         var manyDuplicates = Enumerable.Repeat("Косінов С.В.", LedgerEntriesEndpoints.MaxFilterValues + 25).ToArray();

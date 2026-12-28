@@ -154,7 +154,7 @@
         <app-table-skeleton />
       } @else if (ledgerService.error(); as error) {
         <app-table-error-state
-          (retry)="ledgerService.loadEntries()"
+          (retry)="refreshCatalog()"
           [message]="error"
         />
       } @else if (ledgerService.isCatalogEmpty()) {

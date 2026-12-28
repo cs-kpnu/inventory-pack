@@ -6,6 +6,7 @@ import { vi } from 'vitest';
 import { InventoryDesktopWorkspace } from './inventory-desktop-workspace';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ReportsApiService } from '../../services/reports-api.service';
+import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import { ToastInput, ToastService } from '../../services/toast.service';
 import {
   makeItemTagsResponse,
@@ -880,5 +881,27 @@ describe('InventoryDesktopWorkspace', () => {
     expect(fixture.componentInstance.store.reconciliationItems().map((i) => i.ledgerEntryId)).toEqual([
       'entry-missing',
     ]);
+  });
+
+  it('toggles ScanAudioFeedbackService from the desktop toolbar mute button and unlocks audio when opening scan modal', () => {
+    const { fixture, component } = setup();
+    const scanAudio = TestBed.inject(ScanAudioFeedbackService);
+    const unlockSpy = vi.spyOn(scanAudio, 'unlock').mockImplementation(() => undefined);
+    const el = fixture.nativeElement as HTMLElement;
+
+    const muteBtn = el.querySelector<HTMLButtonElement>('[data-desktop-audio-mute-btn]')!;
+    expect(muteBtn).not.toBeNull();
+    const initialMuted = scanAudio.muted();
+    expect(muteBtn.getAttribute('aria-pressed')).toBe(String(initialMuted));
+
+    muteBtn.click();
+    fixture.detectChanges();
+    expect(scanAudio.muted()).toBe(!initialMuted);
+    expect(muteBtn.getAttribute('aria-pressed')).toBe(String(!initialMuted));
+
+    scanAudio.setMuted(false);
+    unlockSpy.mockClear();
+    component.openScanModal();
+    expect(unlockSpy).toHaveBeenCalledTimes(1);
   });
 });

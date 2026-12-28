@@ -24,7 +24,10 @@ import {
   LucideRotateCw,
   LucideSwitchCamera,
   LucideTriangleAlert,
+  LucideVolume2,
+  LucideVolumeX,
 } from '@lucide/angular';
+import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 
 const UA1_PAYLOAD_REGEX = /^UA1:[0-9A-Fa-f]{32}$/i;
 const NATIVE_DETECT_INTERVAL_MS = 65; // ~15 FPS for hardware BarcodeDetector
@@ -78,6 +81,8 @@ export interface CameraDeviceOption {
     LucideSwitchCamera,
     LucideAlertCircle,
     LucideTriangleAlert,
+    LucideVolume2,
+    LucideVolumeX,
   ],
   templateUrl: './qr-camera-scanner.html',
   host: {
@@ -88,6 +93,7 @@ export interface CameraDeviceOption {
 })
 export class QrCameraScanner implements OnInit, AfterViewInit {
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly scanAudio = inject(ScanAudioFeedbackService);
   private readonly videoEl = viewChild<ElementRef<HTMLVideoElement>>('videoEl');
 
   readonly disabled = input(false);
@@ -97,6 +103,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
   readonly persistAutoScanKey = input<string | null>(null);
   readonly reticleFeedback = input<ReticleFeedbackTone>(null);
   readonly showStopButton = input(false);
+  readonly showAudioToggle = input(false);
 
   readonly scanned = output<string>();
   readonly requestManualInput = output<void>();
@@ -442,12 +449,19 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     this.onAutoScanToggle(next);
   }
 
+  toggleAudioMute(event?: Event): void {
+    event?.stopPropagation();
+    this.lensMenuOpen.set(false);
+    this.scanAudio.toggleMuted();
+  }
+
   captureDetected(): void {
     const payload = this.detectedPayload();
     if (!payload || this.disabled() || this.paused() || !this.cameraActive()) {
       return;
     }
 
+    this.scanAudio.unlock();
     this.triggerHapticFeedback();
     this.scanned.emit(payload);
   }
