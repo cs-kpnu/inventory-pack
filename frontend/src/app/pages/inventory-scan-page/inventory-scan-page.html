@@ -425,14 +425,47 @@
             </div>
           </div>
 
-          <button
-            (click)="openExportDialog(current)"
-            class="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#202124] hover:bg-[#303134] text-white text-xs font-semibold cursor-pointer transition-colors"
-            type="button"
-          >
-            <svg [size]="14" lucideDownload></svg>
-            <span>Експорт звіту</span>
-          </button>
+          @if (auth.isAdmin()) {
+            <div class="flex items-center gap-2">
+              <button
+                (click)="openExportDialog(current)"
+                class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-transparent bg-[#202124] hover:bg-[#303134] text-white text-xs font-semibold cursor-pointer transition-colors"
+                type="button"
+              >
+                <svg [size]="14" class="shrink-0" lucideDownload></svg>
+                <span>Експорт звіту</span>
+              </button>
+              <button
+                (click)="reopenSession()"
+                [disabled]="reopening()"
+                class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-white border border-[#D0D5DD] hover:bg-[#F9FAFB] text-[#20262E] text-xs font-semibold cursor-pointer transition-colors disabled:opacity-50"
+                data-mobile-reopen-btn
+                type="button"
+              >
+                <svg [size]="14" class="shrink-0" lucideRotateCcw></svg>
+                <span>{{ reopening() ? 'Відкриття…' : 'Відкрити знову' }}</span>
+              </button>
+            </div>
+            @if (reopenError(); as error) {
+              <div
+                class="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-800 flex items-start gap-2"
+                data-mobile-reopen-error
+                role="alert"
+              >
+                <svg [size]="14" class="shrink-0 mt-0.5 text-red-600" lucideAlertCircle></svg>
+                <span>{{ error }}</span>
+              </div>
+            }
+          } @else {
+            <button
+              (click)="openExportDialog(current)"
+              class="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#202124] hover:bg-[#303134] text-white text-xs font-semibold cursor-pointer transition-colors"
+              type="button"
+            >
+              <svg [size]="14" lucideDownload></svg>
+              <span>Експорт звіту</span>
+            </button>
+          }
         </section>
 
         <div class="shrink-0 px-3.5 pt-2.5 pb-2 bg-white border-b border-[#F0F2F5]">
@@ -501,19 +534,24 @@
       (prefillManualPayload)="onPrefillManualPayload($event)"
       (refreshNow)="refreshNow()"
       (requestComplete)="requestCompleteConfirmation()"
+      (requestReopen)="reopenSession()"
       (scansSheetTabChange)="setMobileScansSheetTab($event)"
       (submitManualScan)="submitMobileManualScan($event)"
+      (viewRemaining)="onViewRemainingFromComplete()"
       [activeSheet]="activeMobileSheet()"
       [canSubmitManualScan]="canSubmitManualScan()"
       [completeError]="completeError()"
       [completing]="completing()"
       [confirmCompleteOpen]="confirmCompleteOpen()"
+      [isAdmin]="auth.isAdmin()"
       [lastSyncedAt]="lastSyncedAt()"
       [loading]="loading()"
       [manualPayloadInput]="manualPayloadInput()"
       [refreshing]="refreshing()"
       [remainingRefreshVersion]="mobileRemainingRefreshVersion()"
       [remainingTagsCount]="remainingTagsCount()"
+      [reopenError]="reopenError()"
+      [reopening]="reopening()"
       [scansSheetTab]="mobileScansSheetTab()"
       [scopeMvoList]="scopeMvoList()"
       [scopeSubaccountList]="scopeSubaccountList()"

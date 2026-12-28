@@ -26,6 +26,7 @@ import {
   LucideKeyboard,
   LucideListChecks,
   LucideQrCode,
+  LucideRotateCcw,
   LucideRotateCw,
   LucideTriangleAlert,
   LucideWifiOff,
@@ -35,9 +36,12 @@ import {
   InventorySessionDetailDto,
   RecordInventoryScanResponse,
 } from '../../models/inventory.model';
+import { AuthService } from '../../services/auth.service';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { MobileChromeService } from '../../services/mobile-chrome.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
+import { ToastService } from '../../services/toast.service';
+import { extractApiErrorMessage } from '../../utils/api-error.util';
 import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
 import {
   QrCameraScanner,
@@ -83,6 +87,7 @@ export type { MobileScanSheet, ScanFeedbackBanner };
     LucideEllipsis,
     LucideKeyboard,
     LucideListChecks,
+    LucideRotateCcw,
     LucideRotateCw,
     LucideCircleCheck,
     LucideDownload,
@@ -98,9 +103,11 @@ export type { MobileScanSheet, ScanFeedbackBanner };
 })
 export class InventoryScanPage {
   private readonly route = inject(ActivatedRoute);
+  protected readonly auth = inject(AuthService);
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly mobileChrome = inject(MobileChromeService);
   private readonly scanAudio = inject(ScanAudioFeedbackService);
+  private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly manualInputEl = viewChild<ElementRef<HTMLInputElement>>('manualPayloadInputEl');
@@ -120,6 +127,8 @@ export class InventoryScanPage {
   readonly confirmCompleteOpen = signal(false);
   readonly completing = signal(false);
   readonly completeError = signal<string | null>(null);
+  readonly reopening = signal(false);
+  readonly reopenError = signal<string | null>(null);
   readonly exportSession = signal<{ id: string; title: string } | null>(null);
 
   readonly manualPayloadInput = signal('');
@@ -137,6 +146,7 @@ export class InventoryScanPage {
 
   private refreshInFlight = false;
   private fetchSubscription: Subscription | null = null;
+  private reopenSub: Subscription | null = null;
   private focusTimerId: ReturnType<typeof setTimeout> | null = null;
   private mobileToastTimerId: ReturnType<typeof setTimeout> | null = null;
   private reticleFlashTimerId: ReturnType<typeof setTimeout> | null = null;
@@ -207,6 +217,7 @@ export class InventoryScanPage {
 
     this.destroyRef.onDestroy(() => {
       this.cancelInFlightFetch();
+      this.cancelInFlightReopen();
       this.clearFocusTimer();
       this.clearMobileToastTimer();
       this.clearReticleFlashTimer();
@@ -215,6 +226,7 @@ export class InventoryScanPage {
 
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.cancelInFlightFetch();
+      this.cancelInFlightReopen();
       const id = params.get('id')?.trim() || null;
       this.sessionId.set(id);
       this.session.set(null);
@@ -225,6 +237,8 @@ export class InventoryScanPage {
       this.mobileCompletedTab.set('scans');
       this.mobileCameraStopped.set(false);
       this.completeError.set(null);
+      this.reopening.set(false);
+      this.reopenError.set(null);
       this.pollError.set(null);
       this.notFound.set(false);
       this.manualPayloadInput.set('');
@@ -476,6 +490,75 @@ export class InventoryScanPage {
     this.confirmCompleteOpen.set(true);
   }
 
+  onViewRemainingFromComplete(): void {
+    this.confirmCompleteOpen.set(false);
+    this.completeError.set(null);
+    this.openMobileScansTab('remaining');
+  }
+
+  reopenSession(): void {
+    const current = this.session();
+    if (!current || current.status !== 'Completed' || !this.auth.isAdmin() || this.reopening()) {
+      return;
+    }
+
+    const id = current.id;
+    this.cancelInFlightFetch();
+    this.cancelInFlightReopen();
+    this.reopening.set(true);
+    this.reopenError.set(null);
+
+    const sub = this.inventoryApi
+      .reopenSession(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => {
+          this.reopenSub = null;
+          if (this.sessionId() !== id) {
+            return;
+          }
+          this.session.update((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: updated.status,
+                  completedAt: updated.completedAt,
+                  matchedScans: updated.matchedScans,
+                  outOfScopeScans: updated.outOfScopeScans,
+                  registeredInScopeAssets: updated.registeredInScopeAssets,
+                  expectedLedgerRows: updated.expectedLedgerRows ?? prev.expectedLedgerRows,
+                }
+              : prev,
+          );
+          this.activeMobileSheet.set(null);
+          this.confirmCompleteOpen.set(false);
+          this.completeError.set(null);
+          this.mobileCameraStopped.set(false);
+          this.mobileCompletedTab.set('scans');
+          this.pollError.set(null);
+          this.reopening.set(false);
+          this.lastSyncedAt.set(new Date());
+          this.mobileRemainingRefreshVersion.update((v) => v + 1);
+          this.toast.showSuccess({ title: 'Сесію відкрито повторно' });
+          this.fetchSession(updated.id, 'poll');
+        },
+        error: (err: unknown) => {
+          this.reopenSub = null;
+          if (this.sessionId() !== id) {
+            return;
+          }
+          this.reopening.set(false);
+          if (err instanceof HttpErrorResponse && err.status === 401) {
+            return;
+          }
+          this.reopenError.set(
+            extractApiErrorMessage(err, 'Не вдалося відкрити сесію повторно.'),
+          );
+        },
+      });
+    this.reopenSub = sub.closed ? null : sub;
+  }
+
   cancelCompleteConfirmation(): void {
     if (this.completing()) {
       return;
@@ -508,6 +591,7 @@ export class InventoryScanPage {
           this.cameraOpen.set(false);
           this.mobileToastVisible.set(false);
           this.pollError.set(null);
+          this.reopenError.set(null);
           this.session.update((current) =>
             current
               ? {
@@ -692,6 +776,13 @@ export class InventoryScanPage {
     this.refreshing.set(false);
   }
 
+  private cancelInFlightReopen(): void {
+    if (this.reopenSub) {
+      this.reopenSub.unsubscribe();
+      this.reopenSub = null;
+    }
+  }
+
   private pollIfActive(): void {
     if (!this.isMobileViewport()) {
       return;
@@ -757,6 +848,8 @@ export class InventoryScanPage {
             if (activeSheet === 'manual' || activeSheet === 'scans') {
               this.activeMobileSheet.set(null);
             }
+          } else {
+            this.reopenError.set(null);
           }
           this.loadError.set(null);
           this.pollError.set(null);

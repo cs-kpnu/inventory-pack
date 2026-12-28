@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
   Component,
@@ -14,6 +15,7 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
 import {
   LucideAlertCircle,
   LucideArrowLeft,
@@ -22,6 +24,7 @@ import {
   LucideEllipsis,
   LucideFilter,
   LucideQrCode,
+  LucideRotateCcw,
   LucideRotateCw,
   LucideSearch,
   LucideX,
@@ -34,8 +37,11 @@ import {
   InventorySessionSummaryDto,
   InventoryWorkspaceTab,
 } from '../../models/inventory.model';
+import { AuthService } from '../../services/auth.service';
+import { InventoryApiService } from '../../services/inventory-api.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import { ToastService } from '../../services/toast.service';
+import { extractApiErrorMessage } from '../../utils/api-error.util';
 import { FilterSidebar } from '../filter-sidebar/filter-sidebar';
 import { InventoryCompleteDialog } from '../inventory-complete-dialog/inventory-complete-dialog';
 import {
@@ -128,6 +134,7 @@ function mapFacetOptions(
     LucideQrCode,
     LucideDownload,
     LucideCircleCheck,
+    LucideRotateCcw,
     LucideRotateCw,
     LucideFilter,
     LucideAlertCircle,
@@ -145,6 +152,8 @@ export class InventoryDesktopWorkspace {
   readonly sessionId = input<string | null>(null);
 
   readonly store = inject(InventoryWorkspaceStore);
+  protected readonly auth = inject(AuthService);
+  private readonly inventoryApi = inject(InventoryApiService);
   private readonly scanAudio = inject(ScanAudioFeedbackService);
   private readonly toast = inject(ToastService);
   private readonly route = inject(ActivatedRoute);
@@ -171,6 +180,7 @@ export class InventoryDesktopWorkspace {
   readonly exportDialogOpen = signal(false);
   readonly completeDialogOpen = signal(false);
   readonly completeReturnFocus = signal<HTMLElement | null>(null);
+  readonly reopening = signal(false);
   readonly contextMenu = signal<WorkspaceContextMenuState | null>(null);
 
   readonly expandedIds = this.store.expandedIds.asReadonly();
@@ -178,6 +188,7 @@ export class InventoryDesktopWorkspace {
   readonly tagsByEntryId = this.store.tagsByEntryId.asReadonly();
 
   private readonly reloadTick = signal(0);
+  private reopenSub: Subscription | null = null;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private exportReturnFocus: HTMLElement | null = null;
   private activeOutOfScopeToastId: number | null = null;
@@ -371,6 +382,8 @@ export class InventoryDesktopWorkspace {
       untracked(() => {
         if (id !== this.lastSessionId) {
           this.lastSessionId = id;
+          this.cancelInFlightReopen();
+          this.reopening.set(false);
           this.dismissOutOfScopeToast();
           this.closeOverlays();
         }
@@ -380,6 +393,7 @@ export class InventoryDesktopWorkspace {
 
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
+      this.cancelInFlightReopen();
       this.dismissOutOfScopeToast();
       this.clearSearchTimer();
     });
@@ -738,6 +752,53 @@ export class InventoryDesktopWorkspace {
     );
   }
 
+  reopenSession(): void {
+    const current = this.store.session();
+    if (!this.auth.isAdmin() || this.reopening() || !current || current.status !== 'Completed') {
+      return;
+    }
+
+    const id = current.id;
+    this.cancelInFlightReopen();
+    this.reopening.set(true);
+
+    const sub = this.inventoryApi
+      .reopenSession(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => {
+          this.reopenSub = null;
+          if (this.lastSessionId !== id) {
+            return;
+          }
+          this.reopening.set(false);
+          this.store.markReopened(updated);
+          this.toast.showSuccess({ title: 'Сесію відкрито повторно' });
+          this.reloadTick.update((n) => n + 1);
+          afterNextRender(
+            () => {
+              this.actionsBtn()?.nativeElement.focus();
+            },
+            { injector: this.injector },
+          );
+        },
+        error: (err: unknown) => {
+          this.reopenSub = null;
+          if (this.lastSessionId !== id) {
+            return;
+          }
+          this.reopening.set(false);
+          if (err instanceof HttpErrorResponse && err.status === 401) {
+            return;
+          }
+          this.toast.showError({
+            title: extractApiErrorMessage(err, 'Не вдалося відкрити сесію повторно.'),
+          });
+        },
+      });
+    this.reopenSub = sub.closed ? null : sub;
+  }
+
   onDocumentClick(event: MouseEvent): void {
     if (!this.actionsMenuOpen()) {
       return;
@@ -848,6 +909,13 @@ export class InventoryDesktopWorkspace {
     if (this.searchTimer !== null) {
       clearTimeout(this.searchTimer);
       this.searchTimer = null;
+    }
+  }
+
+  private cancelInFlightReopen(): void {
+    if (this.reopenSub) {
+      this.reopenSub.unsubscribe();
+      this.reopenSub = null;
     }
   }
 }

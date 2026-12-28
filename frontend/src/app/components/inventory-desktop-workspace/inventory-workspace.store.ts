@@ -292,6 +292,24 @@ export class InventoryWorkspaceStore {
     this.clearTagsCache(false);
   }
 
+  markReopened(updated: InventorySessionSummaryDto): void {
+    this.session.update((current) =>
+      current
+        ? {
+            ...current,
+            status: updated.status,
+            completedAt: updated.completedAt,
+            totalScans: updated.totalScans,
+            matchedScans: updated.matchedScans,
+            outOfScopeScans: updated.outOfScopeScans,
+            registeredInScopeAssets: updated.registeredInScopeAssets,
+            expectedLedgerRows: updated.expectedLedgerRows ?? current.expectedLedgerRows,
+          }
+        : current,
+    );
+    this.clearTagsCache(false);
+  }
+
   private executeTabRequest(
     sessionId: string,
     state: InventoryWorkspaceUrlState,
