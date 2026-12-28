@@ -15,10 +15,13 @@ import {
   viewChild,
 } from '@angular/core';
 import {
+  LucideCheck,
+  LucideEllipsis,
   LucideFileText,
   LucidePrinter,
   LucideRotateCcw,
   LucideRotateCw,
+  LucideSearch,
   LucideSlidersHorizontal,
   LucideX,
 } from '@lucide/angular';
@@ -26,20 +29,46 @@ import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.dire
 import { PrintableLabelItem } from '../../models/printable-label.model';
 import { AssetPrintService } from '../../services/asset-print.service';
 import { ToastService } from '../../services/toast.service';
+import { getEnabledMenuItems, handleMenuNavKeydown } from '../../utils/menu-nav.util';
 
 const DEFAULT_LABEL_WIDTH_MM = 72;
 const DEFAULT_LABEL_HEIGHT_MM = 40;
 const MAX_TWO_COLUMN_WIDTH_MM = 80;
+const ROW_MENU_WIDTH = 264;
+const ROW_MENU_HEIGHT = 148;
+
+interface IndexedConfirmationLabel {
+  item: PrintableLabelItem;
+  index: number;
+  number: number;
+}
+
+interface RowMenuState {
+  assetId: string;
+  number: number;
+  x: number;
+  y: number;
+}
+
+interface PostConfirmSummary {
+  confirmedCount: number;
+  remainingLabels: PrintableLabelItem[];
+}
+
+type ConfirmationMode = 'all' | 'partial' | 'postConfirm' | null;
 
 @Component({
   selector: 'app-asset-print-dialog',
   imports: [
     BackdropDismissDirective,
     DatePipe,
+    LucideCheck,
+    LucideEllipsis,
     LucideFileText,
     LucidePrinter,
     LucideRotateCcw,
     LucideRotateCw,
+    LucideSearch,
     LucideSlidersHorizontal,
     LucideX,
   ],
@@ -48,6 +77,7 @@ const MAX_TWO_COLUMN_WIDTH_MM = 80;
 })
 export class AssetPrintDialog {
   readonly dismiss = output<void>();
+  readonly confirmed = output<number>();
 
   readonly printService = inject(AssetPrintService);
 
@@ -57,6 +87,7 @@ export class AssetPrintDialog {
   private readonly injector = inject(Injector);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly dialogEl = viewChild<ElementRef<HTMLElement>>('dialogEl');
+  private readonly rowMenuEl = viewChild<ElementRef<HTMLElement>>('rowMenuEl');
 
   private readonly labelsResource = resource({
     params: () =>
@@ -73,18 +104,111 @@ export class AssetPrintDialog {
   readonly preparedLabels = computed(() =>
     this.labelsResource.hasValue() ? this.labelsResource.value() : [],
   );
+
+  private readonly remainingLabelIds = signal<Set<string> | null>(null);
+  readonly activeLabels = computed(() => {
+    const subset = this.remainingLabelIds();
+    const all = this.preparedLabels();
+    return subset ? all.filter((label) => subset.has(label.assetId)) : all;
+  });
+
   readonly lastPrintLabels = signal<PrintableLabelItem[] | null>(null);
-  readonly outputLabels = computed(() => this.lastPrintLabels() ?? this.preparedLabels());
+  readonly outputLabels = computed(() => this.lastPrintLabels() ?? this.activeLabels());
   readonly checklistCreatedAt = new Date();
-  readonly confirmation = signal<'all' | 'partial' | null>(null);
+  readonly confirmation = signal<ConfirmationMode>(null);
   readonly confirmationIds = signal<Set<string>>(new Set());
+  readonly postConfirmSummary = signal<PostConfirmSummary | null>(null);
   readonly sidebarOpen = signal(false);
+
+  // BUG-10: Search, quick range input, and row context menu state for partial confirmation
+  readonly confirmationSearch = signal('');
+  readonly printedThroughInput = signal('');
+  readonly rowMenuState = signal<RowMenuState | null>(null);
+
+  readonly indexedOutputLabels = computed<IndexedConfirmationLabel[]>(() =>
+    this.outputLabels().map((item, index) => ({
+      item,
+      index,
+      number: index + 1,
+    })),
+  );
+
+  readonly isSearchingConfirmation = computed(() => this.confirmationSearch().trim().length > 0);
+
+  readonly filteredConfirmationItems = computed<IndexedConfirmationLabel[]>(() => {
+    const items = this.indexedOutputLabels();
+    const rawTerm = this.confirmationSearch().trim().toLowerCase();
+    if (!rawTerm) {
+      return items;
+    }
+    const numberTerm = rawTerm.startsWith('#') ? rawTerm.slice(1) : rawTerm;
+    return items.filter(
+      ({ item, number }) =>
+        String(number).includes(numberTerm) ||
+        `#${number}`.includes(rawTerm) ||
+        item.code.toLowerCase().includes(rawTerm) ||
+        item.name.toLowerCase().includes(rawTerm) ||
+        item.payload.toLowerCase().includes(rawTerm),
+    );
+  });
+
+  readonly unconfirmedCount = computed(() =>
+    Math.max(0, this.outputLabels().length - this.confirmationIds().size),
+  );
+
+  readonly canApplyRange = computed(() => {
+    if (this.printService.saving()) {
+      return false;
+    }
+    const parsed = this.parsePrintedThroughValue();
+    return parsed !== null && parsed >= 0 && parsed <= this.outputLabels().length;
+  });
+
+  readonly allTargetSelected = computed(() => {
+    const target = this.isSearchingConfirmation()
+      ? this.filteredConfirmationItems()
+      : this.indexedOutputLabels();
+    if (target.length === 0) {
+      return false;
+    }
+    const ids = this.confirmationIds();
+    return target.every((entry) => ids.has(entry.item.assetId));
+  });
+
+  readonly noTargetSelected = computed(() => {
+    const target = this.isSearchingConfirmation()
+      ? this.filteredConfirmationItems()
+      : this.indexedOutputLabels();
+    if (target.length === 0) {
+      return true;
+    }
+    const ids = this.confirmationIds();
+    return target.every((entry) => !ids.has(entry.item.assetId));
+  });
+
+  readonly someTargetSelected = computed(
+    () => !this.allTargetSelected() && !this.noTargetSelected(),
+  );
+
+  readonly clampedRowMenu = computed(() => {
+    const state = this.rowMenuState();
+    if (!state) {
+      return null;
+    }
+    const maxW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const maxH = typeof window !== 'undefined' ? window.innerHeight : 800;
+    return {
+      ...state,
+      left: Math.max(8, Math.min(state.x, maxW - ROW_MENU_WIDTH - 8)),
+      top: Math.max(8, Math.min(state.y, maxH - ROW_MENU_HEIGHT - 8)),
+    };
+  });
 
   private readonly activePrint = signal<'labels' | 'checklist' | null>(null);
   readonly busy = computed(() => this.activePrint() !== null || this.printService.saving());
   readonly canPrint = computed(
     () =>
-      !this.loading() && !this.preparationError() && !this.busy() && this.preparedLabels().length > 0,
+      !this.loading() && !this.preparationError() && !this.busy() && this.activeLabels().length > 0,
   );
 
   readonly labelWidthMm = signal(DEFAULT_LABEL_WIDTH_MM);
@@ -93,7 +217,7 @@ export class AssetPrintDialog {
   readonly useTwoColumnGrid = computed(
     () =>
       !this.sidebarOpen() &&
-      this.preparedLabels().length > 1 &&
+      this.activeLabels().length > 1 &&
       this.labelWidthMm() <= MAX_TWO_COLUMN_WIDTH_MM,
   );
   readonly contentScale = computed(() =>
@@ -108,6 +232,8 @@ export class AssetPrintDialog {
   private readonly pageSizeStyle = document.createElement('style');
   private previousTitle: string | null = null;
   private previousFocus: HTMLElement | null = null;
+  private rowMenuReturnFocus: HTMLElement | null = null;
+  private lastClickedAssetId: string | null = null;
   private activePrintRunId = 0;
   private printInvoked = false;
 
@@ -139,27 +265,313 @@ export class AssetPrintDialog {
     this.labelsResource.reload();
   }
 
-  toggleConfirmation(assetId: string, event: Event): void {
-    const checked = (event.target as HTMLInputElement).checked;
+  onConfirmationRowMouseDown(event: MouseEvent): void {
+    if (
+      event.shiftKey &&
+      !(event.target instanceof Element && event.target.closest('input, button'))
+    ) {
+      event.preventDefault();
+    }
+  }
+
+  onConfirmationRowClick(assetId: string, event: MouseEvent): void {
+    if (this.printService.saving()) {
+      return;
+    }
+    const target = event.target;
+    if (target instanceof Element && target.closest('[data-confirm-row-menu-trigger]')) {
+      return;
+    }
+    if (target instanceof HTMLInputElement) {
+      this.toggleConfirmationItem(assetId, target.checked, event.shiftKey);
+      return;
+    }
+    if (!event.shiftKey) {
+      const selectedText =
+        typeof window !== 'undefined' ? window.getSelection()?.toString().trim() ?? '' : '';
+      if (selectedText.length > 0) {
+        return;
+      }
+    }
+    const nextChecked = !this.confirmationIds().has(assetId);
+    this.toggleConfirmationItem(assetId, nextChecked, event.shiftKey);
+  }
+
+  toggleAllTargets(): void {
+    if (this.allTargetSelected()) {
+      this.clearAllTargets();
+      return;
+    }
+    this.selectAllTargets();
+  }
+
+  private toggleConfirmationItem(assetId: string, checked: boolean, isShiftClick: boolean): void {
+    if (isShiftClick && this.lastClickedAssetId !== null) {
+      const visible = this.filteredConfirmationItems();
+      const anchorIdx = visible.findIndex((entry) => entry.item.assetId === this.lastClickedAssetId);
+      const targetIdx = visible.findIndex((entry) => entry.item.assetId === assetId);
+      if (anchorIdx !== -1 && targetIdx !== -1) {
+        const start = Math.min(anchorIdx, targetIdx);
+        const end = Math.max(anchorIdx, targetIdx);
+        this.confirmationIds.update((ids) => {
+          const next = new Set(ids);
+          for (let i = start; i <= end; i++) {
+            const id = visible[i].item.assetId;
+            if (checked) {
+              next.add(id);
+            } else {
+              next.delete(id);
+            }
+          }
+          return next;
+        });
+        this.lastClickedAssetId = assetId;
+        return;
+      }
+    }
+
     this.confirmationIds.update((ids) => {
       const next = new Set(ids);
-      if (checked) next.add(assetId);
-      else next.delete(assetId);
+      if (checked) {
+        next.add(assetId);
+      } else {
+        next.delete(assetId);
+      }
+      return next;
+    });
+    this.lastClickedAssetId = assetId;
+  }
+
+  onConfirmationSearchInput(event: Event): void {
+    this.closeRowMenu();
+    this.confirmationSearch.set((event.target as HTMLInputElement).value);
+  }
+
+  clearConfirmationSearch(): void {
+    this.closeRowMenu();
+    this.confirmationSearch.set('');
+  }
+
+  onPrintedThroughInput(event: Event): void {
+    this.printedThroughInput.set((event.target as HTMLInputElement).value);
+  }
+
+  applyPrintedThroughRange(): void {
+    if (!this.canApplyRange()) {
+      return;
+    }
+    const count = this.parsePrintedThroughValue();
+    if (count === null) {
+      return;
+    }
+    this.selectOnlyThrough(count);
+  }
+
+  selectAllTargets(): void {
+    if (this.printService.saving()) {
+      return;
+    }
+    this.closeRowMenu();
+    const target = this.isSearchingConfirmation()
+      ? this.filteredConfirmationItems()
+      : this.indexedOutputLabels();
+    this.confirmationIds.update((ids) => {
+      const next = new Set(ids);
+      for (const entry of target) {
+        next.add(entry.item.assetId);
+      }
       return next;
     });
   }
 
+  clearAllTargets(): void {
+    if (this.printService.saving()) {
+      return;
+    }
+    this.closeRowMenu();
+    if (!this.isSearchingConfirmation()) {
+      this.confirmationIds.set(new Set());
+      return;
+    }
+    const visible = this.filteredConfirmationItems();
+    this.confirmationIds.update((ids) => {
+      const next = new Set(ids);
+      for (const entry of visible) {
+        next.delete(entry.item.assetId);
+      }
+      return next;
+    });
+  }
+
+  selectOnlyThrough(throughNumber: number): void {
+    if (this.printService.saving()) {
+      return;
+    }
+    const items = this.outputLabels();
+    const clamped = Math.max(0, Math.min(throughNumber, items.length));
+    const next = new Set<string>();
+    for (let i = 0; i < clamped; i++) {
+      next.add(items[i].assetId);
+    }
+    this.confirmationIds.set(next);
+    this.lastClickedAssetId = null;
+    this.closeRowMenu(true);
+  }
+
+  setRangeSelection(fromNumber: number, toNumber: number, checked: boolean): void {
+    if (this.printService.saving()) {
+      return;
+    }
+    const items = this.outputLabels();
+    if (items.length === 0) {
+      return;
+    }
+    const startIdx = Math.max(0, fromNumber - 1);
+    const endIdx = Math.min(items.length - 1, toNumber - 1);
+    if (startIdx > endIdx) {
+      this.closeRowMenu(true);
+      return;
+    }
+    this.confirmationIds.update((ids) => {
+      const next = new Set(ids);
+      for (let i = startIdx; i <= endIdx; i++) {
+        if (checked) {
+          next.add(items[i].assetId);
+        } else {
+          next.delete(items[i].assetId);
+        }
+      }
+      return next;
+    });
+    this.lastClickedAssetId = null;
+    this.closeRowMenu(true);
+  }
+
+  openRowContextMenu(event: MouseEvent, entry: IndexedConfirmationLabel): void {
+    if (this.printService.saving()) {
+      return;
+    }
+    const selectedText =
+      typeof window !== 'undefined' ? window.getSelection()?.toString().trim() ?? '' : '';
+    if (selectedText.length > 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+
+    const rowEl = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (active && !active.closest('[data-confirm-row-menu]')) {
+      this.rowMenuReturnFocus = active;
+    } else if (!this.rowMenuReturnFocus?.isConnected) {
+      this.rowMenuReturnFocus = rowEl;
+    }
+
+    let x = event.clientX;
+    let y = event.clientY;
+    if (x === 0 && y === 0 && rowEl) {
+      const rect = rowEl.getBoundingClientRect();
+      x = rect.left + 24;
+      y = rect.bottom;
+    }
+    this.setRowMenuState({ assetId: entry.item.assetId, number: entry.number, x, y });
+  }
+
+  openRowMenuFromButton(event: MouseEvent, entry: IndexedConfirmationLabel): void {
+    if (this.printService.saving()) {
+      return;
+    }
+    event.stopPropagation();
+    const current = this.rowMenuState();
+    if (current?.assetId === entry.item.assetId) {
+      this.closeRowMenu(true);
+      return;
+    }
+    const button = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    this.rowMenuReturnFocus = button;
+    const rect = button?.getBoundingClientRect();
+    this.setRowMenuState({
+      assetId: entry.item.assetId,
+      number: entry.number,
+      x: rect ? rect.right - ROW_MENU_WIDTH : event.clientX,
+      y: rect ? rect.bottom + 4 : event.clientY,
+    });
+  }
+
+  closeRowMenu(restoreFocus = false): void {
+    const hadMenu = this.rowMenuState() !== null;
+    this.rowMenuState.set(null);
+    const returnEl = this.rowMenuReturnFocus;
+    this.rowMenuReturnFocus = null;
+    if (hadMenu && restoreFocus && returnEl?.isConnected) {
+      returnEl.focus();
+    }
+  }
+
+  onRowMenuKeydown(event: KeyboardEvent): void {
+    if (handleMenuNavKeydown(event, this.rowMenuEl()?.nativeElement)) {
+      return;
+    }
+    if (event.key === 'Tab') {
+      this.closeRowMenu();
+    }
+  }
+
+  onRowMenuFocusOut(event: FocusEvent, menuEl: HTMLElement): void {
+    const state = this.rowMenuState();
+    if (!state) {
+      return;
+    }
+    const related = event.relatedTarget;
+    if (related instanceof Node && menuEl.contains(related)) {
+      return;
+    }
+    if (
+      related instanceof Element &&
+      related.closest('[data-confirm-row-menu-trigger]')?.getAttribute('data-confirm-row-menu-trigger') ===
+        state.assetId
+    ) {
+      return;
+    }
+    if (related instanceof Node) {
+      this.closeRowMenu();
+    }
+  }
+
   async confirmPrinted(): Promise<void> {
-    const ok = await this.printService.setPrintConfirmation(Array.from(this.confirmationIds()), true);
+    this.closeRowMenu();
+    const idsToConfirm = Array.from(this.confirmationIds());
+    const ok = await this.printService.setPrintConfirmation(idsToConfirm, true);
     if (ok) {
+      const confirmedSet = new Set(idsToConfirm);
+      const remainingLabels = this.outputLabels().filter(
+        (label) => !confirmedSet.has(label.assetId),
+      );
       this.toastService.showSuccess({
         title: 'Позначку друку збережено',
         detail: this.printService.message() ?? undefined,
       });
       this.printService.message.set(null);
-      if (!this.destroyRef.destroyed) {
-        this.closeConfirmation();
+      if (this.destroyRef.destroyed) {
+        return;
       }
+      this.confirmed.emit(idsToConfirm.length);
+
+      if (remainingLabels.length === 0) {
+        this.confirmation.set(null);
+        this.postConfirmSummary.set(null);
+        this.resetConfirmationState();
+        this.requestDismiss();
+        return;
+      }
+
+      this.postConfirmSummary.set({
+        confirmedCount: idsToConfirm.length,
+        remainingLabels,
+      });
+      this.resetConfirmationState();
+      this.confirmation.set('postConfirm');
+      this.focusDialog();
       return;
     }
 
@@ -173,14 +585,32 @@ export class AssetPrintDialog {
     }
   }
 
+  keepRemainingForReprint(): void {
+    const summary = this.postConfirmSummary();
+    if (!summary || summary.remainingLabels.length === 0) {
+      this.requestDismiss();
+      return;
+    }
+    this.remainingLabelIds.set(new Set(summary.remainingLabels.map((label) => label.assetId)));
+    this.lastPrintLabels.set(null);
+    this.postConfirmSummary.set(null);
+    this.confirmation.set(null);
+    this.resetConfirmationState();
+    this.focusDialog();
+  }
+
   openPartialConfirmation(): void {
     if (this.printService.saving()) return;
+    this.resetConfirmationState();
     this.confirmation.set('partial');
     this.focusDialog();
   }
 
   closeConfirmation(): void {
     if (this.printService.saving()) return;
+    this.closeRowMenu();
+    this.resetConfirmationState();
+    this.postConfirmSummary.set(null);
     this.confirmation.set(null);
     this.printService.error.set(null);
     this.focusDialog();
@@ -220,7 +650,7 @@ export class AssetPrintDialog {
 
   async print(kind: 'labels' | 'checklist' = 'labels'): Promise<void> {
     if (!this.canPrint()) return;
-    this.lastPrintLabels.set(this.preparedLabels().map((label) => ({ ...label })));
+    this.lastPrintLabels.set(this.activeLabels().map((label) => ({ ...label })));
     this.printService.error.set(null);
     this.printService.message.set(null);
 
@@ -301,8 +731,36 @@ export class AssetPrintDialog {
     this.clearPrintLayout();
     if (wasPrintInvoked && kind === 'labels' && !this.destroyRef.destroyed) {
       this.confirmationIds.set(new Set(this.outputLabels().map((label) => label.assetId)));
+      this.postConfirmSummary.set(null);
+      this.resetConfirmationState();
       this.confirmation.set('all');
       this.focusDialog();
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.rowMenuState()) {
+      return;
+    }
+    const target =
+      event.target instanceof Element
+        ? event.target
+        : event.target instanceof Node
+          ? event.target.parentElement
+          : null;
+    if (
+      !target?.closest('[data-confirm-row-menu]') &&
+      !target?.closest('[data-confirm-row-menu-trigger]')
+    ) {
+      this.closeRowMenu();
+    }
+  }
+
+  @HostListener('window:resize')
+  onWindowResize(): void {
+    if (this.rowMenuState()) {
+      this.closeRowMenu();
     }
   }
 
@@ -354,6 +812,14 @@ export class AssetPrintDialog {
   onEscape(event: Event): void {
     event.stopImmediatePropagation();
     if (this.busy()) return;
+    if (this.rowMenuState()) {
+      this.closeRowMenu(true);
+      return;
+    }
+    if (this.confirmation() === 'postConfirm') {
+      this.requestDismiss();
+      return;
+    }
     if (this.confirmation()) {
       this.closeConfirmation();
       return;
@@ -363,8 +829,43 @@ export class AssetPrintDialog {
 
   requestDismiss(): void {
     if (this.busy()) return;
+    this.closeRowMenu();
     this.restoreFocus();
     this.dismiss.emit();
+  }
+
+  private setRowMenuState(state: RowMenuState): void {
+    this.rowMenuState.set(state);
+    if (this.destroyRef.destroyed) {
+      return;
+    }
+    afterNextRender(
+      () => {
+        const menu = this.rowMenuEl()?.nativeElement;
+        if (!menu || !menu.isConnected) {
+          return;
+        }
+        const items = getEnabledMenuItems(menu);
+        (items[0] ?? menu).focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  private resetConfirmationState(): void {
+    this.confirmationSearch.set('');
+    this.printedThroughInput.set('');
+    this.lastClickedAssetId = null;
+    this.closeRowMenu();
+  }
+
+  private parsePrintedThroughValue(): number | null {
+    const raw = this.printedThroughInput().trim();
+    if (!/^\d+$/.test(raw)) {
+      return null;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isSafeInteger(parsed) ? parsed : null;
   }
 
   private focusDialog(): void {

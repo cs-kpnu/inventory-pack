@@ -256,11 +256,180 @@ public sealed class GetLedgerEntriesHandlerTests
         var emptyWithRejected = await handler.HandleAsync(new LedgerEntryListQuery());
         Assert.True(emptyWithRejected.HasRejectedRows);
         Assert.Equal(new LedgerEntryStatusCounts(0, 0, 0, 0), emptyWithRejected.StatusCounts);
+        Assert.Equal(new LedgerEntryPrintStatusCounts(0, 0, 0, 0), emptyWithRejected.PrintStatusCounts);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             handler.HandleAsync(new LedgerEntryListQuery(Page: 0)));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             handler.HandleAsync(new LedgerEntryListQuery(PageSize: 0)));
+    }
+
+    [Fact]
+    public async Task FilterByPrintStatus_ClassifiesAllBucketsExcludesUnregisteredCrossFiltersAndScopesByMvo()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+        var now = DateTime.UtcNow;
+
+        var sharedCode = new CodeGroup { Id = Guid.NewGuid(), Code = "20000001" };
+        var partialCodeA = new CodeGroup { Id = Guid.NewGuid(), Code = "20000002" };
+        var partialCodeB = new CodeGroup { Id = Guid.NewGuid(), Code = "20000003" };
+        var unprintedCode = new CodeGroup { Id = Guid.NewGuid(), Code = "20000004" };
+        var codelessMvoRow = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 5,
+            Name = "Без коду",
+            Subaccount = "1014",
+            Mvo = "Косінов С.В.",
+            Quantity = 1m
+        };
+        var nullMvoRow = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 6,
+            Name = "Без МВО",
+            Subaccount = "1014",
+            Mvo = null,
+            Quantity = 1m
+        };
+        var whitespaceMvoRow = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 7,
+            Name = "Пробільний МВО",
+            Subaccount = "1014",
+            Mvo = "   ",
+            Quantity = 1m
+        };
+
+        // Row 1: Косінов — sharedCode printed for Косінов (Printed, Registered)
+        var row1 = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 1,
+            Name = "Сканер",
+            Subaccount = "1014",
+            Mvo = "Косінов С.В.",
+            Quantity = 1m
+        };
+        // Row 2: Іванчук — SAME sharedCode, unprinted for Іванчук (Unprinted, Registered)
+        var row2 = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 2,
+            Name = "Сканер",
+            Subaccount = "1014",
+            Mvo = "Іванчук М.І.",
+            Quantity = 1m
+        };
+        // Row 3: Косінов — partialCodeA has 1 printed + 1 unprinted asset, partialCodeB has no asset (Partial reg + Partial print)
+        var row3 = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 3,
+            Name = "Ноутбук",
+            Subaccount = "1014/1",
+            Mvo = "Косінов С.В.",
+            Quantity = 2m
+        };
+        // Row 4: Іванчук — unprintedCode has 1 unprinted asset (Unprinted, Registered)
+        var row4 = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 4,
+            Name = "Монітор",
+            Subaccount = "1113",
+            Mvo = "Іванчук М.І.",
+            Quantity = 1m
+        };
+
+        db.CodeGroups.AddRange(sharedCode, partialCodeA, partialCodeB, unprintedCode);
+        db.LedgerEntries.AddRange(row1, row2, row3, row4, codelessMvoRow, nullMvoRow, whitespaceMvoRow);
+        db.LedgerEntryCodes.AddRange(
+            new LedgerEntryCode { LedgerEntryId = row1.Id, CodeGroupId = sharedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = row2.Id, CodeGroupId = sharedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = row3.Id, CodeGroupId = partialCodeA.Id },
+            new LedgerEntryCode { LedgerEntryId = row3.Id, CodeGroupId = partialCodeB.Id },
+            new LedgerEntryCode { LedgerEntryId = row4.Id, CodeGroupId = unprintedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = nullMvoRow.Id, CodeGroupId = sharedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = whitespaceMvoRow.Id, CodeGroupId = sharedCode.Id });
+
+        db.Assets.AddRange(
+            new Asset { CodeGroupId = sharedCode.Id, RegisteredForMvo = "косінов с.в.", AllocatedAt = now, PrintConfirmedAt = now },
+            new Asset { CodeGroupId = sharedCode.Id, RegisteredForMvo = "Іванчук М.І.", AllocatedAt = now, PrintConfirmedAt = null },
+            new Asset { CodeGroupId = partialCodeA.Id, RegisteredForMvo = "Косінов С.В.", AllocatedAt = now, PrintConfirmedAt = now },
+            new Asset { CodeGroupId = partialCodeA.Id, RegisteredForMvo = "Косінов С.В.", AllocatedAt = now, PrintConfirmedAt = null },
+            new Asset { CodeGroupId = unprintedCode.Id, RegisteredForMvo = "іванчук м.і.", AllocatedAt = now, PrintConfirmedAt = null });
+
+        await db.SaveChangesAsync();
+
+        var handler = new GetLedgerEntriesHandler(db);
+        var mvoHandler = new GetMvosHandler(db);
+        var subHandler = new GetSubaccountsHandler(db);
+
+        // Unfiltered:
+        // statusCounts: All=7, Unregistered=3 (rows 5,6,7), Partial=1 (row 3), Registered=3 (rows 1,2,4)
+        // printStatusCounts: All=7, Unprinted=2 (rows 2,4), Partial=1 (row 3), Printed=1 (row 1)
+        // Unregistered rows (5,6,7 — including whitespace-only MVO) are excluded from Unprinted/Partial/Printed.
+        var all = await handler.HandleAsync(new LedgerEntryListQuery());
+        Assert.Equal(new LedgerEntryStatusCounts(All: 7, Unregistered: 3, Partial: 1, Registered: 3), all.StatusCounts);
+        Assert.Equal(new LedgerEntryPrintStatusCounts(All: 7, Unprinted: 2, Partial: 1, Printed: 1), all.PrintStatusCounts);
+        Assert.Equal(7, all.TotalCount);
+
+        var unprinted = await handler.HandleAsync(new LedgerEntryListQuery(PrintStatus: LedgerEntryPrintStatus.Unprinted));
+        Assert.Equal([2, 4], unprinted.Items.Select(i => i.SourceRowNumber).ToArray());
+        Assert.Equal(2, unprinted.TotalCount);
+        Assert.Equal(new LedgerEntryStatusCounts(All: 2, Unregistered: 0, Partial: 0, Registered: 2), unprinted.StatusCounts);
+        Assert.Equal(all.PrintStatusCounts, unprinted.PrintStatusCounts);
+
+        var partial = await handler.HandleAsync(new LedgerEntryListQuery(PrintStatus: LedgerEntryPrintStatus.Partial));
+        Assert.Equal([3], partial.Items.Select(i => i.SourceRowNumber).ToArray());
+        Assert.Equal(1, partial.TotalCount);
+        Assert.Equal(new LedgerEntryStatusCounts(All: 1, Unregistered: 0, Partial: 1, Registered: 0), partial.StatusCounts);
+
+        var printed = await handler.HandleAsync(new LedgerEntryListQuery(PrintStatus: LedgerEntryPrintStatus.Printed));
+        Assert.Equal([1], printed.Items.Select(i => i.SourceRowNumber).ToArray());
+        Assert.Equal(1, printed.TotalCount);
+        Assert.Equal(new LedgerEntryStatusCounts(All: 1, Unregistered: 0, Partial: 0, Registered: 1), printed.StatusCounts);
+
+        // Cross-filtering with status: status=Registered narrows printStatusCounts to rows 1,2,4
+        var regUnprinted = await handler.HandleAsync(new LedgerEntryListQuery(
+            Status: LedgerEntryStatus.Registered,
+            PrintStatus: LedgerEntryPrintStatus.Unprinted));
+        Assert.Equal([2, 4], regUnprinted.Items.Select(i => i.SourceRowNumber).ToArray());
+        Assert.Equal(new LedgerEntryPrintStatusCounts(All: 3, Unprinted: 2, Partial: 0, Printed: 1), regUnprinted.PrintStatusCounts);
+
+        var regPrintedOutOfRange = await handler.HandleAsync(new LedgerEntryListQuery(
+            Status: LedgerEntryStatus.Registered,
+            PrintStatus: LedgerEntryPrintStatus.Printed,
+            Page: 3,
+            PageSize: 10));
+        Assert.Empty(regPrintedOutOfRange.Items);
+        Assert.Equal(1, regPrintedOutOfRange.TotalCount);
+        Assert.Equal(new LedgerEntryPrintStatusCounts(All: 3, Unprinted: 2, Partial: 0, Printed: 1), regPrintedOutOfRange.PrintStatusCounts);
+
+        // Empty cross-filter intersection: Unregistered + Printed returns 0 rows
+        var unregPrinted = await handler.HandleAsync(new LedgerEntryListQuery(
+            Status: LedgerEntryStatus.Unregistered,
+            PrintStatus: LedgerEntryPrintStatus.Printed));
+        Assert.Empty(unregPrinted.Items);
+        Assert.Equal(0, unregPrinted.TotalCount);
+        Assert.Equal(new LedgerEntryStatusCounts(All: 1, Unregistered: 0, Partial: 0, Registered: 1), unregPrinted.StatusCounts);
+        Assert.Equal(new LedgerEntryPrintStatusCounts(All: 3, Unprinted: 0, Partial: 0, Printed: 0), unregPrinted.PrintStatusCounts);
+
+        // Facet handlers cross-filter by printStatus
+        var printedMvos = await mvoHandler.HandleAsync(printStatus: LedgerEntryPrintStatus.Printed);
+        Assert.Equal([("Косінов С.В.", 1)], printedMvos.Select(m => (m.Mvo, m.LedgerEntryCount)).ToArray());
+
+        var unprintedMvos = await mvoHandler.HandleAsync(printStatus: LedgerEntryPrintStatus.Unprinted);
+        Assert.Equal([("Іванчук М.І.", 2)], unprintedMvos.Select(m => (m.Mvo, m.LedgerEntryCount)).ToArray());
+
+        var unprintedSubs = await subHandler.HandleAsync(printStatus: LedgerEntryPrintStatus.Unprinted);
+        Assert.Equal([("1014", 1), ("1113", 1)], unprintedSubs.Select(s => (s.Subaccount, s.LedgerEntryCount)).ToArray());
+
+        var partialSubs = await subHandler.HandleAsync(printStatus: LedgerEntryPrintStatus.Partial);
+        Assert.Equal([("1014/1", 1)], partialSubs.Select(s => (s.Subaccount, s.LedgerEntryCount)).ToArray());
     }
 
     [Fact]
@@ -399,6 +568,10 @@ public sealed class GetLedgerEntriesHandlerTests
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetPagedAsync(
             null, "unknown", null, null, null, null, 1, 25, entriesHandler, CancellationToken.None));
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetPagedAsync(
+            null, null, null, null, null, null, 1, 25, entriesHandler, CancellationToken.None, printStatus: "unknown"));
+        Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetPagedAsync(
+            null, null, null, null, null, null, 1, 25, entriesHandler, CancellationToken.None, printStatus: "0"));
+        Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetPagedAsync(
             null, null, null, null, "0", null, 1, 25, entriesHandler, CancellationToken.None));
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetPagedAsync(
             null, null, null, null, "invalidCol", null, 1, 25, entriesHandler, CancellationToken.None));
@@ -415,11 +588,15 @@ public sealed class GetLedgerEntriesHandlerTests
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetMvosAsync(
             null, "unknown", null, mvosHandler, CancellationToken.None));
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetMvosAsync(
+            null, null, null, mvosHandler, CancellationToken.None, printStatus: "unknown"));
+        Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetMvosAsync(
             null, null, tooManyDistinct, mvosHandler, CancellationToken.None));
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetSubaccountsAsync(
             tooManyDistinct, null, null, subaccountsHandler, CancellationToken.None));
         Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetSubaccountsAsync(
             null, null, "unknown", subaccountsHandler, CancellationToken.None));
+        Assert.IsType<BadRequest<string>>(await LedgerEntriesEndpoints.GetSubaccountsAsync(
+            null, null, null, subaccountsHandler, CancellationToken.None, printStatus: "unknown"));
 
         // Exact boundary (MaxFilterValues distinct values) is accepted on both endpoints.
         var exactLimit = Enumerable.Range(1, LedgerEntriesEndpoints.MaxFilterValues)
@@ -437,7 +614,7 @@ public sealed class GetLedgerEntriesHandlerTests
         // Duplicates collapsing below the limit are accepted.
         var manyDuplicates = Enumerable.Repeat("Косінов С.В.", LedgerEntriesEndpoints.MaxFilterValues + 25).ToArray();
         var dupResult = await LedgerEntriesEndpoints.GetPagedAsync(
-            null, "ALL", manyDuplicates, null, "QUANTITY", "DESC", 1, 25, entriesHandler, CancellationToken.None);
+            null, "ALL", manyDuplicates, null, "QUANTITY", "DESC", 1, 25, entriesHandler, CancellationToken.None, printStatus: "ALL");
         var ok = Assert.IsType<Ok<LedgerEntryListResponse>>(dupResult);
         Assert.NotNull(ok.Value);
         Assert.Equal([2, 1], ok.Value.Items.Select(i => i.SourceRowNumber).ToArray());
@@ -499,9 +676,35 @@ public sealed class GetLedgerEntriesHandlerTests
             Assert.NotNull(subs);
             Assert.Equal(["1014", "1014/1", "1113"], subs.Select(s => s.Subaccount).ToArray());
 
-            // Invalid sortBy returns 400.
+            // Invalid sortBy and printStatus return 400.
             var bad = await client.GetAsync("/api/ledger-entries?sortBy=bad");
             Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+
+            var badPrintStatus = await client.GetAsync("/api/ledger-entries?printStatus=invalid");
+            Assert.Equal(HttpStatusCode.BadRequest, badPrintStatus.StatusCode);
+
+            var badMvoPrintStatus = await client.GetAsync("/api/mvos?printStatus=invalid");
+            Assert.Equal(HttpStatusCode.BadRequest, badMvoPrintStatus.StatusCode);
+
+            var badSubPrintStatus = await client.GetAsync("/api/subaccounts?printStatus=invalid");
+            Assert.Equal(HttpStatusCode.BadRequest, badSubPrintStatus.StatusCode);
+
+            // Case-insensitive printStatus binding works on all endpoints.
+            var unprintedResp = await client.GetFromJsonAsync<LedgerEntryListResponse>(
+                "/api/ledger-entries?printStatus=UNPRINTED");
+            Assert.NotNull(unprintedResp);
+            Assert.Equal(3, unprintedResp.TotalCount);
+            Assert.Equal(new LedgerEntryPrintStatusCounts(All: 6, Unprinted: 3, Partial: 0, Printed: 0), unprintedResp.PrintStatusCounts);
+
+            var printedMvos = await client.GetFromJsonAsync<List<MvoSummaryDto>>(
+                "/api/mvos?printStatus=printed");
+            Assert.NotNull(printedMvos);
+            Assert.Empty(printedMvos);
+
+            var unprintedSubs = await client.GetFromJsonAsync<List<SubaccountSummaryDto>>(
+                "/api/subaccounts?printStatus=Unprinted");
+            Assert.NotNull(unprintedSubs);
+            Assert.Equal(["1014", "1014/1", "1113"], unprintedSubs.Select(s => s.Subaccount).ToArray());
         }
         finally
         {
@@ -520,6 +723,7 @@ public sealed class GetLedgerEntriesHandlerTests
         var pgHandler = new GetLedgerEntriesHandler(pgDb);
 
         LedgerEntryStatus?[] statuses = [null, LedgerEntryStatus.Unregistered, LedgerEntryStatus.Partial, LedgerEntryStatus.Registered];
+        LedgerEntryPrintStatus?[] printStatuses = [null, LedgerEntryPrintStatus.Unprinted, LedgerEntryPrintStatus.Partial, LedgerEntryPrintStatus.Printed];
         foreach (var status in statuses)
         {
             var statusSql = pgHandler.BuildOrderedQuery(new LedgerEntryListQuery(
@@ -528,6 +732,16 @@ public sealed class GetLedgerEntriesHandlerTests
                 .ToQueryString();
             Assert.DoesNotContain("O'Brien", ExtractSqlBody(statusSql), StringComparison.Ordinal);
             Assert.DoesNotContain("O''Brien", ExtractSqlBody(statusSql), StringComparison.Ordinal);
+        }
+
+        foreach (var printStatus in printStatuses)
+        {
+            var printStatusSql = pgHandler.BuildOrderedQuery(new LedgerEntryListQuery(
+                PrintStatus: printStatus,
+                Mvos: ["O'Brien"]))
+                .ToQueryString();
+            Assert.DoesNotContain("O'Brien", ExtractSqlBody(printStatusSql), StringComparison.Ordinal);
+            Assert.DoesNotContain("O''Brien", ExtractSqlBody(printStatusSql), StringComparison.Ordinal);
         }
 
         foreach (var sortBy in Enum.GetValues<LedgerEntrySortBy>())
@@ -612,11 +826,32 @@ public sealed class GetLedgerEntriesHandlerTests
             .ToQueryString());
         Assert.Contains("lower(", pgNameBody, StringComparison.OrdinalIgnoreCase);
 
+        // Verify single aggregated printStatusCounts query translates cleanly and parameterizes on PostgreSQL.
+        var pgPrintCountsSql = pgHandler.BuildPrintStatusCountsQuery(new LedgerEntryListQuery(
+            Search: "ноутбук",
+            Status: LedgerEntryStatus.Registered,
+            Mvos: ["O'Brien"],
+            Subaccounts: ["1014"]))
+            .ToQueryString();
+        var pgPrintCountsBody = ExtractSqlBody(pgPrintCountsSql);
+        Assert.Contains("GROUP BY", pgPrintCountsBody, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("equals_ignore_case", pgPrintCountsBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("O'Brien", pgPrintCountsBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("O''Brien", pgPrintCountsBody, StringComparison.Ordinal);
+
         var sqliteCountsBody = ExtractSqlBody(sqliteHandler.BuildStatusCountsQuery(new LedgerEntryListQuery(
             Mvos: ["O'Brien"]))
             .ToQueryString());
         Assert.Contains("GROUP BY", sqliteCountsBody, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("O'Brien", sqliteCountsBody, StringComparison.Ordinal);
+
+        var sqlitePrintCountsBody = ExtractSqlBody(sqliteHandler.BuildPrintStatusCountsQuery(new LedgerEntryListQuery(
+            Status: LedgerEntryStatus.Registered,
+            Mvos: ["O'Brien"],
+            PrintStatus: LedgerEntryPrintStatus.Unprinted))
+            .ToQueryString());
+        Assert.Contains("GROUP BY", sqlitePrintCountsBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("O'Brien", sqlitePrintCountsBody, StringComparison.Ordinal);
     }
 
     private static string ExtractSqlBody(string queryString) => SplitQueryString(queryString).Body;

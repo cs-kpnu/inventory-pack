@@ -8,12 +8,13 @@ public class GetSubaccountsHandler(AppDbContext db)
     public Task<IReadOnlyList<SubaccountSummaryDto>> HandleAsync(
         IReadOnlyList<string>? mvos,
         CancellationToken ct) =>
-        HandleAsync(mvos: mvos, search: null, status: null, ct: ct);
+        HandleAsync(mvos: mvos, search: null, status: null, printStatus: null, ct: ct);
 
     public async Task<IReadOnlyList<SubaccountSummaryDto>> HandleAsync(
         IReadOnlyList<string>? mvos = null,
         string? search = null,
         LedgerEntryStatus? status = null,
+        LedgerEntryPrintStatus? printStatus = null,
         CancellationToken ct = default)
     {
         var normalizedMvos = LedgerEntryFilterExtensions.NormalizeValues(mvos);
@@ -23,7 +24,8 @@ public class GetSubaccountsHandler(AppDbContext db)
             .Where(e => e.Subaccount.Trim() != "")
             .FilterBySearch(search)
             .WhereEqualsAnyIgnoreCase(e => e.Mvo, normalizedMvos, checkNotNull: true)
-            .FilterByStatus(status);
+            .FilterByStatus(status)
+            .FilterByPrintStatus(printStatus);
 
         var groupedRaw = await query
             .GroupBy(e => e.Subaccount)

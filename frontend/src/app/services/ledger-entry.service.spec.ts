@@ -5,6 +5,7 @@ import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import {
+  EMPTY_PRINT_STATUS_COUNTS,
   EMPTY_STATUS_COUNTS,
   LedgerEntryListResponse,
   LedgerEntrySummaryDto,
@@ -50,6 +51,12 @@ function makeResponse(
       partial: 0,
       registered: 0,
     },
+    printStatusCounts: overrides.printStatusCounts ?? {
+      all: items.length,
+      unprinted: 0,
+      partial: 0,
+      printed: 0,
+    },
   };
 }
 
@@ -92,12 +99,14 @@ describe('LedgerApiService', () => {
         page: 2,
         pageSize: 50,
         status: 'partial',
+        printStatus: 'unprinted',
         sortBy: 'rowNumber',
         sortDir: 'desc',
       })
       .subscribe();
     const req2 = http.expectOne((r) => r.url === '/api/ledger-entries');
     expect(req2.request.params.get('status')).toBe('partial');
+    expect(req2.request.params.get('printStatus')).toBe('unprinted');
     expect(req2.request.params.get('sortBy')).toBe('rowNumber');
     expect(req2.request.params.get('sortDir')).toBe('desc');
     req2.flush(makeResponse());
@@ -118,21 +127,33 @@ describe('LedgerApiService', () => {
     subMulti.flush([]);
 
     api
-      .getMvos({ search: '  ноутбук  ', status: 'registered', subaccount: ['1014', ' ', '1113'] })
+      .getMvos({
+        search: '  ноутбук  ',
+        status: 'registered',
+        printStatus: 'printed',
+        subaccount: ['1014', ' ', '1113'],
+      })
       .subscribe();
     const mvoCross = http.expectOne((r) => r.url === '/api/mvos');
     expect(mvoCross.request.params.get('search')).toBe('ноутбук');
     expect(mvoCross.request.params.get('status')).toBe('registered');
+    expect(mvoCross.request.params.get('printStatus')).toBe('printed');
     expect(mvoCross.request.params.getAll('subaccount')).toEqual(['1014', '1113']);
     mvoCross.flush([]);
 
     api
-      .getSubaccounts({ mvo: ['Косінов С.В.'], search: ' стіл ', status: 'partial' })
+      .getSubaccounts({
+        mvo: ['Косінов С.В.'],
+        search: ' стіл ',
+        status: 'partial',
+        printStatus: 'partial',
+      })
       .subscribe();
     const subCross = http.expectOne((r) => r.url === '/api/subaccounts');
     expect(subCross.request.params.getAll('mvo')).toEqual(['Косінов С.В.']);
     expect(subCross.request.params.get('search')).toBe('стіл');
     expect(subCross.request.params.get('status')).toBe('partial');
+    expect(subCross.request.params.get('printStatus')).toBe('partial');
     subCross.flush([]);
 
     http.verify();
@@ -199,11 +220,13 @@ describe('LedgerEntryService', () => {
       mvo: ['Косінов С.В.'],
       search: 'стіл',
       status: 'all',
+      printStatus: 'all',
     });
     expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
       queryParams: {
         search: 'стіл',
         status: null,
+        printStatus: null,
         mvo: ['Косінов С.В.'],
         subaccount: ['1014', '1113'],
         sortBy: 'quantity',
@@ -259,13 +282,34 @@ describe('LedgerEntryService', () => {
     service.syncQueryParams({});
     expect(service.hasLoadedOnce()).toBe(true);
     expect(service.statusCounts()).toEqual(EMPTY_STATUS_COUNTS);
+    expect(service.printStatusCounts()).toEqual(EMPTY_PRINT_STATUS_COUNTS);
     expect(service.isCatalogEmpty()).toBe(true);
 
     // Filter active -> catalog is not considered empty even if 0 rows returned
     service.syncQueryParams({ status: 'partial' });
     expect(service.isCatalogEmpty()).toBe(false);
 
-    // resetFilters clears search, status, mvos, subaccounts while preserving sort/pageSize
+    // resetFilters clears active printStatus back to 'all'
+    service.syncQueryParams({ printStatus: 'printed' });
+    expect(service.printStatus()).toBe('printed');
+    navSpy.mockClear();
+    service.resetFilters();
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: {
+        search: null,
+        status: null,
+        printStatus: null,
+        mvo: null,
+        subaccount: null,
+        sortBy: null,
+        sortDir: null,
+        page: null,
+        pageSize: null,
+      },
+    });
+
+    // resetFilters clears search, status, printStatus, mvos, subaccounts while preserving sort/pageSize
+    service.syncQueryParams({ status: 'partial', printStatus: 'unprinted' });
     service.sortBy.set('name');
     service.sortDir.set('desc');
     service.pageSize.set(50);
@@ -275,6 +319,7 @@ describe('LedgerEntryService', () => {
       queryParams: {
         search: null,
         status: null,
+        printStatus: null,
         mvo: null,
         subaccount: null,
         sortBy: 'name',
@@ -387,11 +432,12 @@ describe('LedgerEntryService', () => {
     navSpy.mockClear();
 
     // Redundant defaults when state has not changed -> replaces URL without reloading entries
-    service.syncQueryParams({ page: '1', status: 'all', search: '   ' });
+    service.syncQueryParams({ page: '1', status: 'all', printStatus: 'all', search: '   ' });
     expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
       queryParams: {
         search: null,
         status: null,
+        printStatus: null,
         mvo: null,
         subaccount: null,
         sortBy: null,
@@ -403,21 +449,24 @@ describe('LedgerEntryService', () => {
     });
     expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
 
-    // Case-insensitive status/sortBy/sortDir & page > Int32 max are canonicalized
+    // Case-insensitive status/printStatus/sortBy/sortDir & page > Int32 max are canonicalized
     navSpy.mockClear();
     service.syncQueryParams({
       status: 'Partial',
+      printStatus: 'UNPRINTED',
       sortBy: 'RowNumber',
       sortDir: 'DESC',
       page: '99999999999',
     });
     expect(service.status()).toBe('partial');
+    expect(service.printStatus()).toBe('unprinted');
     expect(service.sortBy()).toBe('rowNumber');
     expect(service.sortDir()).toBe('desc');
     expect(service.page()).toBe(1);
     expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
       queryParams: expect.objectContaining({
         status: 'partial',
+        printStatus: 'unprinted',
         sortBy: 'rowNumber',
         sortDir: 'desc',
         page: null,
@@ -425,9 +474,26 @@ describe('LedgerEntryService', () => {
       replaceUrl: true,
     });
 
+    // Invalid printStatus canonicalizes to 'all' (omitted in URL)
+    navSpy.mockClear();
+    service.syncQueryParams({ printStatus: 'invalid' });
+    expect(service.printStatus()).toBe('all');
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: expect.objectContaining({
+        printStatus: null,
+      }),
+      replaceUrl: true,
+    });
+
     // Prototype property names do not break lookup
-    service.syncQueryParams({ status: 'toString', sortBy: 'constructor', sortDir: 'valueOf' });
+    service.syncQueryParams({
+      status: 'toString',
+      printStatus: 'hasOwnProperty',
+      sortBy: 'constructor',
+      sortDir: 'valueOf',
+    });
     expect(service.status()).toBe('all');
+    expect(service.printStatus()).toBe('all');
     expect(service.sortBy()).toBe('rowNumber');
     expect(service.sortDir()).toBe('asc');
 
@@ -504,6 +570,7 @@ describe('LedgerEntryService', () => {
     expect(service.entries()).toEqual([]);
     expect(service.totalCount()).toBe(0);
     expect(service.statusCounts()).toEqual(EMPTY_STATUS_COUNTS);
+    expect(service.printStatusCounts()).toEqual(EMPTY_PRINT_STATUS_COUNTS);
     expect(service.hasRejectedRows()).toBe(false);
     expect(service.subaccounts()).toEqual([]);
     expect(service.selectedId()).toBeNull();
@@ -525,6 +592,7 @@ describe('LedgerEntryService', () => {
       queryParams: {
         search: null,
         status: null,
+        printStatus: null,
         mvo: null,
         subaccount: null,
         sortBy: null,
@@ -539,7 +607,12 @@ describe('LedgerEntryService', () => {
 
     // Once router settles on clean /catalog, syncQueryParams reloads subaccounts and entries
     service.syncQueryParams({});
-    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({ mvo: [], search: '', status: 'all' });
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
+      mvo: [],
+      search: '',
+      status: 'all',
+      printStatus: 'all',
+    });
     expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
 
     // On /catalog with already-default state: reloads mvos, subaccounts, and entries directly
@@ -550,8 +623,58 @@ describe('LedgerEntryService', () => {
 
     service.resetAfterImport();
     expect(navSpy).not.toHaveBeenCalled();
-    expect(apiMock.getMvos).toHaveBeenCalledWith({ search: '', status: 'all', subaccount: [] });
-    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({ mvo: [], search: '', status: 'all' });
+    expect(apiMock.getMvos).toHaveBeenCalledWith({
+      search: '',
+      status: 'all',
+      printStatus: 'all',
+      subaccount: [],
+    });
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
+      mvo: [],
+      search: '',
+      status: 'all',
+      printStatus: 'all',
+    });
+    expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
+
+    // On /catalog with ONLY printStatus active: navigates to clean /catalog and defers facet reloads to syncQueryParams
+    service.syncQueryParams({ printStatus: 'printed' });
+    apiMock.getMvos.mockClear();
+    apiMock.getSubaccounts.mockClear();
+    apiMock.getEntries.mockClear();
+    navSpy.mockClear();
+
+    service.resetAfterImport();
+    expect(navSpy).toHaveBeenCalledWith(['/catalog'], {
+      queryParams: {
+        search: null,
+        status: null,
+        printStatus: null,
+        mvo: null,
+        subaccount: null,
+        sortBy: null,
+        sortDir: null,
+        page: null,
+        pageSize: null,
+      },
+    });
+    expect(apiMock.getMvos).not.toHaveBeenCalled();
+    expect(apiMock.getSubaccounts).not.toHaveBeenCalled();
+    expect(apiMock.getEntries).not.toHaveBeenCalled();
+
+    service.syncQueryParams({});
+    expect(apiMock.getMvos).toHaveBeenCalledWith({
+      search: '',
+      status: 'all',
+      printStatus: 'all',
+      subaccount: [],
+    });
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
+      mvo: [],
+      search: '',
+      status: 'all',
+      printStatus: 'all',
+    });
     expect(apiMock.getEntries).toHaveBeenCalledTimes(1);
   });
 
@@ -563,23 +686,52 @@ describe('LedgerEntryService', () => {
     expect(apiMock.getMvos).toHaveBeenCalledWith({
       search: 'ноутбук',
       status: 'registered',
+      printStatus: 'all',
       subaccount: [],
     });
     expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
       mvo: [],
       search: 'ноутбук',
       status: 'registered',
+      printStatus: 'all',
+    });
+
+    // Changing only printStatus refreshes both facets
+    apiMock.getMvos.mockClear();
+    apiMock.getSubaccounts.mockClear();
+    service.syncQueryParams({
+      status: 'registered',
+      printStatus: 'unprinted',
+      search: 'ноутбук',
+    });
+    expect(apiMock.getMvos).toHaveBeenCalledWith({
+      search: 'ноутбук',
+      status: 'registered',
+      printStatus: 'unprinted',
+      subaccount: [],
+    });
+    expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
+      mvo: [],
+      search: 'ноутбук',
+      status: 'registered',
+      printStatus: 'unprinted',
     });
 
     // Changing only MVO refreshes subaccounts (not MVOs)
     apiMock.getMvos.mockClear();
     apiMock.getSubaccounts.mockClear();
-    service.syncQueryParams({ status: 'registered', search: 'ноутбук', mvo: ['Косінов С.В.'] });
+    service.syncQueryParams({
+      status: 'registered',
+      printStatus: 'unprinted',
+      search: 'ноутбук',
+      mvo: ['Косінов С.В.'],
+    });
     expect(apiMock.getMvos).not.toHaveBeenCalled();
     expect(apiMock.getSubaccounts).toHaveBeenCalledWith({
       mvo: ['Косінов С.В.'],
       search: 'ноутбук',
       status: 'registered',
+      printStatus: 'unprinted',
     });
 
     // Changing only subaccount refreshes MVOs (not subaccounts)
@@ -587,6 +739,7 @@ describe('LedgerEntryService', () => {
     apiMock.getSubaccounts.mockClear();
     service.syncQueryParams({
       status: 'registered',
+      printStatus: 'unprinted',
       search: 'ноутбук',
       mvo: ['Косінов С.В.'],
       subaccount: ['1014'],
@@ -595,6 +748,7 @@ describe('LedgerEntryService', () => {
     expect(apiMock.getMvos).toHaveBeenCalledWith({
       search: 'ноутбук',
       status: 'registered',
+      printStatus: 'unprinted',
       subaccount: ['1014'],
     });
 
@@ -603,6 +757,7 @@ describe('LedgerEntryService', () => {
     apiMock.getSubaccounts.mockClear();
     service.syncQueryParams({
       status: 'registered',
+      printStatus: 'unprinted',
       search: 'ноутбук',
       mvo: ['Косінов С.В.'],
       subaccount: ['1014'],

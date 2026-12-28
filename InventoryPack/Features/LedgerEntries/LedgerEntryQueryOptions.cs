@@ -23,5 +23,6 @@ public record LedgerEntryListQuery(
     LedgerEntrySortBy SortBy = LedgerEntrySortBy.RowNumber,
     SortDirection SortDir = SortDirection.Asc,
     int Page = 1,
-    int PageSize = 25
+    int PageSize = 25,
+    LedgerEntryPrintStatus? PrintStatus = null
 );

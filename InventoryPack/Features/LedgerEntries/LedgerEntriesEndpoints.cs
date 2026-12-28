@@ -22,12 +22,12 @@ public static class LedgerEntriesEndpoints
         app.MapGet("/api/mvos", GetMvosAsync)
             .RequireAuthorization()
             .WithTags("LedgerEntries")
-            .WithSummary("Get distinct MVOs with optional search, status, and subaccount cross-filters");
+            .WithSummary("Get distinct MVOs with optional search, status, printStatus, and subaccount cross-filters");
 
         app.MapGet("/api/subaccounts", GetSubaccountsAsync)
             .RequireAuthorization()
             .WithTags("LedgerEntries")
-            .WithSummary("Get distinct subaccounts with optional MVO, search, and status cross-filters");
+            .WithSummary("Get distinct subaccounts with optional MVO, search, status, and printStatus cross-filters");
     }
 
     internal static async Task<IResult> GetPagedAsync(
@@ -40,7 +40,8 @@ public static class LedgerEntriesEndpoints
         int? page,
         int? pageSize,
         GetLedgerEntriesHandler handler,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? printStatus = null)
     {
         var pageNumber = page ?? 1;
         var effectivePageSize = pageSize ?? 25;
@@ -53,6 +54,11 @@ public static class LedgerEntriesEndpoints
         if (!TryParseStatus(status, out var filterStatus))
         {
             return Results.BadRequest("Status must be 'all' or one of: unregistered, partial, registered.");
+        }
+
+        if (!TryParsePrintStatus(printStatus, out var filterPrintStatus))
+        {
+            return Results.BadRequest("printStatus must be 'all' or one of: unprinted, partial, printed.");
         }
 
         if (!TryParseSortBy(sortBy, out var parsedSortBy))
@@ -81,7 +87,8 @@ public static class LedgerEntriesEndpoints
             parsedSortBy,
             parsedSortDir,
             pageNumber,
-            effectivePageSize);
+            effectivePageSize,
+            filterPrintStatus);
 
         var response = await handler.HandleAsync(query, ct);
         return Results.Ok(response);
@@ -92,11 +99,17 @@ public static class LedgerEntriesEndpoints
         string? status,
         [FromQuery] string[]? subaccount,
         GetMvosHandler handler,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? printStatus = null)
     {
         if (!TryParseStatus(status, out var filterStatus))
         {
             return Results.BadRequest("Status must be 'all' or one of: unregistered, partial, registered.");
+        }
+
+        if (!TryParsePrintStatus(printStatus, out var filterPrintStatus))
+        {
+            return Results.BadRequest("printStatus must be 'all' or one of: unprinted, partial, printed.");
         }
 
         var normalizedSubaccounts = LedgerEntryFilterExtensions.NormalizeValues(subaccount);
@@ -105,7 +118,7 @@ public static class LedgerEntriesEndpoints
             return Results.BadRequest($"At most {MaxFilterValues} distinct filter values are allowed per parameter.");
         }
 
-        var mvos = await handler.HandleAsync(search, filterStatus, normalizedSubaccounts, ct);
+        var mvos = await handler.HandleAsync(search, filterStatus, normalizedSubaccounts, filterPrintStatus, ct);
         return Results.Ok(mvos);
     }
 
@@ -114,11 +127,17 @@ public static class LedgerEntriesEndpoints
         string? search,
         string? status,
         GetSubaccountsHandler handler,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? printStatus = null)
     {
         if (!TryParseStatus(status, out var filterStatus))
         {
             return Results.BadRequest("Status must be 'all' or one of: unregistered, partial, registered.");
+        }
+
+        if (!TryParsePrintStatus(printStatus, out var filterPrintStatus))
+        {
+            return Results.BadRequest("printStatus must be 'all' or one of: unprinted, partial, printed.");
         }
 
         var normalizedMvos = LedgerEntryFilterExtensions.NormalizeValues(mvo);
@@ -127,7 +146,7 @@ public static class LedgerEntriesEndpoints
             return Results.BadRequest($"At most {MaxFilterValues} distinct filter values are allowed per parameter.");
         }
 
-        var subaccounts = await handler.HandleAsync(normalizedMvos, search, filterStatus, ct);
+        var subaccounts = await handler.HandleAsync(normalizedMvos, search, filterStatus, filterPrintStatus, ct);
         return Results.Ok(subaccounts);
     }
 
@@ -164,6 +183,34 @@ public static class LedgerEntriesEndpoints
                 return true;
             default:
                 status = null;
+                return false;
+        }
+    }
+
+    private static bool TryParsePrintStatus(string? raw, out LedgerEntryPrintStatus? printStatus)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            printStatus = null;
+            return true;
+        }
+
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "all":
+                printStatus = null;
+                return true;
+            case "unprinted":
+                printStatus = LedgerEntryPrintStatus.Unprinted;
+                return true;
+            case "partial":
+                printStatus = LedgerEntryPrintStatus.Partial;
+                return true;
+            case "printed":
+                printStatus = LedgerEntryPrintStatus.Printed;
+                return true;
+            default:
+                printStatus = null;
                 return false;
         }
     }

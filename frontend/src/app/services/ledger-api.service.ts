@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import {
   LedgerEntryDetailDto,
   LedgerEntryListResponse,
+  LedgerPrintStatusFilter,
   LedgerSortBy,
   MvoSummaryDto,
   SortDirection,
@@ -16,6 +17,7 @@ export interface LedgerQueryParams {
   pageSize: number;
   search?: string;
   status?: StatusFilter;
+  printStatus?: LedgerPrintStatusFilter;
   mvo?: readonly string[];
   subaccount?: readonly string[];
   sortBy?: LedgerSortBy;
@@ -25,6 +27,7 @@ export interface LedgerQueryParams {
 export interface LedgerMvoFacetQuery {
   search?: string;
   status?: StatusFilter;
+  printStatus?: LedgerPrintStatusFilter;
   subaccount?: readonly string[];
 }
 
@@ -32,6 +35,7 @@ export interface LedgerSubaccountFacetQuery {
   mvo?: readonly string[];
   search?: string;
   status?: StatusFilter;
+  printStatus?: LedgerPrintStatusFilter;
 }
 
 @Injectable({
@@ -53,6 +57,10 @@ export class LedgerApiService {
 
     if (query.status && query.status !== 'all') {
       params = params.set('status', query.status);
+    }
+
+    if (query.printStatus && query.printStatus !== 'all') {
+      params = params.set('printStatus', query.printStatus);
     }
 
     if (query.mvo) {
@@ -98,6 +106,10 @@ export class LedgerApiService {
       params = params.set('status', filters.status);
     }
 
+    if (filters?.printStatus && filters.printStatus !== 'all') {
+      params = params.set('printStatus', filters.printStatus);
+    }
+
     if (filters?.subaccount) {
       for (const value of filters.subaccount) {
         const trimmed = value.trim();
@@ -134,6 +146,10 @@ export class LedgerApiService {
 
       if (mvoOrFilters.status && mvoOrFilters.status !== 'all') {
         params = params.set('status', mvoOrFilters.status);
+      }
+
+      if (mvoOrFilters.printStatus && mvoOrFilters.printStatus !== 'all') {
+        params = params.set('printStatus', mvoOrFilters.printStatus);
       }
 
       if (mvoOrFilters.mvo) {

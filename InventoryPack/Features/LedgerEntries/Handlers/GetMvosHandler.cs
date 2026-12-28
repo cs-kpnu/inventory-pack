@@ -10,12 +10,13 @@ public class GetMvosHandler(AppDbContext db)
         StringComparer.Create(CultureInfo.GetCultureInfo("uk-UA"), ignoreCase: true);
 
     public Task<IReadOnlyList<MvoSummaryDto>> HandleAsync(CancellationToken ct) =>
-        HandleAsync(search: null, status: null, subaccounts: null, ct: ct);
+        HandleAsync(search: null, status: null, subaccounts: null, printStatus: null, ct: ct);
 
     public async Task<IReadOnlyList<MvoSummaryDto>> HandleAsync(
         string? search = null,
         LedgerEntryStatus? status = null,
         IReadOnlyList<string>? subaccounts = null,
+        LedgerEntryPrintStatus? printStatus = null,
         CancellationToken ct = default)
     {
         var normalizedSubaccounts = LedgerEntryFilterExtensions.NormalizeValues(subaccounts);
@@ -25,7 +26,8 @@ public class GetMvosHandler(AppDbContext db)
             .Where(e => e.Mvo != null && e.Mvo.Trim() != "")
             .FilterBySearch(search)
             .WhereEqualsAnyIgnoreCase(e => e.Subaccount, normalizedSubaccounts)
-            .FilterByStatus(status);
+            .FilterByStatus(status)
+            .FilterByPrintStatus(printStatus);
 
         var groupedRaw = await query
             .GroupBy(e => e.Mvo!)

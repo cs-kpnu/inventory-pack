@@ -3,9 +3,12 @@ import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core'
 import { Params, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import {
+  EMPTY_PRINT_STATUS_COUNTS,
   EMPTY_STATUS_COUNTS,
+  LedgerEntryPrintStatusCounts,
   LedgerEntryStatusCounts,
   LedgerEntrySummaryDto,
+  LedgerPrintStatusFilter,
   LedgerSortBy,
   MvoSummaryDto,
   SortDirection,
@@ -25,6 +28,12 @@ const STATUS_BY_LOWER = new Map<string, StatusFilter>([
   ['unregistered', 'unregistered'],
   ['partial', 'partial'],
   ['registered', 'registered'],
+]);
+const PRINT_STATUS_BY_LOWER = new Map<string, LedgerPrintStatusFilter>([
+  ['all', 'all'],
+  ['unprinted', 'unprinted'],
+  ['partial', 'partial'],
+  ['printed', 'printed'],
 ]);
 const SORT_BY_LOWER = new Map<string, LedgerSortBy>([
   ['rownumber', 'rowNumber'],
@@ -57,6 +66,9 @@ export class LedgerEntryService {
   readonly entries = signal<LedgerEntrySummaryDto[]>([]);
   readonly totalCount = signal<number>(0);
   readonly statusCounts = signal<LedgerEntryStatusCounts>({ ...EMPTY_STATUS_COUNTS });
+  readonly printStatusCounts = signal<LedgerEntryPrintStatusCounts>({
+    ...EMPTY_PRINT_STATUS_COUNTS,
+  });
   readonly hasRejectedRows = signal<boolean>(false);
   readonly hasLoadedOnce = signal<boolean>(false);
   readonly loading = signal<boolean>(false);
@@ -68,6 +80,7 @@ export class LedgerEntryService {
   readonly pageSize = signal<number>(DEFAULT_PAGE_SIZE);
   readonly search = signal<string>('');
   readonly status = signal<StatusFilter>('all');
+  readonly printStatus = signal<LedgerPrintStatusFilter>('all');
   readonly selectedMvos = signal<string[]>([]);
   readonly selectedSubaccounts = signal<string[]>([]);
   readonly sortBy = signal<LedgerSortBy>(DEFAULT_SORT_BY);
@@ -92,6 +105,7 @@ export class LedgerEntryService {
   readonly activeFilterCount = computed(
     () =>
       (this.status() !== 'all' ? 1 : 0) +
+      (this.printStatus() !== 'all' ? 1 : 0) +
       this.selectedMvos().length +
       this.selectedSubaccounts().length,
   );
@@ -166,6 +180,7 @@ export class LedgerEntryService {
         pageSize: this.pageSize(),
         search: this.search(),
         status: this.status(),
+        printStatus: this.printStatus(),
         mvo: this.selectedMvos(),
         subaccount: this.selectedSubaccounts(),
         sortBy: this.sortBy(),
@@ -180,6 +195,9 @@ export class LedgerEntryService {
           this.selection.syncEntrySnapshots(response.items);
           this.totalCount.set(response.totalCount);
           this.statusCounts.set(response.statusCounts ?? { ...EMPTY_STATUS_COUNTS });
+          this.printStatusCounts.set(
+            response.printStatusCounts ?? { ...EMPTY_PRINT_STATUS_COUNTS },
+          );
           this.page.set(response.page);
           this.pageSize.set(response.pageSize);
           this.hasRejectedRows.set(response.hasRejectedRows);
@@ -212,6 +230,7 @@ export class LedgerEntryService {
     const effectiveFilters: LedgerMvoFacetQuery = filters ?? {
       search: this.search(),
       status: this.status(),
+      printStatus: this.printStatus(),
       subaccount: this.selectedSubaccounts(),
     };
     this.mvosSub = this.api.getMvos(effectiveFilters).subscribe({
@@ -241,12 +260,14 @@ export class LedgerEntryService {
         mvo: this.selectedMvos(),
         search: this.search(),
         status: this.status(),
+        printStatus: this.printStatus(),
       };
     } else if (Array.isArray(mvosOrFilters)) {
       effectiveFilters = {
         mvo: mvosOrFilters,
         search: this.search(),
         status: this.status(),
+        printStatus: this.printStatus(),
       };
     } else {
       effectiveFilters = mvosOrFilters as LedgerSubaccountFacetQuery;
@@ -313,6 +334,12 @@ export class LedgerEntryService {
     }
   }
 
+  setPrintStatus(printStatus: LedgerPrintStatusFilter): void {
+    if (this.printStatus() !== printStatus) {
+      this.updateUrl({ printStatus, page: 1 });
+    }
+  }
+
   setMvos(mvos: readonly string[]): void {
     const normalized = normalizeStringList(mvos);
     if (!stringArraysEqual(this.selectedMvos(), normalized)) {
@@ -346,6 +373,7 @@ export class LedgerEntryService {
     this.updateUrl({
       search: '',
       status: 'all',
+      printStatus: 'all',
       mvos: [],
       subaccounts: [],
       page: 1,
@@ -387,6 +415,7 @@ export class LedgerEntryService {
       this.entries.set([]);
       this.totalCount.set(0);
       this.statusCounts.set({ ...EMPTY_STATUS_COUNTS });
+      this.printStatusCounts.set({ ...EMPTY_PRINT_STATUS_COUNTS });
       this.hasRejectedRows.set(false);
       this.mvos.set([]);
       this.subaccounts.set([]);
@@ -395,6 +424,7 @@ export class LedgerEntryService {
       this.hasLoadedOnce.set(false);
       this.search.set('');
       this.status.set('all');
+      this.printStatus.set('all');
       this.selectedMvos.set([]);
       this.selectedSubaccounts.set([]);
       this.sortBy.set(DEFAULT_SORT_BY);
@@ -406,6 +436,7 @@ export class LedgerEntryService {
     const willResetUrl =
       this.search() !== '' ||
       this.status() !== 'all' ||
+      this.printStatus() !== 'all' ||
       this.selectedMvos().length > 0 ||
       this.selectedSubaccounts().length > 0 ||
       this.sortBy() !== DEFAULT_SORT_BY ||
@@ -413,22 +444,29 @@ export class LedgerEntryService {
       this.page() !== 1;
 
     const mvosWillRefreshViaUrl =
-      this.search() !== '' || this.status() !== 'all' || this.selectedSubaccounts().length > 0;
+      this.search() !== '' ||
+      this.status() !== 'all' ||
+      this.printStatus() !== 'all' ||
+      this.selectedSubaccounts().length > 0;
     const subaccountsWillRefreshViaUrl =
-      this.search() !== '' || this.status() !== 'all' || this.selectedMvos().length > 0;
+      this.search() !== '' ||
+      this.status() !== 'all' ||
+      this.printStatus() !== 'all' ||
+      this.selectedMvos().length > 0;
 
     if (!willResetUrl || !mvosWillRefreshViaUrl) {
-      this.loadMvos({ search: '', status: 'all', subaccount: [] });
+      this.loadMvos({ search: '', status: 'all', printStatus: 'all', subaccount: [] });
     }
 
     if (!willResetUrl || !subaccountsWillRefreshViaUrl) {
-      this.loadSubaccounts({ mvo: [], search: '', status: 'all' });
+      this.loadSubaccounts({ mvo: [], search: '', status: 'all', printStatus: 'all' });
     }
 
     if (willResetUrl) {
       this.updateUrl({
         search: '',
         status: 'all',
+        printStatus: 'all',
         mvos: [],
         subaccounts: [],
         sortBy: DEFAULT_SORT_BY,
@@ -451,6 +489,11 @@ export class LedgerEntryService {
     const rawStatus =
       typeof params['status'] === 'string' ? params['status'].trim().toLowerCase() : '';
     const nextStatus: StatusFilter = STATUS_BY_LOWER.get(rawStatus) ?? 'all';
+
+    const rawPrintStatus =
+      typeof params['printStatus'] === 'string' ? params['printStatus'].trim().toLowerCase() : '';
+    const nextPrintStatus: LedgerPrintStatusFilter =
+      PRINT_STATUS_BY_LOWER.get(rawPrintStatus) ?? 'all';
 
     const nextMvos = parseStringListParam(params['mvo']);
     const nextSubaccounts = parseStringListParam(params['subaccount']);
@@ -475,6 +518,8 @@ export class LedgerEntryService {
       (params['search'] !== undefined && (!rawSearch || params['search'] !== rawSearch)) ||
       (params['status'] !== undefined &&
         (nextStatus === 'all' || params['status'] !== nextStatus)) ||
+      (params['printStatus'] !== undefined &&
+        (nextPrintStatus === 'all' || params['printStatus'] !== nextPrintStatus)) ||
       (params['mvo'] !== undefined && hasRedundantListParam(params['mvo'], nextMvos)) ||
       (params['subaccount'] !== undefined &&
         hasRedundantListParam(params['subaccount'], nextSubaccounts)) ||
@@ -489,6 +534,7 @@ export class LedgerEntryService {
         queryParams: this.buildQueryParams({
           search: rawSearch,
           status: nextStatus,
+          printStatus: nextPrintStatus,
           mvos: nextMvos,
           subaccounts: nextSubaccounts,
           sortBy: nextSortBy,
@@ -502,6 +548,7 @@ export class LedgerEntryService {
 
     const searchChanged = !this.initialized || this.search() !== rawSearch;
     const statusChanged = !this.initialized || this.status() !== nextStatus;
+    const printStatusChanged = !this.initialized || this.printStatus() !== nextPrintStatus;
     const mvosChanged = !this.initialized || !stringArraysEqual(this.selectedMvos(), nextMvos);
     const subaccountsChanged =
       !this.initialized || !stringArraysEqual(this.selectedSubaccounts(), nextSubaccounts);
@@ -509,6 +556,7 @@ export class LedgerEntryService {
     const changed =
       searchChanged ||
       statusChanged ||
+      printStatusChanged ||
       mvosChanged ||
       subaccountsChanged ||
       this.sortBy() !== nextSortBy ||
@@ -529,13 +577,19 @@ export class LedgerEntryService {
       return;
     }
 
-    const mvoFacetChanged = searchChanged || statusChanged || subaccountsChanged || this.mvosFailed;
+    const mvoFacetChanged =
+      searchChanged || statusChanged || printStatusChanged || subaccountsChanged || this.mvosFailed;
     const subaccountFacetChanged =
-      searchChanged || statusChanged || mvosChanged || this.subaccountsFailed;
+      searchChanged ||
+      statusChanged ||
+      printStatusChanged ||
+      mvosChanged ||
+      this.subaccountsFailed;
 
     this.initialized = true;
     this.search.set(rawSearch);
     this.status.set(nextStatus);
+    this.printStatus.set(nextPrintStatus);
     this.selectedMvos.set(nextMvos);
     this.selectedSubaccounts.set(nextSubaccounts);
     this.sortBy.set(nextSortBy);
@@ -547,6 +601,7 @@ export class LedgerEntryService {
       this.loadMvos({
         search: rawSearch,
         status: nextStatus,
+        printStatus: nextPrintStatus,
         subaccount: nextSubaccounts,
       });
     }
@@ -556,6 +611,7 @@ export class LedgerEntryService {
         mvo: nextMvos,
         search: rawSearch,
         status: nextStatus,
+        printStatus: nextPrintStatus,
       });
     }
 
@@ -565,6 +621,7 @@ export class LedgerEntryService {
   private updateUrl(changes: {
     search?: string;
     status?: StatusFilter;
+    printStatus?: LedgerPrintStatusFilter;
     mvos?: string[];
     subaccounts?: string[];
     sortBy?: LedgerSortBy;
@@ -575,6 +632,7 @@ export class LedgerEntryService {
     const queryParams = this.buildQueryParams({
       search: changes.search !== undefined ? changes.search : this.search(),
       status: changes.status !== undefined ? changes.status : this.status(),
+      printStatus: changes.printStatus !== undefined ? changes.printStatus : this.printStatus(),
       mvos: changes.mvos !== undefined ? changes.mvos : this.selectedMvos(),
       subaccounts: changes.subaccounts !== undefined ? changes.subaccounts : this.selectedSubaccounts(),
       sortBy: changes.sortBy !== undefined ? changes.sortBy : this.sortBy(),
@@ -589,6 +647,7 @@ export class LedgerEntryService {
   private buildQueryParams(state: {
     search: string;
     status: StatusFilter;
+    printStatus: LedgerPrintStatusFilter;
     mvos: string[];
     subaccounts: string[];
     sortBy: LedgerSortBy;
@@ -600,6 +659,7 @@ export class LedgerEntryService {
     return {
       search: state.search.trim() || null,
       status: state.status !== 'all' ? state.status : null,
+      printStatus: state.printStatus !== 'all' ? state.printStatus : null,
       mvo: state.mvos.length > 0 ? state.mvos : null,
       subaccount: state.subaccounts.length > 0 ? state.subaccounts : null,
       sortBy: !isDefaultSort ? state.sortBy : null,

@@ -20,6 +20,7 @@ import {
   LucideX,
 } from '@lucide/angular';
 import {
+  LedgerPrintStatusFilter,
   RegisterAssetsRequest,
   RegisteredAssetDto,
   StatusFilter,
@@ -52,6 +53,13 @@ const STATUS_OPTIONS: readonly { value: StatusFilter; label: string }[] = [
   { value: 'unregistered', label: 'Не зареєстровані' },
   { value: 'partial', label: 'Частково' },
   { value: 'registered', label: 'Зареєстровані' },
+];
+
+const PRINT_STATUS_OPTIONS: readonly { value: LedgerPrintStatusFilter; label: string }[] = [
+  { value: 'all', label: 'Усі' },
+  { value: 'unprinted', label: 'Очікують друку' },
+  { value: 'partial', label: 'Частково надруковані' },
+  { value: 'printed', label: 'Надруковані' },
 ];
 
 const CONTEXT_MENU_WIDTH = 275;
@@ -107,6 +115,7 @@ export class CatalogPage {
     viewChild<ElementRef<HTMLButtonElement>>('toolbarActionsBtn');
 
   readonly statusOptions = STATUS_OPTIONS;
+  readonly printStatusOptions = PRINT_STATUS_OPTIONS;
   readonly searchDraft = linkedSignal(() => this.ledgerService.search());
   readonly sidebarOpen = signal<boolean>(
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
@@ -240,6 +249,10 @@ export class CatalogPage {
     return this.ledgerService.statusCounts()[status];
   }
 
+  printStatusCountFor(status: LedgerPrintStatusFilter): number {
+    return this.ledgerService.printStatusCounts()[status];
+  }
+
   onStatusRadioKeydown(event: KeyboardEvent, index: number): void {
     const count = this.statusOptions.length;
     let nextIndex: number | null = null;
@@ -261,6 +274,30 @@ export class CatalogPage {
     this.ledgerService.setStatus(nextOption.value);
     this.hostEl.nativeElement
       .querySelector<HTMLButtonElement>(`[data-status-option="${nextOption.value}"]`)
+      ?.focus();
+  }
+
+  onPrintStatusRadioKeydown(event: KeyboardEvent, index: number): void {
+    const count = this.printStatusOptions.length;
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % count;
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + count) % count;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = count - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const nextOption = this.printStatusOptions[nextIndex];
+    this.ledgerService.setPrintStatus(nextOption.value);
+    this.hostEl.nativeElement
+      .querySelector<HTMLButtonElement>(`[data-print-status-option="${nextOption.value}"]`)
       ?.focus();
   }
 
@@ -417,11 +454,19 @@ export class CatalogPage {
       this.expansionService.refreshDetail(entryId);
     }
 
-    if (this.ledgerService.status() !== 'all') {
+    if (this.ledgerService.status() !== 'all' || this.ledgerService.printStatus() !== 'all') {
       this.ledgerService.loadMvos();
       this.ledgerService.loadSubaccounts();
     }
 
+    this.ledgerService.loadEntries(true);
+  }
+
+  handlePrintConfirmed(): void {
+    if (this.ledgerService.printStatus() !== 'all') {
+      this.ledgerService.loadMvos();
+      this.ledgerService.loadSubaccounts();
+    }
     this.ledgerService.loadEntries(true);
   }
 
@@ -444,6 +489,7 @@ export class CatalogPage {
       printed,
     );
     if (ok) {
+      this.handlePrintConfirmed();
       this.toastService.showSuccess({
         title: printed ? 'Позначено надрукованими' : 'Позначку друку знято',
         detail: this.printService.message() ?? undefined,

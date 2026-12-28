@@ -263,9 +263,9 @@ describe('AssetPrintDialog', () => {
     expect(el.textContent).toContain('Немає вибраних об’єктів для друку.');
   });
 
-  it('runs label print, handles afterprint confirmation (all & partial), and displays saved message', async () => {
+  it('runs label print, handles afterprint confirmation (all & partial), shows post-confirm prompt, and displays saved toast', async () => {
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
-    const { fixture, el, serviceMock, findButton } = await setup();
+    const { fixture, host, el, serviceMock, findButton } = await setup();
 
     findButton('Друкувати (2)')!.click();
     await fixture.whenStable();
@@ -282,14 +282,16 @@ describe('AssetPrintDialog', () => {
     expect(el.textContent).toContain('Етикетки успішно надруковано?');
     expect(el.querySelector('#print-settings-sidebar')).toBeNull();
 
-    // Switch to partial confirmation and uncheck second label
+    // Switch to full-area partial confirmation and uncheck second label
     findButton('Частково…')!.click();
     fixture.detectChanges();
-    const partialBoxes = el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    expect(el.querySelector('[data-confirm-workspace]')).not.toBeNull();
+    const partialBoxes = el.querySelectorAll<HTMLInputElement>('tbody input[type="checkbox"]');
     expect(partialBoxes.length).toBe(2);
-    partialBoxes[1].checked = false;
-    partialBoxes[1].dispatchEvent(new Event('change'));
+    partialBoxes[1].click();
     fixture.detectChanges();
+
+    expect(el.querySelector('[data-confirm-summary]')?.textContent).toContain('Непідтверджених:\u00a01');
 
     const confirmBtn = findButton('Підтвердити (1)')!;
     confirmBtn.click();
@@ -303,6 +305,33 @@ describe('AssetPrintDialog', () => {
       kind: 'success',
       title: 'Позначку друку збережено',
     });
+
+    // BUG-11 Case 2: partial confirmation shows post-confirm reprint prompt instead of closing
+    expect(host.dismissCount).toBe(0);
+    expect(el.querySelector('[data-post-confirm-prompt]')).not.toBeNull();
+    expect(el.textContent).toContain('Підтверджено\u00a01 етикеток');
+    expect(el.textContent).toContain('Залишилося непідтверджених:\u00a01.');
+
+    // Keep remaining label -> filters header, preview, and checklist exclusively to 'a2'
+    findButton('Залишити 1 для повторного друку')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('#print-dialog-title')?.textContent?.trim()).toBe(
+      'Друк QR-етикеток (1)',
+    );
+    expect(el.textContent).toContain('10140002');
+    expect(el.textContent).not.toContain('10140001');
+    expect(findButton('Друкувати (1)')).toBeDefined();
+
+    // Confirm the remaining 1 of 1 -> auto-closes dialog (BUG-11 Case 1)
+    findButton('Друкувати (1)')!.click();
+    await fixture.whenStable();
+    window.dispatchEvent(new Event('afterprint'));
+    fixture.detectChanges();
+    findButton('Так, усі надруковано')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(serviceMock.setPrintConfirmation).toHaveBeenCalledWith(['a2'], true);
+    expect(host.dismissCount).toBe(1);
   });
 
   it('ignores backdrop click after mousedown inside dialog and marks checklist numbers with checklist-number class', async () => {
@@ -458,20 +487,9 @@ describe('AssetPrintDialog', () => {
     expect(wide.el.querySelector('[data-preview-list]')!.className).not.toContain('lg:grid-cols-2');
   });
 
-  it('supports confirming all, disabling partial confirm at 0 selected, failed save, and fresh checklist snapshot', async () => {
+  it('supports confirming all (auto-close), disabling partial confirm at 0 selected, failed save, post-confirm close/escape, and fresh checklist snapshot', async () => {
     vi.spyOn(window, 'print').mockImplementation(() => {});
-    const { fixture, el, serviceMock, signals, findButton } = await setup();
-
-    // Confirm all
-    findButton('Друкувати (2)')!.click();
-    await fixture.whenStable();
-    window.dispatchEvent(new Event('afterprint'));
-    fixture.detectChanges();
-
-    findButton('Так, усі надруковано')!.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(serviceMock.setPrintConfirmation).toHaveBeenCalledWith(['a1', 'a2'], true);
+    const { fixture, host, el, serviceMock, signals, findButton } = await setup();
 
     // Selection updates to 1 label -> Checklist PDF snapshots fresh preparedLabels()
     signals.selectedLabels.set([makeLabel('a3', '10149999', 'Новий монітор Dell')]);
@@ -488,7 +506,7 @@ describe('AssetPrintDialog', () => {
     fixture.detectChanges();
     expect(el.textContent).not.toContain('Етикетки успішно надруковано?');
 
-    // Partial: uncheck all -> disabled, failed save keeps confirmation open with alert
+    // Partial: uncheck all -> disabled, failed save keeps confirmation open with error toast
     findButton('Друкувати (1)')!.click();
     await fixture.whenStable();
     window.dispatchEvent(new Event('afterprint'));
@@ -499,14 +517,12 @@ describe('AssetPrintDialog', () => {
     await fixture.whenStable();
     expect(document.activeElement).toBe(el.querySelector('[role="dialog"]'));
 
-    const box = el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    box.checked = false;
-    box.dispatchEvent(new Event('change'));
+    const box = el.querySelector<HTMLInputElement>('tbody input[type="checkbox"]')!;
+    box.click();
     fixture.detectChanges();
     expect(findButton('Підтвердити (0)')!.disabled).toBe(true);
 
-    box.checked = true;
-    box.dispatchEvent(new Event('change'));
+    box.click();
     serviceMock.setPrintConfirmation.mockImplementationOnce(async () => {
       signals.error.set('Помилка збереження');
       return false;
@@ -516,12 +532,308 @@ describe('AssetPrintDialog', () => {
     findButton('Підтвердити (1)')!.click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(el.textContent).toContain('Етикетки успішно надруковано?');
+    expect(el.querySelector('[data-confirm-workspace]')).not.toBeNull();
     expect(el.querySelector('[role="alert"]')).toBeNull();
     expect(TestBed.inject(ToastService).toasts()[0]).toMatchObject({
       kind: 'error',
       detail: 'Помилка збереження',
     });
+    expect(host.dismissCount).toBe(0);
+
+    // Confirming 100% (1 of 1) auto-closes dialog
+    findButton('Підтвердити (1)')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(serviceMock.setPrintConfirmation).toHaveBeenCalledWith(['a3'], true);
+    expect(host.dismissCount).toBe(1);
+
+    // Reopen with 2 labels, confirm 1, verify Escape on post-confirm prompt closes dialog
+    host.open.set(true);
+    signals.selectedLabels.set([...defaultLabels]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    findButton('Друкувати (2)')!.click();
+    await fixture.whenStable();
+    window.dispatchEvent(new Event('afterprint'));
+    fixture.detectChanges();
+    findButton('Частково…')!.click();
+    fixture.detectChanges();
+    el.querySelectorAll<HTMLInputElement>('tbody input[type="checkbox"]')[1].click();
+    fixture.detectChanges();
+    findButton('Підтвердити (1)')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.querySelector('[data-post-confirm-prompt]')).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(host.dismissCount).toBe(2);
+  });
+
+  it('supports tabular layout, search preserving hidden selections, printed-through range, bulk toggles, Shift+Click, and 3-action row context menu (BUG-10)', async () => {
+    vi.spyOn(window, 'print').mockImplementation(() => {});
+    const fiveLabels = [
+      makeLabel('a1', '10140001', 'Водонагрівач'),
+      makeLabel('a2', '10140002', 'Лічильник тепла'),
+      makeLabel('a3', '10140003', 'Шкаф 3 х ств'),
+      makeLabel('a4', '10140004', 'Стіл письмовий'),
+      makeLabel('a5', '10140005', 'Монітор Dell'),
+    ];
+    const { fixture, el, findButton } = await setup({ labels: fiveLabels });
+
+    findButton('Друкувати (5)')!.click();
+    await fixture.whenStable();
+    window.dispatchEvent(new Event('afterprint'));
+    fixture.detectChanges();
+    findButton('Частково…')!.click();
+    fixture.detectChanges();
+
+    // Native table structure with dedicated columns and NO hover quick button
+    const headers = Array.from(el.querySelectorAll('[data-confirm-list] table thead th')).map((th) =>
+      th.textContent?.trim(),
+    );
+    expect(headers).toEqual(['', '№', 'Код', 'Найменування', 'QR-мітка', 'Дії']);
+    expect(el.querySelector('[data-confirm-only-through]')).toBeNull();
+    expect(el.querySelector<HTMLInputElement>('[data-confirm-search]')!.placeholder).toBe(
+      'Пошук: №, код, назва, UA1…',
+    );
+
+    const headerCheckbox = el.querySelector<HTMLInputElement>('[data-confirm-header-checkbox]')!;
+    expect(headerCheckbox.checked).toBe(true);
+    expect(headerCheckbox.indeterminate).toBe(false);
+
+    // 1. Quick range "Надруковано до №" via Enter selects 1..2 and unchecks 3..5
+    const rangeInput = el.querySelector<HTMLInputElement>('[data-confirm-range-input]')!;
+    rangeInput.value = '2';
+    rangeInput.dispatchEvent(new Event('input'));
+    rangeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    expect(el.querySelector('[data-confirm-summary]')?.textContent).toContain('Обрано 2 з 5');
+    expect(el.querySelector('[data-confirm-summary]')?.textContent).toContain('Непідтверджених:\u00a03');
+
+    // Out-of-range input disables Apply button
+    rangeInput.value = '9';
+    rangeInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(el.querySelector<HTMLButtonElement>('[data-confirm-range-apply]')!.disabled).toBe(true);
+
+    // 2. Search preserves hidden selections and scopes bulk toggles to found items
+    const searchInput = el.querySelector<HTMLInputElement>('[data-confirm-search]')!;
+    searchInput.value = '10140005';
+    searchInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(el.querySelector('[data-confirm-match-count]')?.textContent?.trim()).toBe('Показано 1 з 5');
+    expect(el.querySelectorAll('[data-confirm-row]').length).toBe(1);
+    expect(findButton('Обрати знайдені (1)')).toBeDefined();
+
+    findButton('Обрати знайдені (1)')!.click();
+    fixture.detectChanges();
+    // Hidden a1 and a2 stay checked + newly checked a5 = 3
+    expect(el.querySelector('[data-confirm-summary]')?.textContent).toContain('Обрано 3 з 5');
+
+    // Search by #number works
+    searchInput.value = '#4';
+    searchInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(el.querySelectorAll('[data-confirm-row]').length).toBe(1);
+    expect(el.querySelector('[data-confirm-row="4"]')).not.toBeNull();
+
+    // Non-matching search shows empty message with clear button
+    searchInput.value = 'неіснуючий-код';
+    searchInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Нічого не знайдено за запитом');
+    findButton('Очистити пошук')!.click();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('[data-confirm-row]').length).toBe(5);
+
+    // 3. Indeterminate header checkbox selects all (3/5 -> 5/5), then clears all (5/5 -> 0/5)
+    expect(headerCheckbox.indeterminate).toBe(true);
+    headerCheckbox.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-confirm-summary]')?.textContent).toContain('Обрано 5 з 5');
+    expect(headerCheckbox.checked).toBe(true);
+    expect(headerCheckbox.indeterminate).toBe(false);
+
+    headerCheckbox.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-confirm-summary]')?.textContent).toContain('Обрано 0 з 5');
+    expect(headerCheckbox.checked).toBe(false);
+    expect(headerCheckbox.indeterminate).toBe(false);
+
+    // 4. Shift+Click range selection on checkboxes (check row 2, then Shift+Click row 4 -> rows 2, 3, 4 checked)
+    const checkboxes = () =>
+      Array.from(
+        el.querySelectorAll<HTMLInputElement>('[data-confirm-list] tbody input[type="checkbox"]'),
+      );
+    checkboxes()[1].click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-confirm-summary]')?.textContent).toContain('Обрано 1 з 5');
+    expect(headerCheckbox.indeterminate).toBe(true);
+
+    checkboxes()[3].dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }),
+    );
+    fixture.detectChanges();
+    expect(checkboxes().map((c) => c.checked)).toEqual([false, true, true, true, false]);
+
+    // 4b. Clicking & Shift+Clicking anywhere on row text toggles selection & range
+    findButton('Зняти всі')!.click();
+    fixture.detectChanges();
+    el.querySelector<HTMLElement>('[data-confirm-row="1"] td:nth-child(4)')!.click();
+    fixture.detectChanges();
+    expect(checkboxes().map((c) => c.checked)).toEqual([true, false, false, false, false]);
+
+    el.querySelector<HTMLElement>('[data-confirm-row="3"] td:nth-child(4)')!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }),
+    );
+    fixture.detectChanges();
+    expect(checkboxes().map((c) => c.checked)).toEqual([true, true, true, false, false]);
+
+    // 4c. Shift+mousedown on <td> prevents native text highlight; normal mousedown does not;
+    //     Shift+Click toggles range even when selection is non-empty, plain click respects selection,
+    //     and clicking empty space in the actions <td> does not toggle the row
+    const row4NameCell = el.querySelector<HTMLElement>('[data-confirm-row="4"] td:nth-child(4)')!;
+    const shiftDown = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      shiftKey: true,
+    });
+    row4NameCell.dispatchEvent(shiftDown);
+    expect(shiftDown.defaultPrevented).toBe(true);
+
+    const normalDown = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      shiftKey: false,
+    });
+    row4NameCell.dispatchEvent(normalDown);
+    expect(normalDown.defaultPrevented).toBe(false);
+
+    const selSpy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      toString: () => 'Стіл',
+    } as Selection);
+    try {
+      row4NameCell.click();
+      fixture.detectChanges();
+      expect(checkboxes().map((c) => c.checked)).toEqual([true, true, true, false, false]);
+
+      row4NameCell.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }),
+      );
+      fixture.detectChanges();
+      expect(checkboxes().map((c) => c.checked)).toEqual([true, true, true, true, false]);
+    } finally {
+      selSpy.mockRestore();
+    }
+
+    el.querySelector<HTMLElement>('[data-confirm-row="5"] td:last-child')!.click();
+    fixture.detectChanges();
+    expect(checkboxes().map((c) => c.checked)).toEqual([true, true, true, true, false]);
+
+    // 5. Right-click context menu opens (3 distinct actions), clamps with 8px margin, navigates with arrows, and executes actions
+    const row2 = el.querySelector<HTMLElement>('[data-confirm-row="2"]')!;
+    row2.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 9999, clientY: 9999, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    const menu = el.querySelector<HTMLElement>('[data-confirm-row-menu]')!;
+    expect(menu).not.toBeNull();
+    expect(menu.style.left).toBe(`${Math.max(8, window.innerWidth - 264 - 8)}px`);
+    expect(menu.style.top).toBe(`${Math.max(8, window.innerHeight - 148 - 8)}px`);
+    expect(menu.className).toContain('max-w-[calc(100vw-1rem)]');
+    expect(menu.className).toContain('max-h-[calc(100vh-1rem)]');
+    expect(menu.className).toContain('overflow-y-auto');
+
+    const menuItems = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    expect(menuItems.map((b) => b.textContent?.trim())).toEqual([
+      'Обрати лише до №2',
+      'Зняти всі нижче (3–5)',
+      'Обрати всі нижче (2–5)',
+    ]);
+
+    // Keyboard nav inside menu
+    menuItems[0].focus();
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement).toBe(menuItems[1]);
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    expect(document.activeElement).toBe(menuItems[2]);
+
+    // "Обрати всі нижче (2–5)" adds 2..5 keeping 1 checked -> all 5 checked
+    menuItems[2].click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-confirm-row-menu]')).toBeNull();
+    expect(checkboxes().map((c) => c.checked)).toEqual([true, true, true, true, true]);
+
+    // Open via "⋯" button on row 2 -> "Зняти всі нижче (3–5)"
+    el.querySelector<HTMLButtonElement>('[data-confirm-row="2"] [data-confirm-row-menu-trigger]')!.click();
+    fixture.detectChanges();
+    const menu2 = el.querySelector<HTMLElement>('[data-confirm-row-menu]')!;
+    Array.from(menu2.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))[1].click();
+    fixture.detectChanges();
+    expect(checkboxes().map((c) => c.checked)).toEqual([true, true, false, false, false]);
+
+    // "Обрати лише до №3" selects 1..3 and unchecks 4..5
+    el.querySelector<HTMLButtonElement>('[data-confirm-row="3"] [data-confirm-row-menu-trigger]')!.click();
+    fixture.detectChanges();
+    const menu3 = el.querySelector<HTMLElement>('[data-confirm-row-menu]')!;
+    Array.from(menu3.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))[0].click();
+    fixture.detectChanges();
+    expect(checkboxes().map((c) => c.checked)).toEqual([true, true, true, false, false]);
+
+    // On row 4 (penultimate), single-item range below uses "(5)" instead of "(5–5)"
+    el.querySelector<HTMLButtonElement>('[data-confirm-row="4"] [data-confirm-row-menu-trigger]')!.click();
+    fixture.detectChanges();
+    const row4Menu = el.querySelector<HTMLElement>('[data-confirm-row-menu]')!;
+    expect(row4Menu.textContent).toContain('Зняти всі нижче (5)');
+    expect(row4Menu.textContent).not.toContain('Зняти всі нижче (5–5)');
+
+    // On last row (5), "Зняти всі нижче" is disabled with no inverted range, and "Обрати всі нижче" uses "(5)"
+    el.querySelector<HTMLButtonElement>('[data-confirm-row="5"] [data-confirm-row-menu-trigger]')!.click();
+    fixture.detectChanges();
+    const lastRowMenu = el.querySelector<HTMLElement>('[data-confirm-row-menu]')!;
+    const lastMenuItems = Array.from(lastRowMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    expect(lastMenuItems[1].disabled).toBe(true);
+    expect(lastMenuItems[1].textContent?.trim()).toBe('Зняти всі нижче');
+    expect(lastMenuItems[2].textContent?.trim()).toBe('Обрати всі нижче (5)');
+
+    // Right-clicking another row while menu is open preserves original return focus (not menuitem inside menu)
+    const row1Trigger = el.querySelector<HTMLButtonElement>(
+      '[data-confirm-row="1"] [data-confirm-row-menu-trigger]',
+    )!;
+    row1Trigger.focus();
+    el.querySelector<HTMLElement>('[data-confirm-row="1"]')!.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 120, clientY: 160, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    const openMenuFirstItem = el.querySelector<HTMLButtonElement>(
+      '[data-confirm-row-menu] [role="menuitem"]',
+    )!;
+    openMenuFirstItem.focus();
+    el.querySelector<HTMLElement>('[data-confirm-row="3"]')!.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 140, clientY: 220, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    const row3Menu = el.querySelector<HTMLElement>('[data-confirm-row-menu]')!;
+    expect(row3Menu.textContent).toContain('Обрати лише до №3');
+
+    // Escape closes row menu WITHOUT closing confirmation workspace and restores focus to row1Trigger
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(el.querySelector('[data-confirm-row-menu]')).toBeNull();
+    expect(el.querySelector('[data-confirm-workspace]')).not.toBeNull();
+    expect(document.activeElement).toBe(row1Trigger);
+
+    // On row 1, first item reads "Обрати лише №1"
+    row1Trigger.click();
+    fixture.detectChanges();
+    const row1Menu = el.querySelector<HTMLElement>('[data-confirm-row-menu]')!;
+    expect(row1Menu.querySelector('[role="menuitem"]')?.textContent?.trim()).toBe('Обрати лише №1');
+    el.querySelector<HTMLElement>('[data-confirm-list]')!.dispatchEvent(new Event('scroll'));
+    fixture.detectChanges();
+    expect(el.querySelector('[data-confirm-row-menu]')).toBeNull();
   });
 
   it('disables settings and dismiss while busy, and traps Tab when no focusable controls exist', async () => {

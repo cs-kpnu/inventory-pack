@@ -105,6 +105,18 @@ internal static class LedgerEntryFilterExtensions
             _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
         };
 
+    public static IQueryable<LedgerEntry> FilterByPrintStatus(
+        this IQueryable<LedgerEntry> query,
+        LedgerEntryPrintStatus? printStatus) =>
+        printStatus switch
+        {
+            LedgerEntryPrintStatus.Unprinted => FilterPrintUnprinted(query),
+            LedgerEntryPrintStatus.Partial => FilterPrintPartial(query),
+            LedgerEntryPrintStatus.Printed => FilterPrintPrinted(query),
+            null => query,
+            _ => throw new ArgumentOutOfRangeException(nameof(printStatus), printStatus, null)
+        };
+
     private static IQueryable<LedgerEntry> FilterRegistered(IQueryable<LedgerEntry> query) =>
         query.Where(e =>
             e.Mvo != null && e.Mvo.Trim() != "" &&
@@ -125,6 +137,36 @@ internal static class LedgerEntryFilterExtensions
             e.Mvo == null || e.Mvo.Trim() == "" ||
             !e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
                 SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))));
+
+    private static IQueryable<LedgerEntry> FilterPrintUnprinted(IQueryable<LedgerEntry> query) =>
+        query.Where(e =>
+            e.Mvo != null && e.Mvo.Trim() != "" &&
+            e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo) &&
+                a.PrintConfirmedAt == null)) &&
+            !e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo) &&
+                a.PrintConfirmedAt != null)));
+
+    private static IQueryable<LedgerEntry> FilterPrintPartial(IQueryable<LedgerEntry> query) =>
+        query.Where(e =>
+            e.Mvo != null && e.Mvo.Trim() != "" &&
+            e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo) &&
+                a.PrintConfirmedAt != null)) &&
+            e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo) &&
+                a.PrintConfirmedAt == null)));
+
+    private static IQueryable<LedgerEntry> FilterPrintPrinted(IQueryable<LedgerEntry> query) =>
+        query.Where(e =>
+            e.Mvo != null && e.Mvo.Trim() != "" &&
+            e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo) &&
+                a.PrintConfirmedAt != null)) &&
+            !e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo) &&
+                a.PrintConfirmedAt == null)));
 
     private static Expression BuildBalancedOr(Expression[] predicates, int start, int end)
     {

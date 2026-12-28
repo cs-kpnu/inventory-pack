@@ -7,9 +7,12 @@
   <section
     #dialogEl
     (keydown)="onDialogKeydown($event)"
+    [class]="
+      confirmation() === 'partial' ? 'h-[88vh] max-w-5xl' : 'max-h-[88vh] max-w-4xl'
+    "
     aria-labelledby="print-dialog-title"
     aria-modal="true"
-    class="print-dialog-modal flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-md border border-[#E5E5E5] bg-white shadow-2xl outline-none"
+    class="print-dialog-modal flex w-full flex-col overflow-hidden rounded-md border border-[#E5E5E5] bg-white shadow-2xl outline-none"
     role="dialog"
     tabindex="-1"
   >
@@ -18,7 +21,7 @@
       class="print-dialog-header flex shrink-0 items-center justify-between gap-3 border-b border-[#EFEFEF] bg-white px-5 py-3.5"
     >
       <h2 class="min-w-0 truncate text-base font-semibold text-[#171717]" id="print-dialog-title">
-        Друк QR-етикеток ({{ preparedLabels().length }})
+        Друк QR-етикеток ({{ activeLabels().length }})
       </h2>
 
       <div class="flex shrink-0 items-center gap-2">
@@ -54,261 +57,596 @@
       </div>
     </header>
 
-    <!-- Split Workbench Body -->
-    <div class="flex min-h-0 flex-1 flex-row overflow-hidden">
-      @if (!confirmation() && sidebarOpen()) {
-        <aside
-          class="print-dialog-settings w-64 shrink-0 space-y-5 overflow-y-auto border-r border-[#E5E5E5] bg-[#FAFAFA] p-5 lg:w-72"
-          id="print-settings-sidebar"
+    @if (confirmation() === 'partial') {
+      <!-- Full-Area Flat Print Confirmation Workspace (BUG-10) -->
+      <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-white" data-confirm-workspace>
+        <div
+          class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#E5E5E5] bg-white px-5 py-3"
         >
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold uppercase tracking-wider text-[#525252]">
-                Розмір етикетки
+          <!-- Search -->
+          <div class="flex min-w-0 flex-wrap items-center gap-3">
+            <div class="relative w-64 sm:w-72">
+              <span
+                aria-hidden="true"
+                class="pointer-events-none absolute left-3 top-1/2 inline-flex -translate-y-1/2 text-[#737373]"
+              >
+                <svg [size]="15" lucideSearch></svg>
               </span>
-              <button
-                (click)="resetLabelDimensions()"
-                [disabled]="busy()"
-                aria-label="Скинути розмір до 72 × 40 мм"
-                class="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-xs text-[#737373] transition-colors hover:text-[#171717] disabled:cursor-not-allowed disabled:opacity-40"
-                title="Скинути до 72 × 40 мм"
-                type="button"
-              >
-                <svg [size]="12" aria-hidden="true" lucideRotateCcw></svg>
-                <span class="font-mono">72×40</span>
-              </button>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2.5">
-              <label class="block space-y-1">
-                <span class="block text-xs text-[#737373]">Ширина (мм)</span>
-                <input
-                  (blur)="restoreLabelWidth($event)"
-                  (input)="setLabelWidth($event)"
-                  [disabled]="busy()"
-                  [value]="labelWidthMm()"
-                  class="no-spin w-full rounded-md border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono text-[13px] text-[#171717] outline-none transition-colors focus:border-[#171717] disabled:cursor-not-allowed disabled:opacity-50"
-                  max="300"
-                  min="1"
-                  step="0.5"
-                  type="number"
-                />
-              </label>
-
-              <label class="block space-y-1">
-                <span class="block text-xs text-[#737373]">Висота (мм)</span>
-                <input
-                  (blur)="restoreLabelHeight($event)"
-                  (input)="setLabelHeight($event)"
-                  [disabled]="busy()"
-                  [value]="labelHeightMm()"
-                  class="no-spin w-full rounded-md border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono text-[13px] text-[#171717] outline-none transition-colors focus:border-[#171717] disabled:cursor-not-allowed disabled:opacity-50"
-                  max="300"
-                  min="1"
-                  step="0.5"
-                  type="number"
-                />
-              </label>
-            </div>
-          </div>
-
-          <div class="border-t border-[#E5E5E5]"></div>
-
-          <div class="space-y-3">
-            <div class="text-xs font-semibold uppercase tracking-wider text-[#525252]">
-              Параметри вмісту
-            </div>
-            <label
-              class="flex cursor-pointer items-start gap-2.5 select-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
-            >
               <input
-                (change)="toggleContentScaling($event)"
-                [checked]="scaleContent()"
-                [disabled]="busy()"
-                class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#171717] disabled:cursor-not-allowed"
-                type="checkbox"
+                (input)="onConfirmationSearchInput($event)"
+                [value]="confirmationSearch()"
+                aria-label="Пошук етикеток за номером, кодом, назвою або UA1"
+                class="w-full rounded-md border border-[#D4D4D4] bg-white py-1.5 pl-9 pr-8 text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors focus:border-[#171717]"
+                data-confirm-search
+                placeholder="Пошук: №, код, назва, UA1…"
+                type="text"
               />
-              <span class="text-sm text-[#171717]">Масштабувати вміст</span>
-            </label>
-          </div>
-        </aside>
-      }
-
-      <!-- Preview Canvas -->
-      <div
-        class="print-preview-scroll print-workbench-dots flex min-w-0 flex-1 flex-col overflow-auto p-6"
-      >
-        @if (confirmation()) {
-          <div
-            class="m-auto w-full max-w-md space-y-4 rounded-md border border-[#E5E5E5] bg-white p-5 shadow-xs"
-          >
-            <h3 class="text-base font-semibold text-[#171717]">
-              Етикетки успішно надруковано?
-              <span class="font-mono text-sm font-normal text-[#737373]">({{ outputLabels().length }})</span>
-            </h3>
-
-            @if (confirmation() === 'partial') {
-              <p class="text-xs text-[#525252]">Виберіть надруковані етикетки:</p>
-              <div class="max-h-60 space-y-2 overflow-y-auto pr-1">
-                @for (item of outputLabels(); track item.assetId; let index = $index) {
-                  <label
-                    class="flex cursor-pointer items-start gap-2.5 rounded-md border border-[#E5E5E5] bg-[#FAFAFA] p-2.5 transition-colors hover:bg-white"
-                  >
-                    <input
-                      (change)="toggleConfirmation(item.assetId, $event)"
-                      [checked]="confirmationIds().has(item.assetId)"
-                      [disabled]="printService.saving()"
-                      class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#171717]"
-                      type="checkbox"
-                    />
-                    <span class="min-w-0 text-xs text-[#171717]">
-                      <span class="font-medium break-words">{{ index + 1 }}. {{ item.code }} · {{ item.name }}</span>
-                      <span class="mt-0.5 block break-all font-mono text-xs text-[#737373]">
-                        {{ item.payload }}
-                      </span>
-                    </span>
-                  </label>
-                }
-              </div>
-            }
-
-            <div class="flex flex-wrap items-center justify-end gap-2">
-              <button
-                (click)="closeConfirmation()"
-                [disabled]="printService.saving()"
-                class="cursor-pointer whitespace-nowrap rounded-md border border-[#D4D4D4] bg-white px-3.5 py-2 text-sm font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5] disabled:cursor-not-allowed disabled:opacity-40"
-                type="button"
-              >
-                {{ confirmation() === 'partial' ? 'Скасувати' : 'Ні' }}
-              </button>
-              @if (confirmation() !== 'partial') {
+              @if (confirmationSearch().length > 0) {
                 <button
-                  (click)="openPartialConfirmation()"
-                  [disabled]="printService.saving()"
-                  class="cursor-pointer whitespace-nowrap rounded-md border border-[#D4D4D4] bg-white px-3.5 py-2 text-sm font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5] disabled:cursor-not-allowed disabled:opacity-40"
+                  (click)="clearConfirmationSearch()"
+                  aria-label="Очистити пошук"
+                  class="absolute right-2 top-1/2 inline-flex -translate-y-1/2 cursor-pointer text-[#737373] hover:text-[#171717]"
                   type="button"
                 >
-                  Частково…
+                  <svg [size]="14" lucideX></svg>
                 </button>
               }
+            </div>
+
+            @if (isSearchingConfirmation()) {
+              <span class="whitespace-nowrap text-xs text-[#737373]" data-confirm-match-count>
+                Показано {{ filteredConfirmationItems().length }} з {{ outputLabels().length }}
+              </span>
+            }
+          </div>
+
+          <!-- Quick Range & Bulk Toggles -->
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-2">
+              <label class="whitespace-nowrap text-xs font-medium text-[#525252]" for="printed-through-input">
+                Надруковано до №
+              </label>
+              <input
+                (input)="onPrintedThroughInput($event)"
+                (keydown.enter)="applyPrintedThroughRange()"
+                [disabled]="printService.saving()"
+                [max]="outputLabels().length"
+                [value]="printedThroughInput()"
+                class="no-spin w-20 rounded-md border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono text-sm text-[#171717] outline-none transition-colors focus:border-[#171717] disabled:cursor-not-allowed disabled:opacity-50"
+                data-confirm-range-input
+                id="printed-through-input"
+                min="0"
+                placeholder="0"
+                type="number"
+              />
               <button
-                (click)="confirmPrinted()"
-                [disabled]="printService.saving() || (confirmation() === 'partial' && confirmationIds().size === 0)"
-                class="cursor-pointer whitespace-nowrap rounded-md bg-[#059669] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-40"
+                (click)="applyPrintedThroughRange()"
+                [disabled]="!canApplyRange()"
+                class="cursor-pointer whitespace-nowrap rounded-md border border-[#D4D4D4] bg-white px-3 py-1.5 text-xs font-semibold text-[#171717] transition-colors hover:bg-[#F5F5F5] disabled:cursor-not-allowed disabled:opacity-40"
+                data-confirm-range-apply
                 type="button"
               >
-                {{
-                  printService.saving()
-                    ? 'Збереження…'
-                    : confirmation() === 'partial'
-                      ? 'Підтвердити (' + confirmationIds().size + ')'
-                      : 'Так, усі надруковано'
-                }}
+                Застосувати
+              </button>
+            </div>
+
+            <div class="hidden h-5 w-px bg-[#E5E5E5] sm:block" aria-hidden="true"></div>
+
+            <div class="flex items-center gap-1.5">
+              <button
+                (click)="selectAllTargets()"
+                [disabled]="printService.saving() || allTargetSelected() || filteredConfirmationItems().length === 0"
+                class="cursor-pointer whitespace-nowrap rounded-md border border-[#D4D4D4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5] disabled:cursor-not-allowed disabled:opacity-40"
+                data-confirm-select-all
+                type="button"
+              >
+                @if (isSearchingConfirmation()) {
+                  Обрати знайдені ({{ filteredConfirmationItems().length }})
+                } @else {
+                  Обрати всі
+                }
+              </button>
+              <button
+                (click)="clearAllTargets()"
+                [disabled]="printService.saving() || noTargetSelected() || filteredConfirmationItems().length === 0"
+                class="cursor-pointer whitespace-nowrap rounded-md border border-[#D4D4D4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#525252] transition-colors hover:bg-[#F5F5F5] hover:text-[#171717] disabled:cursor-not-allowed disabled:opacity-40"
+                data-confirm-clear-all
+                type="button"
+              >
+                @if (isSearchingConfirmation()) {
+                  Зняти знайдені ({{ filteredConfirmationItems().length }})
+                } @else {
+                  Зняти всі
+                }
               </button>
             </div>
           </div>
-        } @else if (preparationError()) {
-          <div
-            class="m-auto w-full max-w-md space-y-3 rounded-md border border-[#FECACA] bg-white p-5 text-center shadow-xs"
-            role="alert"
-          >
-            <p class="text-sm font-medium text-[#DC2626]">
-              Не вдалося підготувати всі вибрані етикетки.
-            </p>
+        </div>
+
+        <!-- Full-height Tabular List (matches AssetRegistrationDialog & LedgerTable) -->
+        <div
+          (scroll)="closeRowMenu()"
+          class="flex-1 min-h-0 overflow-auto bg-white"
+          data-confirm-list
+          style="scrollbar-gutter: stable"
+        >
+          <table class="w-full min-w-[700px] table-fixed border-collapse text-left">
+            <thead
+              class="sticky top-0 z-10 border-b border-[#E5E5E5] bg-[#FAFAFA] text-xs font-semibold uppercase tracking-wider text-[#525252]"
+            >
+              <tr>
+                <th class="relative w-12 p-0 text-center">
+                  <label class="absolute inset-0 flex cursor-pointer select-none items-center justify-center">
+                    <input
+                      (change)="toggleAllTargets()"
+                      [attr.aria-label]="
+                        allTargetSelected()
+                          ? isSearchingConfirmation()
+                            ? 'Зняти вибір з усіх знайдених етикеток'
+                            : 'Зняти вибір з усіх етикеток'
+                          : isSearchingConfirmation()
+                            ? 'Обрати всі знайдені етикетки'
+                            : 'Обрати всі етикетки'
+                      "
+                      [checked]="allTargetSelected()"
+                      [disabled]="printService.saving() || filteredConfirmationItems().length === 0"
+                      [indeterminate]="someTargetSelected()"
+                      class="h-4 w-4 cursor-pointer accent-[#171717] disabled:cursor-not-allowed"
+                      data-confirm-header-checkbox
+                      type="checkbox"
+                    />
+                  </label>
+                </th>
+                <th class="w-14 px-2 py-2.5">№</th>
+                <th class="w-28 px-3 py-2.5">Код</th>
+                <th class="px-3 py-2.5">Найменування</th>
+                <th class="w-[290px] px-3 py-2.5">QR-мітка</th>
+                <th class="w-11 py-2.5 pr-3 text-right">
+                  <span class="sr-only">Дії</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#F0F0F0]">
+              @for (entry of filteredConfirmationItems(); track entry.item.assetId) {
+                @let checked = confirmationIds().has(entry.item.assetId);
+                <tr
+                  (click)="onConfirmationRowClick(entry.item.assetId, $event)"
+                  (contextmenu)="openRowContextMenu($event, entry)"
+                  (mousedown)="onConfirmationRowMouseDown($event)"
+                  [attr.data-confirm-row]="entry.number"
+                  [class]="
+                    checked
+                      ? 'bg-[#F5F5F5]/70 hover:bg-[#F5F5F5]'
+                      : 'bg-white hover:bg-[#FAFAFA]'
+                  "
+                  class="cursor-pointer transition-colors"
+                >
+                  <td class="w-12 p-0 text-center">
+                    <div class="flex h-full items-center justify-center py-2.5">
+                      <input
+                        [attr.aria-label]="'Позначити етикетку №' + entry.number + ' як надруковану'"
+                        [checked]="checked"
+                        [disabled]="printService.saving()"
+                        class="h-4 w-4 cursor-pointer accent-[#171717] disabled:cursor-not-allowed"
+                        type="checkbox"
+                      />
+                    </div>
+                  </td>
+                  <td class="px-2 py-2.5 font-mono text-xs tabular-nums text-[#737373]">
+                    #{{ entry.number }}
+                  </td>
+                  <td class="truncate px-3 py-2.5 font-mono text-[13px] font-semibold tracking-tight text-[#171717]">
+                    {{ entry.item.code }}
+                  </td>
+                  <td
+                    [title]="entry.item.name"
+                    class="truncate px-3 py-2.5 text-sm font-medium text-[#171717]"
+                  >
+                    {{ entry.item.name }}
+                  </td>
+                  <td
+                    [title]="entry.item.payload"
+                    class="truncate px-3 py-2.5 font-mono text-xs text-[#525252]"
+                  >
+                    {{ entry.item.payload }}
+                  </td>
+                  <td (click)="$event.stopPropagation()" class="py-1.5 pr-3 text-right">
+                    <button
+                      (click)="openRowMenuFromButton($event, entry)"
+                      [attr.aria-expanded]="rowMenuState()?.assetId === entry.item.assetId"
+                      [attr.aria-label]="'Дії для етикетки №' + entry.number"
+                      [attr.data-confirm-row-menu-trigger]="entry.item.assetId"
+                      [disabled]="printService.saving()"
+                      aria-haspopup="menu"
+                      class="inline-flex cursor-pointer items-center justify-center rounded-md p-1.5 text-[#737373] transition-colors hover:bg-[#EBEBEB] hover:text-[#171717] disabled:cursor-not-allowed disabled:opacity-40"
+                      title="Швидкі дії для рядка"
+                      type="button"
+                    >
+                      <svg [size]="16" aria-hidden="true" lucideEllipsis></svg>
+                    </button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td class="px-5 py-14 text-center" colspan="6">
+                    <p class="text-sm text-[#525252]">
+                      Нічого не знайдено за запитом «{{ confirmationSearch().trim() }}».
+                    </p>
+                    <button
+                      (click)="clearConfirmationSearch()"
+                      class="mt-3 cursor-pointer rounded-md border border-[#D4D4D4] bg-white px-3.5 py-1.5 text-sm font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5]"
+                      type="button"
+                    >
+                      Очистити пошук
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Sticky Footer (matches AssetRegistrationDialog) -->
+        <footer
+          class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#E5E5E5] bg-[#FAFAFA] px-5 py-3.5"
+        >
+          <div class="flex flex-wrap items-center gap-2 text-sm text-[#525252]" data-confirm-summary>
+            <span>
+              Обрано
+              <strong class="font-mono font-semibold text-[#171717]">{{ confirmationIds().size }}</strong>
+              з
+              <strong class="font-mono font-semibold text-[#171717]">{{ outputLabels().length }}</strong>
+              етикеток
+            </span>
+            @if (unconfirmedCount() > 0) {
+              <span aria-hidden="true" class="text-[#D4D4D4]">·</span>
+              <span class="font-medium text-[#B45309]">
+                Непідтверджених:&nbsp;<span class="font-mono">{{ unconfirmedCount() }}</span>
+              </span>
+            }
+          </div>
+
+          <div class="flex items-center gap-2">
             <button
-              (click)="retryPreparation()"
-              class="cursor-pointer rounded-md border border-[#D4D4D4] bg-white px-3.5 py-2 text-sm font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5]"
+              (click)="closeConfirmation()"
+              [disabled]="printService.saving()"
+              class="cursor-pointer whitespace-nowrap rounded-md border border-[#D4D4D4] bg-white px-3.5 py-2 text-sm font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5] disabled:cursor-not-allowed disabled:opacity-40"
               type="button"
             >
-              Спробувати ще раз
+              Скасувати
+            </button>
+            <button
+              (click)="confirmPrinted()"
+              [disabled]="printService.saving() || confirmationIds().size === 0"
+              class="cursor-pointer whitespace-nowrap rounded-md bg-[#171717] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#262626] disabled:cursor-not-allowed disabled:opacity-40"
+              type="button"
+            >
+              {{
+                printService.saving()
+                  ? 'Збереження…'
+                  : 'Підтвердити (' + confirmationIds().size + ')'
+              }}
             </button>
           </div>
-        } @else if (loading()) {
-          <div class="m-auto flex flex-col items-center justify-center gap-3 text-[#525252]">
-            <svg [size]="24" aria-hidden="true" class="animate-spin text-[#171717]" lucideRotateCw></svg>
-            <span class="text-sm font-medium">Підготовка етикеток…</span>
-          </div>
-        } @else if (preparedLabels().length === 0) {
-          <div class="m-auto flex flex-col items-center justify-center text-[#525252]">
-            <span class="text-sm">Немає вибраних об’єктів для друку.</span>
-          </div>
-        } @else {
-          <div
-            [class]="
-              useTwoColumnGrid()
-                ? 'grid grid-cols-1 justify-items-center gap-6 lg:grid-cols-2'
-                : 'flex flex-col gap-5'
-            "
-            class="w-full"
-            data-preview-list
-          >
-            @for (item of preparedLabels(); track item.assetId; let index = $index) {
-              <div class="mx-auto flex max-w-full flex-col items-center gap-1.5">
-                <div class="flex w-full items-center justify-between gap-3 font-mono text-xs text-[#525252]">
-                  <span class="truncate">#{{ index + 1 }} · {{ item.code }}</span>
-                  <span class="shrink-0 whitespace-nowrap text-[#737373]">
-                    {{ labelWidthMm() }}×{{ labelHeightMm() }} мм
-                  </span>
-                </div>
+        </footer>
+      </div>
 
-                <!-- Preserved physical thermal label preview -->
-                <div
-                  [class.scale-label-content]="scaleContent()"
-                  [style.--label-content-scale]="contentScale()"
-                  [style.height.mm]="labelHeightMm()"
-                  [style.width.mm]="labelWidthMm()"
-                  class="label-preview-card flex shrink-0 flex-col justify-between overflow-hidden rounded border border-[#D4D4D4] bg-white px-[2.5mm] pb-[2.5mm] pt-0 shadow-sm select-none"
+      <!-- Row Context Menu (3 distinct actions) -->
+      @if (clampedRowMenu(); as menu) {
+        <div
+          #rowMenuEl
+          (click)="$event.stopPropagation()"
+          (focusout)="onRowMenuFocusOut($event, rowMenuEl)"
+          (keydown)="onRowMenuKeydown($event)"
+          [style.left.px]="menu.left"
+          [style.top.px]="menu.top"
+          aria-label="Швидкий вибір етикеток"
+          class="fixed z-[60] w-[264px] max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)] overflow-y-auto rounded-md border border-[#E5E5E5] bg-white p-1.5 text-[#171717] shadow-xl outline-none animate-fade-in"
+          data-confirm-row-menu
+          role="menu"
+          tabindex="-1"
+        >
+          <button
+            (click)="selectOnlyThrough(menu.number)"
+            class="w-full cursor-pointer rounded px-3 py-2 text-left text-sm text-[#171717] transition-colors hover:bg-[#F5F5F5]"
+            role="menuitem"
+            type="button"
+          >
+            {{ menu.number === 1 ? 'Обрати лише №1' : 'Обрати лише до №' + menu.number }}
+          </button>
+          <div class="my-1 border-t border-[#EFEFEF]" role="separator"></div>
+          <button
+            (click)="setRangeSelection(menu.number + 1, outputLabels().length, false)"
+            [disabled]="menu.number >= outputLabels().length"
+            class="w-full cursor-pointer rounded px-3 py-2 text-left text-sm text-[#525252] transition-colors hover:bg-[#F5F5F5] hover:text-[#171717] disabled:cursor-not-allowed disabled:opacity-40"
+            role="menuitem"
+            type="button"
+          >
+            @if (menu.number >= outputLabels().length) {
+              Зняти всі нижче
+            } @else if (menu.number + 1 === outputLabels().length) {
+              Зняти всі нижче ({{ outputLabels().length }})
+            } @else {
+              Зняти всі нижче ({{ menu.number + 1 }}–{{ outputLabels().length }})
+            }
+          </button>
+          <button
+            (click)="setRangeSelection(menu.number, outputLabels().length, true)"
+            class="w-full cursor-pointer rounded px-3 py-2 text-left text-sm text-[#525252] transition-colors hover:bg-[#F5F5F5] hover:text-[#171717]"
+            role="menuitem"
+            type="button"
+          >
+            Обрати всі нижче ({{ menu.number === outputLabels().length ? menu.number : menu.number + '–' + outputLabels().length }})
+          </button>
+        </div>
+      }
+    } @else if (confirmation() === 'postConfirm' && postConfirmSummary(); as summary) {
+      <!-- Post-Confirmation Reprint Prompt (BUG-11) — Flat layout matching AssetRegistrationDialog -->
+      <div
+        class="flex min-h-64 flex-1 flex-col items-center justify-center gap-5 bg-white px-6 py-12 text-center"
+        data-post-confirm-prompt
+      >
+        <div
+          aria-hidden="true"
+          class="flex h-11 w-11 items-center justify-center rounded-md border border-[#BBF7D0] bg-[#F0FDF4] text-[#059669]"
+        >
+          <svg [size]="20" lucideCheck></svg>
+        </div>
+
+        <div class="max-w-lg space-y-2">
+          <h3 class="text-base font-semibold text-[#171717]">
+            Підтверджено&nbsp;{{ summary.confirmedCount }} етикеток.
+            Залишилося непідтверджених:&nbsp;{{ summary.remainingLabels.length }}.
+          </h3>
+          <p class="text-sm text-[#525252]">Надрукувати решту зараз?</p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            (click)="requestDismiss()"
+            class="cursor-pointer whitespace-nowrap rounded-md border border-[#D4D4D4] bg-white px-4 py-2 text-sm font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5]"
+            type="button"
+          >
+            Закрити
+          </button>
+          <button
+            (click)="keepRemainingForReprint()"
+            class="cursor-pointer whitespace-nowrap rounded-md bg-[#171717] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#262626]"
+            type="button"
+          >
+            Залишити {{ summary.remainingLabels.length }} для повторного друку
+          </button>
+        </div>
+      </div>
+    } @else if (confirmation() === 'all') {
+      <!-- Quick Print Confirmation Prompt — Flat layout, no nested bordered card -->
+      <div
+        class="flex min-h-64 flex-1 flex-col items-center justify-center gap-5 bg-white px-6 py-12 text-center"
+        data-confirm-all-prompt
+      >
+        <div class="max-w-md space-y-1.5">
+          <h3 class="text-base font-semibold text-[#171717]">
+            Етикетки успішно надруковано?
+            <span class="font-mono text-sm font-normal text-[#737373]">({{ outputLabels().length }})</span>
+          </h3>
+          <p class="text-sm text-[#525252]">
+            Підтвердьте друк, щоб оновити статус етикеток у каталозі.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <button
+            (click)="closeConfirmation()"
+            [disabled]="printService.saving()"
+            class="cursor-pointer whitespace-nowrap rounded-md border border-[#D4D4D4] bg-white px-3.5 py-2 text-sm font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5] disabled:cursor-not-allowed disabled:opacity-40"
+            type="button"
+          >
+            Ні
+          </button>
+          <button
+            (click)="openPartialConfirmation()"
+            [disabled]="printService.saving()"
+            class="cursor-pointer whitespace-nowrap rounded-md border border-[#D4D4D4] bg-white px-3.5 py-2 text-sm font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5] disabled:cursor-not-allowed disabled:opacity-40"
+            type="button"
+          >
+            Частково…
+          </button>
+          <button
+            (click)="confirmPrinted()"
+            [disabled]="printService.saving()"
+            class="cursor-pointer whitespace-nowrap rounded-md bg-[#171717] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#262626] disabled:cursor-not-allowed disabled:opacity-40"
+            type="button"
+          >
+            {{ printService.saving() ? 'Збереження…' : 'Так, усі надруковано' }}
+          </button>
+        </div>
+      </div>
+    } @else {
+      <!-- Split Workbench Body -->
+      <div class="flex min-h-0 flex-1 flex-row overflow-hidden">
+        @if (sidebarOpen()) {
+          <aside
+            class="print-dialog-settings w-64 shrink-0 space-y-5 overflow-y-auto border-r border-[#E5E5E5] bg-[#FAFAFA] p-5 lg:w-72"
+            id="print-settings-sidebar"
+          >
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wider text-[#525252]">
+                  Розмір етикетки
+                </span>
+                <button
+                  (click)="resetLabelDimensions()"
+                  [disabled]="busy()"
+                  aria-label="Скинути розмір до 72 × 40 мм"
+                  class="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-xs text-[#737373] transition-colors hover:text-[#171717] disabled:cursor-not-allowed disabled:opacity-40"
+                  title="Скинути до 72 × 40 мм"
+                  type="button"
                 >
-                  <!-- Top row: Code only -->
-                  <div class="label-header shrink-0 border-b border-black/15 pb-0.5">
-                    <span class="label-code font-mono text-[18px] font-bold leading-none tracking-tight text-black">
-                      {{ item.code }}
+                  <svg [size]="12" aria-hidden="true" lucideRotateCcw></svg>
+                  <span class="font-mono">72×40</span>
+                </button>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2.5">
+                <label class="block space-y-1">
+                  <span class="block text-xs text-[#737373]">Ширина (мм)</span>
+                  <input
+                    (blur)="restoreLabelWidth($event)"
+                    (input)="setLabelWidth($event)"
+                    [disabled]="busy()"
+                    [value]="labelWidthMm()"
+                    class="no-spin w-full rounded-md border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono text-[13px] text-[#171717] outline-none transition-colors focus:border-[#171717] disabled:cursor-not-allowed disabled:opacity-50"
+                    max="300"
+                    min="1"
+                    step="0.5"
+                    type="number"
+                  />
+                </label>
+
+                <label class="block space-y-1">
+                  <span class="block text-xs text-[#737373]">Висота (мм)</span>
+                  <input
+                    (blur)="restoreLabelHeight($event)"
+                    (input)="setLabelHeight($event)"
+                    [disabled]="busy()"
+                    [value]="labelHeightMm()"
+                    class="no-spin w-full rounded-md border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono text-[13px] text-[#171717] outline-none transition-colors focus:border-[#171717] disabled:cursor-not-allowed disabled:opacity-50"
+                    max="300"
+                    min="1"
+                    step="0.5"
+                    type="number"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div class="border-t border-[#E5E5E5]"></div>
+
+            <div class="space-y-3">
+              <div class="text-xs font-semibold uppercase tracking-wider text-[#525252]">
+                Параметри вмісту
+              </div>
+              <label
+                class="flex cursor-pointer items-start gap-2.5 select-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
+              >
+                <input
+                  (change)="toggleContentScaling($event)"
+                  [checked]="scaleContent()"
+                  [disabled]="busy()"
+                  class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#171717] disabled:cursor-not-allowed"
+                  type="checkbox"
+                />
+                <span class="text-sm text-[#171717]">Масштабувати вміст</span>
+              </label>
+            </div>
+          </aside>
+        }
+
+        <!-- Preview Canvas -->
+        <div
+          class="print-preview-scroll print-workbench-dots flex min-w-0 flex-1 flex-col overflow-auto p-6"
+        >
+          @if (preparationError()) {
+            <div
+              class="m-auto w-full max-w-md space-y-3 rounded-md border border-[#FECACA] bg-white p-5 text-center shadow-xs"
+              role="alert"
+            >
+              <p class="text-sm font-medium text-[#DC2626]">
+                Не вдалося підготувати всі вибрані етикетки.
+              </p>
+              <button
+                (click)="retryPreparation()"
+                class="cursor-pointer rounded-md border border-[#D4D4D4] bg-white px-3.5 py-2 text-sm font-medium text-[#171717] transition-colors hover:bg-[#F5F5F5]"
+                type="button"
+              >
+                Спробувати ще раз
+              </button>
+            </div>
+          } @else if (loading()) {
+            <div class="m-auto flex flex-col items-center justify-center gap-3 text-[#525252]">
+              <svg [size]="24" aria-hidden="true" class="animate-spin text-[#171717]" lucideRotateCw></svg>
+              <span class="text-sm font-medium">Підготовка етикеток…</span>
+            </div>
+          } @else if (activeLabels().length === 0) {
+            <div class="m-auto flex flex-col items-center justify-center text-[#525252]">
+              <span class="text-sm">Немає вибраних об’єктів для друку.</span>
+            </div>
+          } @else {
+            <div
+              [class]="
+                useTwoColumnGrid()
+                  ? 'grid grid-cols-1 justify-items-center gap-6 lg:grid-cols-2'
+                  : 'flex flex-col gap-5'
+              "
+              class="w-full"
+              data-preview-list
+            >
+              @for (item of activeLabels(); track item.assetId; let index = $index) {
+                <div class="mx-auto flex max-w-full flex-col items-center gap-1.5">
+                  <div class="flex w-full items-center justify-between gap-3 font-mono text-xs text-[#525252]">
+                    <span class="truncate">#{{ index + 1 }} · {{ item.code }}</span>
+                    <span class="shrink-0 whitespace-nowrap text-[#737373]">
+                      {{ labelWidthMm() }}×{{ labelHeightMm() }} мм
                     </span>
                   </div>
 
-                  <!-- Middle row: Name left, QR right -->
-                  <div class="label-body my-auto flex min-h-0 flex-1 items-center justify-between gap-1.5 overflow-hidden py-1">
-                    <div class="label-text flex min-h-0 min-w-0 flex-1 flex-col justify-center self-stretch overflow-hidden pr-1">
-                      <div
-                        [style.font-size.px]="24 * contentScale()"
-                        [title]="item.name"
-                        class="label-name line-clamp-3 min-h-0 break-words text-[24px] font-semibold leading-[1.15] text-black"
-                      >
-                        {{ item.name }}
+                  <!-- Preserved physical thermal label preview -->
+                  <div
+                    [class.scale-label-content]="scaleContent()"
+                    [style.--label-content-scale]="contentScale()"
+                    [style.height.mm]="labelHeightMm()"
+                    [style.width.mm]="labelWidthMm()"
+                    class="label-preview-card flex shrink-0 flex-col justify-between overflow-hidden rounded border border-[#D4D4D4] bg-white px-[2.5mm] pb-[2.5mm] pt-0 shadow-sm select-none"
+                  >
+                    <!-- Top row: Code only -->
+                    <div class="label-header shrink-0 border-b border-black/15 pb-0.5">
+                      <span class="label-code font-mono text-[18px] font-bold leading-none tracking-tight text-black">
+                        {{ item.code }}
+                      </span>
+                    </div>
+
+                    <!-- Middle row: Name left, QR right -->
+                    <div class="label-body my-auto flex min-h-0 flex-1 items-center justify-between gap-1.5 overflow-hidden py-1">
+                      <div class="label-text flex min-h-0 min-w-0 flex-1 flex-col justify-center self-stretch overflow-hidden pr-1">
+                        <div
+                          [style.font-size.px]="24 * contentScale()"
+                          [title]="item.name"
+                          class="label-name line-clamp-3 min-h-0 break-words text-[24px] font-semibold leading-[1.15] text-black"
+                        >
+                          {{ item.name }}
+                        </div>
+                      </div>
+
+                      <div class="label-qr flex h-[23mm] w-[23mm] shrink-0 items-center justify-center bg-white">
+                        @if (item.qrDataUrl) {
+                          <img
+                            [src]="item.qrDataUrl"
+                            alt="QR"
+                            class="h-full w-full object-contain"
+                          />
+                        } @else {
+                          <div class="flex h-full w-full items-center justify-center bg-zinc-100 text-[7px] text-zinc-400">
+                            QR
+                          </div>
+                        }
                       </div>
                     </div>
 
-                    <div class="label-qr flex h-[23mm] w-[23mm] shrink-0 items-center justify-center bg-white">
-                      @if (item.qrDataUrl) {
-                        <img
-                          [src]="item.qrDataUrl"
-                          alt="QR"
-                          class="h-full w-full object-contain"
-                        />
-                      } @else {
-                        <div class="flex h-full w-full items-center justify-center bg-zinc-100 text-[7px] text-zinc-400">
-                          QR
-                        </div>
-                      }
+                    <!-- Bottom row: Canonical Payload -->
+                    <div class="label-footer flex shrink-0 items-center justify-between border-t border-black/15 pt-0.5">
+                      <span class="label-payload truncate font-mono text-[12px] leading-tight tracking-tight text-zinc-800">
+                        {{ item.payload }}
+                      </span>
                     </div>
                   </div>
-
-                  <!-- Bottom row: Canonical Payload -->
-                  <div class="label-footer flex shrink-0 items-center justify-between border-t border-black/15 pt-0.5">
-                    <span class="label-payload truncate font-mono text-[12px] leading-tight tracking-tight text-zinc-800">
-                      {{ item.payload }}
-                    </span>
-                  </div>
                 </div>
-              </div>
-            }
-          </div>
-        }
+              }
+            </div>
+          }
+        </div>
       </div>
-    </div>
 
-    <!-- Footer -->
-    @if (!confirmation()) {
+      <!-- Footer -->
       <footer
         class="print-dialog-footer flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[#E5E5E5] bg-white px-5 py-3.5"
       >
@@ -330,7 +668,7 @@
           type="button"
         >
           <svg [size]="15" aria-hidden="true" lucidePrinter></svg>
-          <span>Друкувати ({{ preparedLabels().length }})</span>
+          <span>Друкувати ({{ activeLabels().length }})</span>
         </button>
       </footer>
     }
