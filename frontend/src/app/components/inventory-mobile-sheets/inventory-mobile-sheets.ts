@@ -21,6 +21,7 @@ import { InventorySessionDetailDto } from '../../models/inventory.model';
 import { MobileScanSheet } from '../../utils/inventory-scan.util';
 import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
 import { InventoryMobileScanFeed } from '../inventory-mobile-scan-feed/inventory-mobile-scan-feed';
+import { InventoryMobileRemainingList } from '../inventory-mobile-remaining-list/inventory-mobile-remaining-list';
 
 @Component({
   selector: 'app-inventory-mobile-sheets',
@@ -28,6 +29,7 @@ import { InventoryMobileScanFeed } from '../inventory-mobile-scan-feed/inventory
     CommonModule,
     SheetSwipeDismissDirective,
     InventoryMobileScanFeed,
+    InventoryMobileRemainingList,
     LucideAlertCircle,
     LucideCircleCheck,
     LucideDownload,
@@ -46,6 +48,9 @@ export class InventoryMobileSheets {
   readonly activeSheet = input<MobileScanSheet>(null);
   readonly confirmCompleteOpen = input(false);
   readonly totalScans = input(0);
+  readonly scansSheetTab = input<'scans' | 'remaining'>('scans');
+  readonly remainingTagsCount = input<number>(0);
+  readonly remainingRefreshVersion = input<number>(0);
   readonly lastSyncedAt = input<Date | null>(null);
   readonly scopeMvoList = input<readonly string[]>([]);
   readonly scopeSubaccountList = input<readonly string[]>([]);
@@ -58,6 +63,8 @@ export class InventoryMobileSheets {
   readonly completeError = input<string | null>(null);
 
   readonly closeSheet = output<void>();
+  readonly scansSheetTabChange = output<'scans' | 'remaining'>();
+  readonly prefillManualPayload = output<string>();
   readonly manualPayloadChange = output<string>();
   readonly clearManualPayload = output<void>();
   readonly submitManualScan = output<Event>();

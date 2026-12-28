@@ -153,7 +153,7 @@
           <!-- Top Floating Progress Pill (ONLY entry point to Scans sheet) -->
           <div class="mt-2.5 flex flex-col items-center gap-1.5">
             <button
-              (click)="openMobileSheet('scans')"
+              (click)="openMobileScansTab('scans')"
               aria-label="Відкрити стрічку сканів"
               class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#14161A]/82 hover:bg-[#14161A]/92 text-white text-[11px] active:scale-95 transition-transform cursor-pointer"
               data-mobile-progress-pill
@@ -261,16 +261,51 @@
             }
           }
 
-          <!-- Clean 2-Pill Borderless Bottom Dock -->
-          <div class="pointer-events-auto flex items-center gap-2">
+          <!-- Clean 3-Pill Borderless Bottom Dock -->
+          <div class="pointer-events-auto flex items-center gap-1.5">
             <button
-              (click)="openMobileSheet('manual')"
-              class="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-full bg-[#14161A]/82 hover:bg-[#14161A]/92 text-white text-xs font-semibold active:scale-95 transition-transform cursor-pointer"
-              data-mobile-manual-btn
+              (click)="openMobileScansTab('remaining')"
+              [class]="
+                remainingTagsCount() === 0 && current.registeredInScopeAssets > 0
+                  ? 'bg-emerald-950/90 hover:bg-emerald-900/95 text-emerald-100'
+                  : 'bg-[#14161A]/82 hover:bg-[#14161A]/92 text-white'
+              "
+              class="flex-1 min-w-0 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full text-xs font-semibold active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+              data-mobile-remaining-btn
               type="button"
             >
-              <svg [size]="14" class="text-white/80 shrink-0" lucideKeyboard></svg>
-              <span>Ввести UA1 вручну</span>
+              <svg
+                [class]="
+                  remainingTagsCount() === 0 && current.registeredInScopeAssets > 0
+                    ? 'text-emerald-300'
+                    : 'text-white/80'
+                "
+                [size]="16"
+                class="shrink-0"
+                lucideListChecks
+              ></svg>
+              @if (remainingTagsCount() === 0 && current.registeredInScopeAssets > 0) {
+                <span class="truncate">Усе знайдено</span>
+              } @else {
+                <span class="truncate">Залишилось</span>
+                <span
+                  class="font-mono text-[11px] tabular-nums px-1.5 py-0.5 rounded-full bg-white/15 shrink-0"
+                >
+                  {{ remainingTagsCount() }}
+                </span>
+              }
+            </button>
+
+            <button
+              (click)="openMobileSheet('manual')"
+              aria-label="Ввести UA1 вручну"
+              class="shrink-0 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full bg-[#14161A]/82 hover:bg-[#14161A]/92 text-white text-xs font-semibold active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+              data-mobile-manual-btn
+              title="Ввести UA1 вручну"
+              type="button"
+            >
+              <svg [size]="16" class="text-white/80 shrink-0" lucideKeyboard></svg>
+              <span>Вручну</span>
             </button>
 
             @if (!mobileCameraStopped() && mobileScanner(); as scanner) {
@@ -282,7 +317,7 @@
                     ? 'bg-emerald-600/95 text-white'
                     : 'bg-white text-[#202124]'
                 "
-                class="shrink-0 flex items-center gap-1.5 py-2.5 px-4 rounded-full text-xs font-semibold active:scale-95 transition-transform cursor-pointer"
+                class="shrink-0 flex items-center gap-1.5 py-2.5 px-3 rounded-full text-xs font-semibold active:scale-95 transition-transform cursor-pointer"
                 data-mobile-autoscan-toggle
                 type="button"
               >
@@ -397,15 +432,58 @@
           </button>
         </section>
 
-        <div class="px-3.5 py-2 bg-white text-[11px] font-semibold uppercase tracking-wider text-[#667085] shrink-0">
-          Стрічка сканів ({{ totalScans() }})
+        <div class="shrink-0 px-3.5 pt-2.5 pb-2 bg-white border-b border-[#F0F2F5]">
+          <div
+            aria-label="Вкладки завершеної сесії"
+            class="flex items-center p-1 rounded-xl bg-[#F2F4F7] gap-1"
+            role="tablist"
+          >
+            <button
+              (click)="setMobileCompletedTab('scans')"
+              [attr.aria-selected]="mobileCompletedTab() === 'scans'"
+              [class]="
+                mobileCompletedTab() === 'scans'
+                  ? 'bg-white text-[#20262E] shadow-xs'
+                  : 'text-[#667085] hover:text-[#20262E]'
+              "
+              class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              data-mobile-completed-tab="scans"
+              role="tab"
+              type="button"
+            >
+              <span class="truncate">Стрічка сканів ({{ totalScans() }})</span>
+            </button>
+            <button
+              (click)="setMobileCompletedTab('remaining')"
+              [attr.aria-selected]="mobileCompletedTab() === 'remaining'"
+              [class]="
+                mobileCompletedTab() === 'remaining'
+                  ? 'bg-white text-[#20262E] shadow-xs'
+                  : 'text-[#667085] hover:text-[#20262E]'
+              "
+              class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              data-mobile-completed-tab="remaining"
+              role="tab"
+              type="button"
+            >
+              <span class="truncate">Залишилось ({{ remainingTagsCount() }})</span>
+            </button>
+          </div>
         </div>
 
-        <app-inventory-mobile-scan-feed
-          [resetKey]="current.id"
-          [scans]="current.scans"
-          emptySubtitle="У цій завершеній сесії не було зафіксовано жодного скану"
-        />
+        @if (mobileCompletedTab() === 'scans') {
+          <app-inventory-mobile-scan-feed
+            [resetKey]="current.id"
+            [scans]="current.scans"
+            emptySubtitle="У цій завершеній сесії не було зафіксовано жодного скану"
+          />
+        } @else {
+          <app-inventory-mobile-remaining-list
+            [isOpen]="false"
+            [refreshVersion]="mobileRemainingRefreshVersion()"
+            [sessionId]="current.id"
+          />
+        }
       </div>
     }
 
@@ -417,8 +495,10 @@
       (confirmComplete)="confirmCompleteSession()"
       (manualPayloadChange)="onManualPayloadInput($event)"
       (openExport)="openExportDialog($event)"
+      (prefillManualPayload)="onPrefillManualPayload($event)"
       (refreshNow)="refreshNow()"
       (requestComplete)="requestCompleteConfirmation()"
+      (scansSheetTabChange)="setMobileScansSheetTab($event)"
       (submitManualScan)="submitMobileManualScan($event)"
       [activeSheet]="activeMobileSheet()"
       [canSubmitManualScan]="canSubmitManualScan()"
@@ -429,6 +509,9 @@
       [loading]="loading()"
       [manualPayloadInput]="manualPayloadInput()"
       [refreshing]="refreshing()"
+      [remainingRefreshVersion]="mobileRemainingRefreshVersion()"
+      [remainingTagsCount]="remainingTagsCount()"
+      [scansSheetTab]="mobileScansSheetTab()"
       [scopeMvoList]="scopeMvoList()"
       [scopeSubaccountList]="scopeSubaccountList()"
       [session]="current"

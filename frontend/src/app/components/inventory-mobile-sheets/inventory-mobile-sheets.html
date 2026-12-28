@@ -14,8 +14,8 @@
         <section
           (click)="$event.stopPropagation()"
           (sheetDismiss)="closeSheet.emit()"
+          [attr.aria-label]="scansSheetTab() === 'remaining' ? 'Залишилось знайти' : 'Стрічка сканів'"
           appSheetSwipeDismiss
-          aria-label="Стрічка сканів"
           aria-modal="true"
           class="w-full h-[80dvh] bg-white rounded-t-2xl flex flex-col overflow-hidden shadow-2xl animate-sheet-up"
           data-mobile-scans-sheet
@@ -24,10 +24,56 @@
           <div class="pt-2.5 pb-2.5 px-3.5 bg-white shrink-0 touch-none" data-sheet-drag-handle>
             <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto mb-2.5"></div>
             <div class="flex items-center justify-between gap-2">
-              <div class="text-sm font-bold text-[#20262E]">
-                Стрічка сканів
-                <span class="font-mono font-semibold text-[#667085]">({{ totalScans() }})</span>
+              <div
+                aria-label="Вкладки сесії"
+                class="flex-1 min-w-0 flex items-center p-1 rounded-xl bg-[#F2F4F7] gap-1"
+                role="tablist"
+              >
+                <button
+                  (click)="scansSheetTabChange.emit('scans')"
+                  [attr.aria-selected]="scansSheetTab() === 'scans'"
+                  [class]="
+                    scansSheetTab() === 'scans'
+                      ? 'bg-white text-[#20262E] shadow-xs'
+                      : 'text-[#667085] hover:text-[#20262E]'
+                  "
+                  class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  data-mobile-sheet-tab="scans"
+                  role="tab"
+                  type="button"
+                >
+                  <span class="truncate">Скани</span>
+                  <span
+                    [class]="scansSheetTab() === 'scans' ? 'text-[#475467]' : 'text-[#7C8796]'"
+                    class="font-mono text-[11px] tabular-nums shrink-0"
+                  >
+                    {{ totalScans() }}
+                  </span>
+                </button>
+
+                <button
+                  (click)="scansSheetTabChange.emit('remaining')"
+                  [attr.aria-selected]="scansSheetTab() === 'remaining'"
+                  [class]="
+                    scansSheetTab() === 'remaining'
+                      ? 'bg-white text-[#20262E] shadow-xs'
+                      : 'text-[#667085] hover:text-[#20262E]'
+                  "
+                  class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  data-mobile-sheet-tab="remaining"
+                  role="tab"
+                  type="button"
+                >
+                  <span class="truncate">Залишилось</span>
+                  <span
+                    [class]="scansSheetTab() === 'remaining' ? 'text-[#475467]' : 'text-[#7C8796]'"
+                    class="font-mono text-[11px] tabular-nums shrink-0"
+                  >
+                    {{ remainingTagsCount() }}
+                  </span>
+                </button>
               </div>
+
               <button
                 (click)="closeSheet.emit()"
                 aria-label="Закрити"
@@ -39,11 +85,20 @@
             </div>
           </div>
 
-          <app-inventory-mobile-scan-feed
-            [resetKey]="current.id"
-            [scans]="current.scans"
-            emptySubtitle="Наведіть камеру на QR-мітку UA1"
-          />
+          @if (scansSheetTab() === 'scans') {
+            <app-inventory-mobile-scan-feed
+              [resetKey]="current.id"
+              [scans]="current.scans"
+              emptySubtitle="Наведіть камеру на QR-мітку UA1"
+            />
+          } @else {
+            <app-inventory-mobile-remaining-list
+              (prefillManualPayload)="prefillManualPayload.emit($event)"
+              [isOpen]="current.status === 'Open'"
+              [refreshVersion]="remainingRefreshVersion()"
+              [sessionId]="current.id"
+            />
+          }
         </section>
       }
 
