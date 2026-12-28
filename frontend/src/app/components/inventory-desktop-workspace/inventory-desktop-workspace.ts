@@ -24,8 +24,6 @@ import {
   LucideQrCode,
   LucideRotateCw,
   LucideSearch,
-  LucideVolume2,
-  LucideVolumeX,
   LucideX,
 } from '@lucide/angular';
 import {
@@ -67,12 +65,6 @@ import {
   WORKSPACE_PAGE_SIZES,
 } from '../../utils/inventory-workspace-url.util';
 import { InventoryWorkspaceStore } from './inventory-workspace.store';
-
-interface FilterChip {
-  readonly id: string;
-  readonly label: string;
-  readonly remove: () => void;
-}
 
 interface WorkspaceContextMenuState extends InventoryContextMenuRequest {
   readonly returnFocusTo: HTMLElement | null;
@@ -139,8 +131,6 @@ function mapFacetOptions(
     LucideRotateCw,
     LucideFilter,
     LucideAlertCircle,
-    LucideVolume2,
-    LucideVolumeX,
   ],
   templateUrl: './inventory-desktop-workspace.html',
   host: {
@@ -155,7 +145,7 @@ export class InventoryDesktopWorkspace {
   readonly sessionId = input<string | null>(null);
 
   readonly store = inject(InventoryWorkspaceStore);
-  protected readonly scanAudio = inject(ScanAudioFeedbackService);
+  private readonly scanAudio = inject(ScanAudioFeedbackService);
   private readonly toast = inject(ToastService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -302,49 +292,6 @@ export class InventoryDesktopWorkspace {
   readonly scannerOptions = computed(() =>
     mapFacetOptions(this.store.feedFacets().scanners, this.queryState().scanner, 'alpha'),
   );
-
-  readonly activeFilterChips = computed<FilterChip[]>(() => {
-    const s = this.queryState();
-    const chips: FilterChip[] = [];
-
-    if (s.tab === 'reconciliation' && s.status !== 'all') {
-      const label = REC_STATUS_OPTIONS.find((o) => o.value === s.status)?.label ?? s.status;
-      chips.push({ id: `st:${s.status}`, label, remove: () => this.selectSidebarRadio('all') });
-    }
-
-    if (s.tab === 'feed' && s.outcome !== 'all') {
-      const label = FEED_OUTCOME_OPTIONS.find((o) => o.value === s.outcome)?.label ?? s.outcome;
-      chips.push({ id: `oc:${s.outcome}`, label, remove: () => this.selectSidebarRadio('all') });
-    }
-
-    if (s.tab === 'feed') {
-      for (const sc of s.scanner) {
-        chips.push({
-          id: `sc:${sc}`,
-          label: `Сканував: ${sc}`,
-          remove: () => this.setScanners(s.scanner.filter((v) => v !== sc)),
-        });
-      }
-    }
-
-    for (const m of s.mvo) {
-      chips.push({
-        id: `mvo:${m}`,
-        label: m,
-        remove: () => this.setMvos(s.mvo.filter((v) => v !== m)),
-      });
-    }
-
-    for (const sub of s.subaccount) {
-      chips.push({
-        id: `sub:${sub}`,
-        label: `Рах. ${sub}`,
-        remove: () => this.setSubaccounts(s.subaccount.filter((v) => v !== sub)),
-      });
-    }
-
-    return chips;
-  });
 
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((paramMap) => {

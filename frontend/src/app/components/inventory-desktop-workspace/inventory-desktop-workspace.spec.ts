@@ -142,14 +142,18 @@ describe('InventoryDesktopWorkspace', () => {
       expect.objectContaining({ search: 'ThinkPad', page: 1 }),
     );
 
-    // Filter by status shows active chip and resets via Скинути
+    // Filter by status updates active filter count (without a separate active-chips block) and resets via Скинути все
     el.querySelector<HTMLButtonElement>('[data-radio-option="missing"]')!.click();
     fixture.detectChanges();
-    expect(el.querySelector('[data-active-filter-chips]')?.textContent).toContain('Не знайдено');
-
-    el.querySelector<HTMLButtonElement>('[data-clear-chips-btn]')!.click();
-    fixture.detectChanges();
+    expect(fixture.componentInstance.activeFilterCount()).toBe(1);
     expect(el.querySelector('[data-active-filter-chips]')).toBeNull();
+
+    const resetBtn = Array.from(el.querySelectorAll<HTMLButtonElement>('app-filter-sidebar button'))
+      .find((btn) => btn.textContent?.trim() === 'Скинути все');
+    expect(resetBtn).toBeDefined();
+    resetBtn!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.activeFilterCount()).toBe(0);
   });
 
   it('lazily caches tags per row and clears cache on manual refresh or session switch', () => {
@@ -883,24 +887,14 @@ describe('InventoryDesktopWorkspace', () => {
     ]);
   });
 
-  it('toggles ScanAudioFeedbackService from the desktop toolbar mute button and unlocks audio when opening scan modal', () => {
+  it('omits the mute button from the desktop toolbar while still unlocking audio when opening scan modal', () => {
     const { fixture, component } = setup();
     const scanAudio = TestBed.inject(ScanAudioFeedbackService);
     const unlockSpy = vi.spyOn(scanAudio, 'unlock').mockImplementation(() => undefined);
     const el = fixture.nativeElement as HTMLElement;
 
-    const muteBtn = el.querySelector<HTMLButtonElement>('[data-desktop-audio-mute-btn]')!;
-    expect(muteBtn).not.toBeNull();
-    const initialMuted = scanAudio.muted();
-    expect(muteBtn.getAttribute('aria-pressed')).toBe(String(initialMuted));
+    expect(el.querySelector('[data-desktop-audio-mute-btn]')).toBeNull();
 
-    muteBtn.click();
-    fixture.detectChanges();
-    expect(scanAudio.muted()).toBe(!initialMuted);
-    expect(muteBtn.getAttribute('aria-pressed')).toBe(String(!initialMuted));
-
-    scanAudio.setMuted(false);
-    unlockSpy.mockClear();
     component.openScanModal();
     expect(unlockSpy).toHaveBeenCalledTimes(1);
   });
