@@ -34,7 +34,7 @@ let nextMultiSelectId = 0;
           (mousedown)="$event.preventDefault()"
           [attr.for]="inputId"
           [class]="
-            optionalHint()
+            labelVariant() === 'form' || optionalHint()
               ? 'text-xs font-semibold text-[#171717]'
               : 'text-xs font-semibold uppercase tracking-wider text-[#525252]'
           "
@@ -149,6 +149,7 @@ let nextMultiSelectId = 0;
 })
 export class MultiSelect {
   readonly label = input.required<string>();
+  readonly labelVariant = input<'sidebar' | 'form'>('sidebar');
   readonly optionalHint = input<string>('');
   readonly placeholder = input<string>('Пошук…');
   readonly options = input.required<readonly MultiSelectOption[]>();

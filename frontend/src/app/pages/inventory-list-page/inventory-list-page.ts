@@ -965,6 +965,20 @@ export class InventoryListPage {
     }
   }
 
+  onCreateBodyFocusIn(event: FocusEvent): void {
+    if (typeof window === 'undefined' || window.innerWidth >= 768) {
+      return;
+    }
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      target.matches('input, select, textarea') &&
+      typeof target.scrollIntoView === 'function'
+    ) {
+      target.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
   onTitleChange(value: string): void {
     if (this.submitting()) {
       return;
