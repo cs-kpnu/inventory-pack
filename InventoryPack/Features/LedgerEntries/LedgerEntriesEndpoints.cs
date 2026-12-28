@@ -22,12 +22,12 @@ public static class LedgerEntriesEndpoints
         app.MapGet("/api/mvos", GetMvosAsync)
             .RequireAuthorization()
             .WithTags("LedgerEntries")
-            .WithSummary("Get distinct MVOs with ledger entry counts");
+            .WithSummary("Get distinct MVOs with optional search, status, and subaccount cross-filters");
 
         app.MapGet("/api/subaccounts", GetSubaccountsAsync)
             .RequireAuthorization()
             .WithTags("LedgerEntries")
-            .WithSummary("Get distinct subaccounts with optional MVO filter");
+            .WithSummary("Get distinct subaccounts with optional MVO, search, and status cross-filters");
     }
 
     internal static async Task<IResult> GetPagedAsync(
@@ -87,26 +87,47 @@ public static class LedgerEntriesEndpoints
         return Results.Ok(response);
     }
 
-    private static async Task<IResult> GetMvosAsync(
+    internal static async Task<IResult> GetMvosAsync(
+        string? search,
+        string? status,
+        [FromQuery] string[]? subaccount,
         GetMvosHandler handler,
         CancellationToken ct)
     {
-        var mvos = await handler.HandleAsync(ct);
+        if (!TryParseStatus(status, out var filterStatus))
+        {
+            return Results.BadRequest("Status must be 'all' or one of: unregistered, partial, registered.");
+        }
+
+        var normalizedSubaccounts = LedgerEntryFilterExtensions.NormalizeValues(subaccount);
+        if (normalizedSubaccounts.Count > MaxFilterValues)
+        {
+            return Results.BadRequest($"At most {MaxFilterValues} distinct filter values are allowed per parameter.");
+        }
+
+        var mvos = await handler.HandleAsync(search, filterStatus, normalizedSubaccounts, ct);
         return Results.Ok(mvos);
     }
 
     internal static async Task<IResult> GetSubaccountsAsync(
         [FromQuery] string[]? mvo,
+        string? search,
+        string? status,
         GetSubaccountsHandler handler,
         CancellationToken ct)
     {
+        if (!TryParseStatus(status, out var filterStatus))
+        {
+            return Results.BadRequest("Status must be 'all' or one of: unregistered, partial, registered.");
+        }
+
         var normalizedMvos = LedgerEntryFilterExtensions.NormalizeValues(mvo);
         if (normalizedMvos.Count > MaxFilterValues)
         {
             return Results.BadRequest($"At most {MaxFilterValues} distinct filter values are allowed per parameter.");
         }
 
-        var subaccounts = await handler.HandleAsync(normalizedMvos, ct);
+        var subaccounts = await handler.HandleAsync(normalizedMvos, search, filterStatus, ct);
         return Results.Ok(subaccounts);
     }
 

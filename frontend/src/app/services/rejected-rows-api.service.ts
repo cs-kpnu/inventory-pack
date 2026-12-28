@@ -30,6 +30,18 @@ export interface ConflictingCodeGroupsQueryParams {
   subaccount?: readonly string[];
 }
 
+export interface RejectedRowMvoFacetQuery {
+  search?: string;
+  reason?: RejectionReasonFilter;
+  subaccount?: readonly string[];
+}
+
+export interface RejectedRowSubaccountFacetQuery {
+  mvo?: readonly string[];
+  search?: string;
+  reason?: RejectionReasonFilter;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -111,17 +123,57 @@ export class RejectedRowsApiService {
     return this.http.get<ConflictingCodeGroupListResponse>(`${this.baseUrl}/conflicts`, { params });
   }
 
-  getMvos(): Observable<RejectedRowMvoSummaryDto[]> {
-    return this.http.get<RejectedRowMvoSummaryDto[]>(`${this.baseUrl}/mvos`);
+  getMvos(filters?: RejectedRowMvoFacetQuery): Observable<RejectedRowMvoSummaryDto[]> {
+    let params = new HttpParams();
+
+    const trimmedSearch = filters?.search?.trim();
+    if (trimmedSearch) {
+      params = params.set('search', trimmedSearch);
+    }
+
+    if (filters?.reason && filters.reason !== 'all') {
+      params = params.set('reason', filters.reason);
+    }
+
+    if (filters?.subaccount) {
+      for (const value of filters.subaccount) {
+        const trimmed = value.trim();
+        if (trimmed) {
+          params = params.append('subaccount', trimmed);
+        }
+      }
+    }
+
+    return this.http.get<RejectedRowMvoSummaryDto[]>(`${this.baseUrl}/mvos`, { params });
   }
 
-  getSubaccounts(mvo?: readonly string[]): Observable<RejectedRowSubaccountSummaryDto[]> {
+  getSubaccounts(
+    mvoOrFilters?: readonly string[] | RejectedRowSubaccountFacetQuery,
+  ): Observable<RejectedRowSubaccountSummaryDto[]> {
     let params = new HttpParams();
-    if (mvo) {
-      for (const value of mvo) {
+    if (isStringArray(mvoOrFilters)) {
+      for (const value of mvoOrFilters) {
         const trimmed = value.trim();
         if (trimmed) {
           params = params.append('mvo', trimmed);
+        }
+      }
+    } else if (mvoOrFilters) {
+      const trimmedSearch = mvoOrFilters.search?.trim();
+      if (trimmedSearch) {
+        params = params.set('search', trimmedSearch);
+      }
+
+      if (mvoOrFilters.reason && mvoOrFilters.reason !== 'all') {
+        params = params.set('reason', mvoOrFilters.reason);
+      }
+
+      if (mvoOrFilters.mvo) {
+        for (const value of mvoOrFilters.mvo) {
+          const trimmed = value.trim();
+          if (trimmed) {
+            params = params.append('mvo', trimmed);
+          }
         }
       }
     }
@@ -129,4 +181,8 @@ export class RejectedRowsApiService {
       params,
     });
   }
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value);
 }

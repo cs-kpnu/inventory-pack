@@ -1,5 +1,6 @@
 using System.Globalization;
 using InventoryPack.Data;
+using InventoryPack.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace InventoryPack.Features.RejectedRows.Handlers;
@@ -9,16 +10,23 @@ public class GetRejectedRowSubaccountsHandler(AppDbContext db)
     private static readonly StringComparer UkrainianComparer =
         StringComparer.Create(CultureInfo.GetCultureInfo("uk-UA"), ignoreCase: true);
 
+    public Task<IReadOnlyList<RejectedRowSubaccountSummaryDto>> HandleAsync(
+        IReadOnlyList<string>? mvos,
+        CancellationToken ct) =>
+        HandleAsync(mvos: mvos, search: null, reason: null, ct: ct);
+
     public async Task<IReadOnlyList<RejectedRowSubaccountSummaryDto>> HandleAsync(
         IReadOnlyList<string>? mvos = null,
+        string? search = null,
+        RejectionReason? reason = null,
         CancellationToken ct = default)
     {
         var normalizedMvos = RejectedRowFilterExtensions.NormalizeValues(mvos);
 
-        var query = db.RejectedRows
-            .AsNoTracking()
-            .Where(r => r.Subaccount != null && r.Subaccount.Trim() != "")
-            .WhereEqualsAnyIgnoreCase(r => r.Mvo, normalizedMvos, checkNotNull: true);
+        var query = RejectedRowQueryHelper
+            .BuildBaseQuery(db, search, normalizedMvos, [])
+            .Where(r => r.Subaccount != null && r.Subaccount.Trim() != "");
+        query = RejectedRowQueryHelper.FilterByReason(query, reason);
 
         var groupedRaw = await query
             .GroupBy(r => r.Subaccount!)

@@ -22,6 +22,18 @@ export interface LedgerQueryParams {
   sortDir?: SortDirection;
 }
 
+export interface LedgerMvoFacetQuery {
+  search?: string;
+  status?: StatusFilter;
+  subaccount?: readonly string[];
+}
+
+export interface LedgerSubaccountFacetQuery {
+  mvo?: readonly string[];
+  search?: string;
+  status?: StatusFilter;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -74,25 +86,69 @@ export class LedgerApiService {
     return this.http.get<LedgerEntryDetailDto>(`${this.baseUrl}/${id}`);
   }
 
-  getMvos(): Observable<MvoSummaryDto[]> {
-    return this.http.get<MvoSummaryDto[]>('/api/mvos');
+  getMvos(filters?: LedgerMvoFacetQuery): Observable<MvoSummaryDto[]> {
+    let params = new HttpParams();
+
+    const trimmedSearch = filters?.search?.trim();
+    if (trimmedSearch) {
+      params = params.set('search', trimmedSearch);
+    }
+
+    if (filters?.status && filters.status !== 'all') {
+      params = params.set('status', filters.status);
+    }
+
+    if (filters?.subaccount) {
+      for (const value of filters.subaccount) {
+        const trimmed = value.trim();
+        if (trimmed) {
+          params = params.append('subaccount', trimmed);
+        }
+      }
+    }
+
+    return this.http.get<MvoSummaryDto[]>('/api/mvos', { params });
   }
 
-  getSubaccounts(mvo?: string | readonly string[]): Observable<SubaccountSummaryDto[]> {
+  getSubaccounts(
+    mvoOrFilters?: string | readonly string[] | LedgerSubaccountFacetQuery,
+  ): Observable<SubaccountSummaryDto[]> {
     let params = new HttpParams();
-    if (typeof mvo === 'string') {
-      const trimmed = mvo.trim();
+    if (typeof mvoOrFilters === 'string') {
+      const trimmed = mvoOrFilters.trim();
       if (trimmed) {
         params = params.set('mvo', trimmed);
       }
-    } else if (Array.isArray(mvo)) {
-      for (const value of mvo) {
+    } else if (isStringArray(mvoOrFilters)) {
+      for (const value of mvoOrFilters) {
         const trimmed = value.trim();
         if (trimmed) {
           params = params.append('mvo', trimmed);
         }
       }
+    } else if (mvoOrFilters) {
+      const trimmedSearch = mvoOrFilters.search?.trim();
+      if (trimmedSearch) {
+        params = params.set('search', trimmedSearch);
+      }
+
+      if (mvoOrFilters.status && mvoOrFilters.status !== 'all') {
+        params = params.set('status', mvoOrFilters.status);
+      }
+
+      if (mvoOrFilters.mvo) {
+        for (const value of mvoOrFilters.mvo) {
+          const trimmed = value.trim();
+          if (trimmed) {
+            params = params.append('mvo', trimmed);
+          }
+        }
+      }
     }
     return this.http.get<SubaccountSummaryDto[]>('/api/subaccounts', { params });
   }
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value);
 }

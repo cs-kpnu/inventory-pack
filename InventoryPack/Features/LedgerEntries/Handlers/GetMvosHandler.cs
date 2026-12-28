@@ -9,25 +9,49 @@ public class GetMvosHandler(AppDbContext db)
     private static readonly StringComparer UkrainianComparer =
         StringComparer.Create(CultureInfo.GetCultureInfo("uk-UA"), ignoreCase: true);
 
-    public async Task<IReadOnlyList<MvoSummaryDto>> HandleAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<MvoSummaryDto>> HandleAsync(CancellationToken ct) =>
+        HandleAsync(search: null, status: null, subaccounts: null, ct: ct);
+
+    public async Task<IReadOnlyList<MvoSummaryDto>> HandleAsync(
+        string? search = null,
+        LedgerEntryStatus? status = null,
+        IReadOnlyList<string>? subaccounts = null,
+        CancellationToken ct = default)
     {
-        var rawMvos = await db.LedgerEntries
+        var normalizedSubaccounts = LedgerEntryFilterExtensions.NormalizeValues(subaccounts);
+
+        var query = db.LedgerEntries
             .AsNoTracking()
             .Where(e => e.Mvo != null && e.Mvo.Trim() != "")
-            .Select(e => e.Mvo!)
+            .FilterBySearch(search)
+            .WhereEqualsAnyIgnoreCase(e => e.Subaccount, normalizedSubaccounts)
+            .FilterByStatus(status);
+
+        var groupedRaw = await query
+            .GroupBy(e => e.Mvo!)
+            .Select(g => new
+            {
+                Value = g.Key,
+                Count = g.Count()
+            })
             .ToListAsync(ct);
 
-        return rawMvos
-            .Select(MvoNormalizer.Normalize)
-            .OfType<string>()
-            .GroupBy(mvo => mvo, StringComparer.OrdinalIgnoreCase)
+        return groupedRaw
+            .Select(x => (Normalized: MvoNormalizer.Normalize(x.Value), x.Count))
+            .Where(x => x.Normalized is not null)
+            .GroupBy(x => x.Normalized!, StringComparer.OrdinalIgnoreCase)
             .Select(group => new MvoSummaryDto(
                 Mvo: group
-                    .GroupBy(v => v, StringComparer.Ordinal)
-                    .OrderByDescending(v => v.Count())
-                    .ThenBy(v => v.Key, StringComparer.Ordinal)
-                    .First().Key,
-                LedgerEntryCount: group.Count()))
+                    .GroupBy(v => v.Normalized!, StringComparer.Ordinal)
+                    .Select(variant => new
+                    {
+                        Value = variant.Key,
+                        Count = variant.Sum(x => x.Count)
+                    })
+                    .OrderByDescending(v => v.Count)
+                    .ThenBy(v => v.Value, StringComparer.Ordinal)
+                    .First().Value,
+                LedgerEntryCount: group.Sum(x => x.Count)))
             .OrderBy(item => item.Mvo, UkrainianComparer)
             .ThenBy(item => item.Mvo, StringComparer.Ordinal)
             .ToList();

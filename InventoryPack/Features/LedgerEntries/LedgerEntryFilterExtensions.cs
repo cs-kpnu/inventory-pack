@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Reflection;
 using InventoryPack.Data;
+using InventoryPack.Data.Entities;
 
 namespace InventoryPack.Features.LedgerEntries;
 
@@ -75,6 +76,55 @@ internal static class LedgerEntryFilterExtensions
 
         return query.Where(Expression.Lambda<Func<T, bool>>(combined, parameter));
     }
+
+    public static IQueryable<LedgerEntry> FilterBySearch(this IQueryable<LedgerEntry> query, string? search)
+    {
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            return query;
+        }
+
+        var term = search.Trim();
+
+        return query.Where(e =>
+            SqliteCustomFunctions.ContainsIgnoreCase(e.Name, term) ||
+            (e.Mvo != null && SqliteCustomFunctions.ContainsIgnoreCase(e.Mvo, term)) ||
+            SqliteCustomFunctions.ContainsIgnoreCase(e.Subaccount, term) ||
+            e.Codes.Any(c => SqliteCustomFunctions.ContainsIgnoreCase(c.CodeGroup.Code, term)));
+    }
+
+    public static IQueryable<LedgerEntry> FilterByStatus(
+        this IQueryable<LedgerEntry> query,
+        LedgerEntryStatus? status) =>
+        status switch
+        {
+            LedgerEntryStatus.Registered => FilterRegistered(query),
+            LedgerEntryStatus.Partial => FilterPartial(query),
+            LedgerEntryStatus.Unregistered => FilterUnregistered(query),
+            null => query,
+            _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
+        };
+
+    private static IQueryable<LedgerEntry> FilterRegistered(IQueryable<LedgerEntry> query) =>
+        query.Where(e =>
+            e.Mvo != null && e.Mvo.Trim() != "" &&
+            e.Codes.Any() &&
+            e.Codes.All(c => c.CodeGroup.Assets.Any(a =>
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))));
+
+    private static IQueryable<LedgerEntry> FilterPartial(IQueryable<LedgerEntry> query) =>
+        query.Where(e =>
+            e.Mvo != null && e.Mvo.Trim() != "" &&
+            e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))) &&
+            e.Codes.Any(c => !c.CodeGroup.Assets.Any(a =>
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))));
+
+    private static IQueryable<LedgerEntry> FilterUnregistered(IQueryable<LedgerEntry> query) =>
+        query.Where(e =>
+            e.Mvo == null || e.Mvo.Trim() == "" ||
+            !e.Codes.Any(c => c.CodeGroup.Assets.Any(a =>
+                SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))));
 
     private static Expression BuildBalancedOr(Expression[] predicates, int start, int end)
     {

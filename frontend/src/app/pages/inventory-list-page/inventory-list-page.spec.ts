@@ -1722,4 +1722,88 @@ describe('InventoryListPage', () => {
       'Знайдено 6 із 5 зареєстрованих QR-міток',
     );
   });
+
+  it('cross-filters sidebar MVO and subaccount facets disjunctively against all other active filters', () => {
+    const openIvanchuk: InventorySessionSummaryDto = {
+      ...sampleSession,
+      id: 'sess-open-ivanchuk',
+      title: 'Аудиторія 301',
+      status: 'Open',
+      scopeMvo: 'Іванчук М.І.',
+      scopeMvos: ['Іванчук М.І.'],
+      scopeSubaccount: '1014',
+      scopeSubaccounts: ['1014'],
+    };
+    const openKosinov: InventorySessionSummaryDto = {
+      ...sampleSession,
+      id: 'sess-open-kosinov',
+      title: 'Аудиторія 302',
+      status: 'Open',
+      scopeMvo: 'Косінов С.В.',
+      scopeMvos: ['Косінов С.В.'],
+      scopeSubaccount: '1113',
+      scopeSubaccounts: ['1113'],
+    };
+    const completedPetrenko: InventorySessionSummaryDto = {
+      ...completedSession,
+      id: 'sess-done-petrenko',
+      title: 'Архів 101',
+      status: 'Completed',
+      scopeMvo: 'Петренко О.В.',
+      scopeMvos: ['Петренко О.В.'],
+      scopeSubaccount: '1016',
+      scopeSubaccounts: ['1016'],
+    };
+
+    const { fixture, component } = setup({
+      sessions: [openIvanchuk, openKosinov, completedPetrenko],
+    });
+
+    // Filtering by status=Open hides Петренко О.В. and 1016 (which only belong to Completed)
+    component.setStatusFilter('Open');
+    fixture.detectChanges();
+    expect(component.filterMvoOptions()).toEqual([
+      { value: 'Іванчук М.І.', label: 'Іванчук М.І.', count: 1 },
+      { value: 'Косінов С.В.', label: 'Косінов С.В.', count: 1 },
+    ]);
+    expect(component.filterSubaccountOptions()).toEqual([
+      { value: '1014', label: '1014', count: 1 },
+      { value: '1113', label: '1113', count: 1 },
+    ]);
+
+    // Selecting MVO=Іванчук keeps sibling MVO Косінов visible (disjunctive),
+    // while narrowing subaccounts to only 1014
+    component.setMvoFilter(['Іванчук М.І.']);
+    fixture.detectChanges();
+    expect(component.filterMvoOptions()).toEqual([
+      { value: 'Іванчук М.І.', label: 'Іванчук М.І.', count: 1 },
+      { value: 'Косінов С.В.', label: 'Косінов С.В.', count: 1 },
+    ]);
+    expect(component.filterSubaccountOptions()).toEqual([
+      { value: '1014', label: '1014', count: 1 },
+    ]);
+
+    // Selecting subaccount=1113 while MVO=Іванчук is selected narrows MVOs to Косінов (1)
+    // and keeps currently selected Іванчук visible with count 0 so the user can clear it
+    component.setSubaccountFilter(['1113']);
+    fixture.detectChanges();
+    expect(component.filterMvoOptions()).toEqual([
+      { value: 'Іванчук М.І.', label: 'Іванчук М.І.', count: 0 },
+      { value: 'Косінов С.В.', label: 'Косінов С.В.', count: 1 },
+    ]);
+    expect(component.filterSubaccountOptions()).toEqual([
+      { value: '1014', label: '1014', count: 1 },
+      { value: '1113', label: '1113', count: 0 },
+    ]);
+
+    // Search narrows both facets while keeping selected values visible with count 0
+    component.setSubaccountFilter([]);
+    component.setSearchQuery('302');
+    fixture.detectChanges();
+    expect(component.filterMvoOptions()).toEqual([
+      { value: 'Іванчук М.І.', label: 'Іванчук М.І.', count: 0 },
+      { value: 'Косінов С.В.', label: 'Косінов С.В.', count: 1 },
+    ]);
+    expect(component.filterSubaccountOptions()).toEqual([]);
+  });
 });
