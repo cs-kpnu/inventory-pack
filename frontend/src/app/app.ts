@@ -28,6 +28,7 @@ import { AssetImportService } from './services/asset-import.service';
 import { AssetRegistrationService } from './services/asset-registration.service';
 import { AuthService } from './services/auth.service';
 import { MobileChromeService } from './services/mobile-chrome.service';
+import { PwaUpdateService } from './services/pwa-update.service';
 import { ToastService } from './services/toast.service';
 import { BrandLogo } from './components/brand-logo/brand-logo';
 import { ExcelImportModal } from './components/excel-import-modal/excel-import-modal';
@@ -57,6 +58,7 @@ export class App {
   readonly authService = inject(AuthService);
   readonly assetImportService = inject(AssetImportService);
   readonly mobileChrome = inject(MobileChromeService);
+  private readonly pwaUpdate = inject(PwaUpdateService);
   private readonly toastService = inject(ToastService);
   private readonly registrationService = inject(AssetRegistrationService);
   private readonly currentUserId = computed(() => this.authService.currentUser()?.id ?? null);

@@ -1806,4 +1806,32 @@ describe('InventoryListPage', () => {
     ]);
     expect(component.filterSubaccountOptions()).toEqual([]);
   });
+
+  it('cross-filters MVOs when subaccounts change in the create session modal and preserves selected MVOs with count 0', () => {
+    const { component, spies } = setup({
+      mvos: [
+        { mvo: 'Іванчук М.І.', ledgerEntryCount: 5 },
+        { mvo: 'Косінов С.В.', ledgerEntryCount: 3 },
+      ],
+      subaccountsByKey: {
+        '': [
+          { subaccount: '1014', ledgerEntryCount: 5 },
+          { subaccount: '1113', ledgerEntryCount: 3 },
+        ],
+      },
+    });
+
+    component.openCreateModal();
+    expect(spies.getMvos).toHaveBeenLastCalledWith(undefined);
+
+    component.onModalMvosChange(['Іванчук М.І.']);
+    spies.getMvos.mockReturnValueOnce(of([{ mvo: 'Косінов С.В.', ledgerEntryCount: 3 }]));
+    component.onModalSubaccountsChange(['1113']);
+
+    expect(spies.getMvos).toHaveBeenLastCalledWith({ subaccount: ['1113'] });
+    expect(component.modalMvoOptions()).toEqual([
+      { value: 'Іванчук М.І.', label: 'Іванчук М.І.', count: 0 },
+      { value: 'Косінов С.В.', label: 'Косінов С.В.', count: 3 },
+    ]);
+  });
 });

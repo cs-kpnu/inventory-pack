@@ -118,17 +118,6 @@ public sealed class GetInventorySessionScansHandler(AppDbContext db)
             OutOfScopeScans: totalOutOfScopeScans,
             TotalScans: allScans.Count);
 
-        var facets = new InventoryScanFeedFacetsDto(
-            Scanners: InventoryScopeEvaluator.BuildFacetOptions(
-                allScans.Select(s => s.ScannedByName),
-                InventoryScopeEvaluator.UkrainianComparer),
-            Mvos: InventoryScopeEvaluator.BuildFacetOptions(
-                allScans.Select(s => s.ActualMvo),
-                InventoryScopeEvaluator.UkrainianComparer),
-            Subaccounts: InventoryScopeEvaluator.BuildFacetOptions(
-                allScans.Select(s => s.Subaccount),
-                StringComparer.OrdinalIgnoreCase));
-
         var searchTerm = string.IsNullOrWhiteSpace(request.Search) ? null : request.Search.Trim();
         var scannerFilters = InventoryScope.NormalizeList(request.Scanners);
         var mvoFilters = InventoryScope.NormalizeList(request.Mvos);
@@ -145,28 +134,50 @@ public sealed class GetInventorySessionScansHandler(AppDbContext db)
             : null;
 
         List<EvaluatedScan> baseFiltered = [];
+        List<string?> scannerFacetValues = [];
+        List<string?> mvoFacetValues = [];
+        List<string?> subaccountFacetValues = [];
         var filteredMatched = 0;
         var filteredOutOfScope = 0;
 
         foreach (var scan in allScans)
         {
-            if (scannerFilterSet is not null && !scannerFilterSet.Contains(scan.ScannedByName))
-            {
-                continue;
-            }
-
-            if (mvoFilterSet is not null && (scan.ActualMvo is null || !mvoFilterSet.Contains(scan.ActualMvo)))
-            {
-                continue;
-            }
-
-            if (subaccountFilterSet is not null &&
-                (scan.Subaccount is null || !subaccountFilterSet.Contains(scan.Subaccount)))
-            {
-                continue;
-            }
-
             if (searchTerm is not null && !MatchesSearch(scan, searchTerm))
+            {
+                continue;
+            }
+
+            var matchesScanner = scannerFilterSet is null || scannerFilterSet.Contains(scan.ScannedByName);
+            var matchesMvo = mvoFilterSet is null ||
+                (scan.ActualMvo is not null && mvoFilterSet.Contains(scan.ActualMvo));
+            var matchesSubaccount = subaccountFilterSet is null ||
+                (scan.Subaccount is not null && subaccountFilterSet.Contains(scan.Subaccount));
+            var matchesOutcome = request.Outcome switch
+            {
+                InventoryScanFeedOutcomeFilter.Matched => scan.Outcome == ScanOutcome.Matched,
+                InventoryScanFeedOutcomeFilter.OutOfScope =>
+                    scan.Outcome is ScanOutcome.OutOfScopeMvo or ScanOutcome.OutOfScopeSubaccount,
+                null => true,
+                _ => throw new ArgumentOutOfRangeException(nameof(request), request.Outcome, null)
+            };
+
+            // Disjunctive faceting: each facet reflects all other active filters while excluding its own dimension.
+            if (matchesOutcome && matchesMvo && matchesSubaccount)
+            {
+                scannerFacetValues.Add(scan.ScannedByName);
+            }
+
+            if (matchesOutcome && matchesScanner && matchesSubaccount)
+            {
+                mvoFacetValues.Add(scan.ActualMvo);
+            }
+
+            if (matchesOutcome && matchesScanner && matchesMvo)
+            {
+                subaccountFacetValues.Add(scan.Subaccount);
+            }
+
+            if (!matchesScanner || !matchesMvo || !matchesSubaccount)
             {
                 continue;
             }
@@ -182,6 +193,17 @@ public sealed class GetInventorySessionScansHandler(AppDbContext db)
 
             baseFiltered.Add(scan);
         }
+
+        var facets = new InventoryScanFeedFacetsDto(
+            Scanners: InventoryScopeEvaluator.BuildFacetOptions(
+                scannerFacetValues,
+                InventoryScopeEvaluator.UkrainianComparer),
+            Mvos: InventoryScopeEvaluator.BuildFacetOptions(
+                mvoFacetValues,
+                InventoryScopeEvaluator.UkrainianComparer),
+            Subaccounts: InventoryScopeEvaluator.BuildFacetOptions(
+                subaccountFacetValues,
+                StringComparer.OrdinalIgnoreCase));
 
         var outcomeCounts = new InventoryScanOutcomeCountsDto(
             All: baseFiltered.Count,

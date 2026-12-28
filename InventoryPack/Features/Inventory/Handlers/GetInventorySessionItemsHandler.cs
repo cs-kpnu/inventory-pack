@@ -89,14 +89,6 @@ public sealed class GetInventorySessionItemsHandler(AppDbContext db)
             OutOfScopeScans: outOfScopeScans,
             TotalScans: rawScans.Count);
 
-        var facets = new InventoryReconciliationFacetsDto(
-            Mvos: InventoryScopeEvaluator.BuildFacetOptions(
-                inScopeEntries.Select(e => e.Mvo),
-                InventoryScopeEvaluator.UkrainianComparer),
-            Subaccounts: InventoryScopeEvaluator.BuildFacetOptions(
-                inScopeEntries.Select(e => e.Subaccount),
-                StringComparer.OrdinalIgnoreCase));
-
         var codesByEntryId = inScopeCodes.ToLookup(c => c.LedgerEntryId);
         var assetsByCodeGroupId = registeredAssets.ToLookup(a => a.CodeGroupId);
 
@@ -113,6 +105,8 @@ public sealed class GetInventorySessionItemsHandler(AppDbContext db)
             : null;
 
         List<ReconciliationRow> baseFiltered = [];
+        List<string?> mvoFacetValues = [];
+        List<string?> subaccountFacetValues = [];
         var missingCount = 0;
         var partialCount = 0;
         var foundCount = 0;
@@ -123,16 +117,10 @@ public sealed class GetInventorySessionItemsHandler(AppDbContext db)
             var normalizedMvo = MvoNormalizer.Normalize(entry.Mvo);
             var normalizedSubaccount = entry.Subaccount.Trim();
 
-            if (mvoFilterSet is not null && (normalizedMvo is null || !mvoFilterSet.Contains(normalizedMvo)))
-            {
-                continue;
-            }
-
-            if (subaccountFilterSet is not null &&
-                (normalizedSubaccount.Length == 0 || !subaccountFilterSet.Contains(normalizedSubaccount)))
-            {
-                continue;
-            }
+            var matchesMvo = mvoFilterSet is null ||
+                (normalizedMvo is not null && mvoFilterSet.Contains(normalizedMvo));
+            var matchesSubaccount = subaccountFilterSet is null ||
+                (normalizedSubaccount.Length > 0 && subaccountFilterSet.Contains(normalizedSubaccount));
 
             var orderedEntryCodes = codesByEntryId[entry.Id]
                 .OrderBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
@@ -183,6 +171,24 @@ public sealed class GetInventorySessionItemsHandler(AppDbContext db)
             }
 
             var status = ClassifyStatus(registeredTagCount, scannedTagCount);
+            var matchesStatus = request.Status is not { } reqStatus || status == reqStatus;
+
+            // Disjunctive faceting: each facet reflects all other active filters while excluding its own dimension.
+            if (matchesStatus && matchesSubaccount)
+            {
+                mvoFacetValues.Add(entry.Mvo);
+            }
+
+            if (matchesStatus && matchesMvo)
+            {
+                subaccountFacetValues.Add(entry.Subaccount);
+            }
+
+            if (!matchesMvo || !matchesSubaccount)
+            {
+                continue;
+            }
+
             switch (status)
             {
                 case InventoryReconciliationStatus.Missing:
@@ -214,6 +220,14 @@ public sealed class GetInventorySessionItemsHandler(AppDbContext db)
                 registeredTagCount > 0 ? (double)scannedTagCount / registeredTagCount : -1.0,
                 codeDtos));
         }
+
+        var facets = new InventoryReconciliationFacetsDto(
+            Mvos: InventoryScopeEvaluator.BuildFacetOptions(
+                mvoFacetValues,
+                InventoryScopeEvaluator.UkrainianComparer),
+            Subaccounts: InventoryScopeEvaluator.BuildFacetOptions(
+                subaccountFacetValues,
+                StringComparer.OrdinalIgnoreCase));
 
         var statusCounts = new InventoryReconciliationStatusCountsDto(
             All: baseFiltered.Count,

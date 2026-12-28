@@ -53,6 +53,7 @@ import { MultiSelect, MultiSelectOption } from '../multi-select/multi-select';
 import { TablePagination } from '../table-pagination/table-pagination';
 import { TableErrorState, TableSkeleton } from '../table-states/table-states';
 import { copyTextToClipboard } from '../../utils/clipboard.util';
+import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 import { getEnabledMenuItems, handleMenuNavKeydown } from '../../utils/menu-nav.util';
 import {
   areWorkspaceStatesEqual,
@@ -99,26 +100,16 @@ const FEED_OUTCOME_OPTIONS: readonly {
   { value: 'outofscope', label: 'Поза межами' },
 ];
 
-function mergeFacetOptions(
+function mapFacetOptions(
   facets: readonly InventoryFacetOptionDto[],
   selected: readonly string[],
+  sortMode: 'alpha' | 'numeric' = 'alpha',
 ): MultiSelectOption[] {
-  const seen = new Set<string>();
-  const out: MultiSelectOption[] = [];
-
-  for (const facet of facets) {
-    seen.add(facet.value.toLowerCase());
-    out.push({ value: facet.value, label: facet.value, count: facet.count });
-  }
-
-  for (const val of selected) {
-    if (!seen.has(val.toLowerCase())) {
-      seen.add(val.toLowerCase());
-      out.push({ value: val, label: val, count: 0 });
-    }
-  }
-
-  return out;
+  return mergeSelectedFacetOptions(
+    facets.map((facet) => ({ value: facet.value, label: facet.value, count: facet.count })),
+    selected,
+    sortMode,
+  );
 }
 
 @Component({
@@ -291,23 +282,25 @@ export class InventoryDesktopWorkspace {
   });
 
   readonly mvoOptions = computed(() =>
-    mergeFacetOptions(
+    mapFacetOptions(
       this.tab() === 'reconciliation' ? this.store.recFacets().mvos : this.store.feedFacets().mvos,
       this.queryState().mvo,
+      'alpha',
     ),
   );
 
   readonly subaccountOptions = computed(() =>
-    mergeFacetOptions(
+    mapFacetOptions(
       this.tab() === 'reconciliation'
         ? this.store.recFacets().subaccounts
         : this.store.feedFacets().subaccounts,
       this.queryState().subaccount,
+      'numeric',
     ),
   );
 
   readonly scannerOptions = computed(() =>
-    mergeFacetOptions(this.store.feedFacets().scanners, this.queryState().scanner),
+    mapFacetOptions(this.store.feedFacets().scanners, this.queryState().scanner, 'alpha'),
   );
 
   readonly activeFilterChips = computed<FilterChip[]>(() => {

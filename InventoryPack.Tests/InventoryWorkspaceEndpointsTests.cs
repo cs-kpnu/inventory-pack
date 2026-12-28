@@ -487,7 +487,9 @@ public sealed class InventoryWorkspaceEndpointsTests
         // Exact subaccount filter: "1014" must NOT match "1014/1".
         // Base filters (mvo = Косінов, subaccount = 1014) -> row1 (Found) + row3 (Unlabeled).
         // StatusCounts reflect base filters BEFORE status=Missing filter.
-        // Facets reflect ALL 5 in-scope rows of the session.
+        // Disjunctive facets:
+        // - Mvos reflect status=Missing + subaccount=1014 (excluding mvo) -> none (row2 is 1014/1, row4 is 1113).
+        // - Subaccounts reflect status=Missing + mvo=Косінов (excluding subaccount) -> row2 ("1014/1": 1).
         var filtered = await handler.HandleAsync(
             session.Id,
             new InventoryReconciliationListQuery(
@@ -499,9 +501,12 @@ public sealed class InventoryWorkspaceEndpointsTests
         Assert.Empty(filtered.Items);
         Assert.Equal(0, filtered.TotalCount);
         Assert.Equal(new InventoryReconciliationStatusCountsDto(All: 2, Missing: 0, Partial: 0, Found: 1, Unlabeled: 1), filtered.StatusCounts);
+        Assert.Empty(filtered.Facets.Mvos);
+        Assert.Equal([new InventoryFacetOptionDto("1014/1", 1)], filtered.Facets.Subaccounts);
 
         // Combining Search + Status: StatusCounts reflect the Search-filtered base set BEFORE applying Status.
         // Search "косінов" matches row1 (Found), row2 (Missing), row3 (Unlabeled) => All=3, Missing=1, Found=1, Unlabeled=1.
+        // Disjunctive facets with search="косінов" + status=Found -> only row1 (Косінов С.В., 1014).
         var searchWithStatus = await handler.HandleAsync(
             session.Id,
             new InventoryReconciliationListQuery(
@@ -511,23 +516,43 @@ public sealed class InventoryWorkspaceEndpointsTests
         Assert.Equal([row1.Id], searchWithStatus.Items.Select(i => i.LedgerEntryId).ToArray());
         Assert.Equal(1, searchWithStatus.TotalCount);
         Assert.Equal(new InventoryReconciliationStatusCountsDto(All: 3, Missing: 1, Partial: 0, Found: 1, Unlabeled: 1), searchWithStatus.StatusCounts);
-        Assert.Equal(2, searchWithStatus.Facets.Mvos.Count);
-        Assert.Equal(3, searchWithStatus.Facets.Subaccounts.Count);
+        Assert.Equal([new InventoryFacetOptionDto("Косінов С.В.", 1)], searchWithStatus.Facets.Mvos);
+        Assert.Equal([new InventoryFacetOptionDto("1014", 1)], searchWithStatus.Facets.Subaccounts);
 
-        // Facets: MVOs sorted uk-UA (Іванчук before Косінов, canonical casing "Косінов С.В." with count 3, null excluded).
+        // Unfiltered facets: MVOs sorted uk-UA (Іванчук before Косінов, canonical casing "Косінов С.В." with count 3, null excluded).
+        var unfiltered = await handler.HandleAsync(session.Id, new InventoryReconciliationListQuery());
+        Assert.NotNull(unfiltered);
         Assert.Equal(
             [
                 new InventoryFacetOptionDto("Іванчук М.І.", 1),
                 new InventoryFacetOptionDto("Косінов С.В.", 3)
             ],
-            filtered.Facets.Mvos);
+            unfiltered.Facets.Mvos);
         Assert.Equal(
             [
                 new InventoryFacetOptionDto("1014", 3),
                 new InventoryFacetOptionDto("1014/1", 1),
                 new InventoryFacetOptionDto("1113", 1)
             ],
-            filtered.Facets.Subaccounts);
+            unfiltered.Facets.Subaccounts);
+
+        // Disjunctive cross-filter with Status only (Missing -> row2 [косінов с.в., 1014/1] and row4 [Іванчук, 1113]).
+        var missingOnly = await handler.HandleAsync(
+            session.Id,
+            new InventoryReconciliationListQuery(Status: InventoryReconciliationStatus.Missing));
+        Assert.NotNull(missingOnly);
+        Assert.Equal(
+            [
+                new InventoryFacetOptionDto("Іванчук М.І.", 1),
+                new InventoryFacetOptionDto("косінов с.в.", 1)
+            ],
+            missingOnly.Facets.Mvos);
+        Assert.Equal(
+            [
+                new InventoryFacetOptionDto("1014/1", 1),
+                new InventoryFacetOptionDto("1113", 1)
+            ],
+            missingOnly.Facets.Subaccounts);
 
         // Pagination: page 1, page 2, and out-of-range page 5.
         var page1 = await handler.HandleAsync(session.Id, new InventoryReconciliationListQuery(SortBy: InventoryReconciliationSortBy.Name, Page: 1, PageSize: 2));
@@ -862,7 +887,11 @@ public sealed class InventoryWorkspaceEndpointsTests
         Assert.Equal([scanWrongMvo.Id, scanWrongSub.Id], outOfScopeOnly.Items.Select(i => i.ScanId).ToArray());
         Assert.Equal(new InventoryScanOutcomeCountsDto(All: 3, Matched: 1, OutOfScope: 2), outOfScopeOnly.OutcomeCounts);
 
-        // Base filters (scanner = Андрій Коваль) update OutcomeCounts (1 Matched + 1 OutOfScope) while Facets stay global across all 3 scans.
+        // Base filters (scanner = Андрій Коваль) update OutcomeCounts (1 Matched + 1 OutOfScope).
+        // Disjunctive facets with Outcome=Matched + Scanners=[Андрій Коваль]:
+        // - Scanners: Outcome=Matched only -> [Андрій Коваль: 1]
+        // - Mvos: Outcome=Matched + Scanners=[Андрій Коваль] -> [Іванчук М.І.: 1]
+        // - Subaccounts: Outcome=Matched + Scanners=[Андрій Коваль] -> [1014: 1]
         var byScanner = await handler.HandleAsync(
             session.Id,
             new InventoryScanFeedQuery(
@@ -872,11 +901,11 @@ public sealed class InventoryWorkspaceEndpointsTests
         Assert.Equal([scanMatched.Id], byScanner.Items.Select(i => i.ScanId).ToArray());
         Assert.Equal(1, byScanner.TotalCount);
         Assert.Equal(new InventoryScanOutcomeCountsDto(All: 2, Matched: 1, OutOfScope: 1), byScanner.OutcomeCounts);
-        Assert.Equal(2, byScanner.Facets.Scanners.Count);
-        Assert.Equal(2, byScanner.Facets.Mvos.Count);
-        Assert.Equal(2, byScanner.Facets.Subaccounts.Count);
+        Assert.Equal([new InventoryFacetOptionDto("Андрій Коваль", 1)], byScanner.Facets.Scanners);
+        Assert.Equal([new InventoryFacetOptionDto("Іванчук М.І.", 1)], byScanner.Facets.Mvos);
+        Assert.Equal([new InventoryFacetOptionDto("1014", 1)], byScanner.Facets.Subaccounts);
 
-        // Mvos and Subaccounts filters narrow Items + OutcomeCounts while keeping Facets session-wide.
+        // Disjunctive cross-filtering: MVO filter narrows Scanners & Subaccounts while keeping sibling MVOs selectable.
         var byMvo = await handler.HandleAsync(
             session.Id,
             new InventoryScanFeedQuery(Mvos: ["петренко о.в."]));
@@ -884,8 +913,9 @@ public sealed class InventoryWorkspaceEndpointsTests
         Assert.Equal([scanWrongMvo.Id], byMvo.Items.Select(i => i.ScanId).ToArray());
         Assert.Equal(1, byMvo.TotalCount);
         Assert.Equal(new InventoryScanOutcomeCountsDto(All: 1, Matched: 0, OutOfScope: 1), byMvo.OutcomeCounts);
+        Assert.Equal([new InventoryFacetOptionDto("beta@kpnu.edu.ua", 1)], byMvo.Facets.Scanners);
         Assert.Equal(2, byMvo.Facets.Mvos.Count);
-        Assert.Equal(2, byMvo.Facets.Subaccounts.Count);
+        Assert.Equal([new InventoryFacetOptionDto("1014", 1)], byMvo.Facets.Subaccounts);
 
         var bySubaccount = await handler.HandleAsync(
             session.Id,
@@ -894,6 +924,13 @@ public sealed class InventoryWorkspaceEndpointsTests
         Assert.Equal([scanWrongMvo.Id, scanMatched.Id], bySubaccount.Items.Select(i => i.ScanId).ToArray());
         Assert.Equal(2, bySubaccount.TotalCount);
         Assert.Equal(new InventoryScanOutcomeCountsDto(All: 2, Matched: 1, OutOfScope: 1), bySubaccount.OutcomeCounts);
+        Assert.Equal(2, bySubaccount.Facets.Scanners.Count);
+        Assert.Equal(
+            [
+                new InventoryFacetOptionDto("Іванчук М.І.", 1),
+                new InventoryFacetOptionDto("Петренко О.В.", 1)
+            ],
+            bySubaccount.Facets.Mvos);
         Assert.Equal(2, bySubaccount.Facets.Subaccounts.Count);
 
         var byMvoAndSubaccount = await handler.HandleAsync(

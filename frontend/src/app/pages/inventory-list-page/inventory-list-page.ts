@@ -455,19 +455,27 @@ export class InventoryListPage {
   });
 
   readonly modalMvoOptions = computed<MultiSelectOption[]>(() =>
-    this.mvos().map((item) => ({
-      value: item.mvo,
-      label: item.mvo,
-      count: item.ledgerEntryCount,
-    })),
+    mergeSelectedFacetOptions(
+      this.mvos().map((item) => ({
+        value: item.mvo,
+        label: item.mvo,
+        count: item.ledgerEntryCount,
+      })),
+      this.modalSelectedMvos(),
+      'alpha',
+    ),
   );
 
   readonly modalSubaccountOptions = computed<MultiSelectOption[]>(() =>
-    this.subaccounts().map((item) => ({
-      value: item.subaccount,
-      label: item.subaccount,
-      count: item.ledgerEntryCount,
-    })),
+    mergeSelectedFacetOptions(
+      this.subaccounts().map((item) => ({
+        value: item.subaccount,
+        label: item.subaccount,
+        count: item.ledgerEntryCount,
+      })),
+      this.modalSelectedSubaccounts(),
+      'numeric',
+    ),
   );
 
   readonly canSubmit = computed(() => {
@@ -497,7 +505,7 @@ export class InventoryListPage {
       .subscribe(() => {
         this.loadSessions();
         if (this.createModalOpen()) {
-          this.loadMvos();
+          this.loadMvos(this.modalSelectedSubaccounts());
           this.loadSubaccounts(this.modalSelectedMvos());
         }
       });
@@ -798,15 +806,15 @@ export class InventoryListPage {
       { injector: this.injector },
     );
 
-    this.loadMvos();
+    this.loadMvos([]);
     this.loadSubaccounts([]);
   }
 
-  private loadMvos(): void {
+  private loadMvos(subaccounts: readonly string[] = []): void {
     this.mvosRequestSub?.unsubscribe();
     this.mvosLoading.set(true);
     this.mvosRequestSub = this.ledgerApi
-      .getMvos()
+      .getMvos(subaccounts.length > 0 ? { subaccount: subaccounts } : undefined)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (list) => {
@@ -844,6 +852,7 @@ export class InventoryListPage {
           const filtered = current.filter((item) => available.has(item.toLowerCase()));
           if (filtered.length !== current.length) {
             this.modalSelectedSubaccounts.set(filtered);
+            this.loadMvos(filtered);
           }
         },
         error: (err: unknown) => {
@@ -851,6 +860,7 @@ export class InventoryListPage {
           this.subaccountsLoading.set(false);
           if (mvos.length > 0 && this.modalSelectedSubaccounts().length > 0) {
             this.modalSelectedSubaccounts.set([]);
+            this.loadMvos([]);
           }
           if (err instanceof HttpErrorResponse && err.status === 401) {
             return;
@@ -969,8 +979,10 @@ export class InventoryListPage {
     if (this.submitting()) {
       return;
     }
-    this.modalSelectedSubaccounts.set(normalizeList(values));
+    const normalized = normalizeList(values);
+    this.modalSelectedSubaccounts.set(normalized);
     this.formError.set(null);
+    this.loadMvos(normalized);
   }
 
   submitCreateSession(event: Event): void {
