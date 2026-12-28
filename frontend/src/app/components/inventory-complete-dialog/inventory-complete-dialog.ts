@@ -72,6 +72,7 @@ export class InventoryCompleteDialog {
   private readonly confirmBtn = viewChild<ElementRef<HTMLButtonElement>>('confirmBtn');
 
   private completeSub: Subscription | null = null;
+  private skipRestoreFocus = false;
   private returnFocus: HTMLElement | null =
     typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
       ? document.activeElement
@@ -124,6 +125,7 @@ export class InventoryCompleteDialog {
     if (this.submitting()) {
       return;
     }
+    this.skipRestoreFocus = true;
     this.viewUnscanned.emit();
   }
 
@@ -154,6 +156,15 @@ export class InventoryCompleteDialog {
             detail === fallback
               ? { title: fallback }
               : { title: 'Не вдалося завершити інвентаризацію', detail },
+          );
+          afterNextRender(
+            () => {
+              const confirm = this.confirmBtn()?.nativeElement;
+              const target =
+                confirm && !confirm.disabled ? confirm : this.dialogEl()?.nativeElement;
+              target?.focus();
+            },
+            { injector: this.injector },
           );
         },
       });
@@ -225,7 +236,7 @@ export class InventoryCompleteDialog {
   private restoreFocus(): void {
     const target = this.returnFocusTo() ?? this.returnFocus;
     this.returnFocus = null;
-    if (!target || !target.isConnected) {
+    if (this.skipRestoreFocus || !target || !target.isConnected) {
       return;
     }
     const active = typeof document !== 'undefined' ? document.activeElement : null;

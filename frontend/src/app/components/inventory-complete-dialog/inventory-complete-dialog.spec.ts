@@ -142,6 +142,11 @@ describe('InventoryCompleteDialog', () => {
     viewBtn.click();
     expect(host.viewUnscannedCount).toBe(1);
 
+    const cancelBtn = el.querySelector<HTMLButtonElement>('[data-complete-cancel-btn]')!;
+    const step1Btn = el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!;
+    expect(cancelBtn.className).toContain('h-9');
+    expect(step1Btn.className).toContain('h-9');
+
     host.showViewUnscanned.set(false);
     fixture.detectChanges();
     expect(el.querySelector('[data-complete-view-unscanned-btn]')).toBeNull();
@@ -281,7 +286,7 @@ describe('InventoryCompleteDialog', () => {
     }
   });
 
-  it('shows error toast on failure, allows retry, and suppresses 401 errors', () => {
+  it('shows error toast on failure, restores focus to confirm button, allows retry, and suppresses 401 errors', async () => {
     const { fixture, el, completeSession, completedDto, toast } = setup({
       completeImpl: () =>
         throwError(
@@ -292,35 +297,41 @@ describe('InventoryCompleteDialog', () => {
             }),
         ),
     });
+    document.body.appendChild(el);
+    try {
+      el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
+      const confirmBtn = el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
+      confirmBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
 
-    el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
-    fixture.detectChanges();
-    const confirmBtn = el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
-    confirmBtn.click();
-    fixture.detectChanges();
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+      expect(toast.toasts()[0]).toMatchObject({
+        kind: 'error',
+        title: 'Не вдалося завершити інвентаризацію',
+        detail: 'Сесію вже завершено.',
+      });
+      expect(confirmBtn.disabled).toBe(false);
+      expect(document.activeElement).toBe(confirmBtn);
 
-    expect(el.querySelector('[role="alert"]')).toBeNull();
-    expect(toast.toasts()[0]).toMatchObject({
-      kind: 'error',
-      title: 'Не вдалося завершити інвентаризацію',
-      detail: 'Сесію вже завершено.',
-    });
-    expect(confirmBtn.disabled).toBe(false);
+      // 401 does not emit error toast
+      toast.clearAll();
+      completeSession.mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status: 401, error: { error: 'Unauthorized' } })),
+      );
+      confirmBtn.click();
+      fixture.detectChanges();
+      expect(toast.toasts().length).toBe(0);
 
-    // 401 does not emit error toast
-    toast.clearAll();
-    completeSession.mockReturnValueOnce(
-      throwError(() => new HttpErrorResponse({ status: 401, error: { error: 'Unauthorized' } })),
-    );
-    confirmBtn.click();
-    fixture.detectChanges();
-    expect(toast.toasts().length).toBe(0);
-
-    // Retry succeeds
-    completeSession.mockReturnValueOnce(of(completedDto));
-    confirmBtn.click();
-    fixture.detectChanges();
-    expect(el.querySelector('[role="dialog"]')).toBeNull();
+      // Retry succeeds
+      completeSession.mockReturnValueOnce(of(completedDto));
+      confirmBtn.click();
+      fixture.detectChanges();
+      expect(el.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      el.remove();
+    }
   });
 
   it('maps 403, 404, 409, 500, offline (status 0), and HTML error responses safely to error toasts', () => {
@@ -389,6 +400,18 @@ describe('InventoryCompleteDialog', () => {
 
       expect(host.open()).toBe(false);
       expect(document.activeElement).toBe(customReturn);
+
+      // viewUnscanned suppresses focus restoration to returnFocusTo on unmount
+      trigger.focus();
+      host.returnFocusTo.set(customReturn);
+      host.open.set(true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      el.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!.click();
+      host.open.set(false);
+      fixture.detectChanges();
+      expect(document.activeElement).not.toBe(customReturn);
     } finally {
       el.remove();
     }

@@ -753,6 +753,15 @@ describe('InventoryListPage', () => {
     expect(mobileCards[2].className).toContain('bg-[#FAFAFA]/85');
     expect(mobileCards[2].querySelector('.session-live-dot')).toBeNull();
     expect(mobileCards[2].textContent).toContain('Завершено');
+    expect(mobileCards[2].textContent).toContain('Загальна перевірка');
+    // Completed readable metadata uses text-[#737373] (not low-contrast #A3A3A3)
+    const completedChips = Array.from(mobileCards[2].querySelectorAll('span')).filter((s) =>
+      s.className.includes('bg-[#F0F0F0]'),
+    );
+    expect(completedChips.length).toBeGreaterThan(0);
+    for (const chip of completedChips) {
+      expect(chip.className).toContain('text-[#737373]');
+    }
   });
 
   it('orders create modal fields as Title -> MVO -> Subaccount, omits redundant hints, keeps single-line CTA, and preserves auto-title', () => {
@@ -1822,6 +1831,7 @@ describe('InventoryListPage', () => {
       expect(component.completeSession()).toBeNull();
       expect(navSpy).toHaveBeenCalledWith(['/inventory', 'session-1'], {
         queryParams: { tab: 'reconciliation', status: 'missing' },
+        state: { viewUnscanned: true },
       });
     } finally {
       host.remove();

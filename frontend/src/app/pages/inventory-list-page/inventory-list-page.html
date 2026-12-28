@@ -577,7 +577,7 @@
   <app-table-error-state (retry)="loadSessions()" [message]="error" class="md:hidden" />
 }
 
-<!-- Mobile Borderless Soft-Elevated Session Cards (< 768px — preserved untouched) -->
+<!-- Mobile Borderless Soft-Elevated Session Cards (< 768px) -->
 <div
   [class.hidden]="!!loadError()"
   class="md:hidden flex-1 min-h-0 overflow-y-auto bg-[#F2F4F7] p-3 space-y-2.5 pb-20 no-scrollbar"
@@ -662,7 +662,7 @@
       <!-- Borderless Soft Scope Chips -->
       <div class="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
         <span
-          [class]="isOpen ? 'bg-[#F5F5F5] text-[#525252]' : 'bg-[#F0F0F0] text-[#A3A3A3]'"
+          [class]="isOpen ? 'bg-[#F5F5F5] text-[#525252]' : 'bg-[#F0F0F0] text-[#737373]'"
           class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md"
         >
           <svg
@@ -676,7 +676,7 @@
 
         @if (subSummary) {
           <span
-            [class]="isOpen ? 'bg-[#F5F5F5] text-[#525252]' : 'bg-[#F0F0F0] text-[#A3A3A3]'"
+            [class]="isOpen ? 'bg-[#F5F5F5] text-[#525252]' : 'bg-[#F0F0F0] text-[#737373]'"
             class="inline-flex items-center px-2 py-0.5 rounded-md font-mono"
           >
             {{ subSummary }}
@@ -688,13 +688,13 @@
       @if (session.registeredInScopeAssets > 0) {
         <div class="mt-3">
           <div class="flex items-center justify-between text-[11px] mb-1">
-            <span [class]="isOpen ? 'text-[#737373]' : 'text-[#A3A3A3]'">Знайдено міток</span>
+            <span class="text-[#737373]">Знайдено міток</span>
             <span
               [class]="isOpen ? 'text-[#171717]' : 'text-[#737373]'"
               class="font-mono font-semibold tabular-nums"
             >
               {{ session.matchedScans | number }}
-              <span class="text-[#A3A3A3] font-normal">
+              <span class="text-[#737373] font-normal">
                 / {{ session.registeredInScopeAssets | number }}
               </span>
               <span
@@ -703,7 +703,7 @@
                     ? 'text-[#059669]'
                     : isOpen
                       ? 'text-[#525252]'
-                      : 'text-[#A3A3A3]'
+                      : 'text-[#737373]'
                 "
                 class="ml-1 text-[10px]"
               >
@@ -720,19 +720,13 @@
           </div>
         </div>
       } @else {
-        <div
-          [class]="isOpen ? 'text-[#737373]' : 'text-[#A3A3A3]'"
-          class="mt-3 text-[11px]"
-        >
+        <div class="mt-3 text-[11px] text-[#737373]">
           Немає зареєстрованих QR-міток у межах
         </div>
       }
 
       <!-- Card Footer -->
-      <div
-        [class]="isOpen ? 'text-[#737373]' : 'text-[#A3A3A3]'"
-        class="mt-2.5 flex items-center justify-between gap-2 text-[11px]"
-      >
+      <div class="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#737373]">
         <div class="min-w-0 truncate">
           <span class="font-mono tabular-nums">{{ session.startedAt | date: 'dd.MM.yyyy HH:mm' }}</span>
           <span class="mx-1 text-[#D4D4D4]">·</span>
@@ -848,7 +842,7 @@
       >
         <div
           (focusin)="onCreateBodyFocusIn($event)"
-          class="flex-1 min-h-0 overflow-y-auto overscroll-contain md:overflow-visible space-y-4 [@media(max-height:520px)]:space-y-3 px-5 py-4 max-md:pb-6 [@media(max-height:520px)]:py-3 bg-white no-scrollbar"
+          class="flex-1 min-h-0 overflow-y-auto overscroll-contain md:overflow-visible space-y-4 [@media(max-height:520px)]:space-y-3 px-5 pt-4 pb-6 md:pb-4 [@media(max-height:520px)]:pt-3 [@media(max-height:520px)]:pb-5 bg-white no-scrollbar"
           data-create-session-body
         >
           <!-- Session Title (1st, required) -->

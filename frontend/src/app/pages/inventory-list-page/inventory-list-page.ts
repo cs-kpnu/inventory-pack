@@ -1280,9 +1280,9 @@ export class InventoryListPage {
       return;
     }
     this.completeSession.set(null);
-    this.completeReturnFocus.set(null);
     void this.router.navigate(['/inventory', target.id], {
       queryParams: { tab: 'reconciliation', status: 'missing' },
+      state: { viewUnscanned: true },
     });
   }
 
