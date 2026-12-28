@@ -166,6 +166,9 @@ export class LedgerSelectionService {
         });
       } else {
         this.expansion.loadDetail(entry.id, (detail) => {
+          if (checked !== this.isCodeIdChecked(entry.id, code.id)) {
+            return;
+          }
           const loadedCode = detail.codes.find((c) => c.id === code.id);
           if (loadedCode) {
             this.selectedAssetIds.update((set) => {

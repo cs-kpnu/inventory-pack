@@ -1,9 +1,9 @@
 import { afterNextRender, Component, ElementRef, input, output, viewChild } from '@angular/core';
-import { LucideCheck, LucidePlus, LucidePrinter, LucideX } from '@lucide/angular';
+import { LucideCheck, LucidePlus, LucidePrinter, LucideRotateCw, LucideX } from '@lucide/angular';
 
 @Component({
   selector: 'app-catalog-context-menu',
-  imports: [LucideCheck, LucidePlus, LucidePrinter, LucideX],
+  imports: [LucideCheck, LucidePlus, LucidePrinter, LucideRotateCw, LucideX],
   host: {
     class: 'block',
   },
@@ -77,7 +77,21 @@ import { LucideCheck, LucidePlus, LucidePrinter, LucideX } from '@lucide/angular
         </button>
       }
 
-      @if (selectedCodeCount() === 0 && selectedAssetCount() === 0) {
+      @if (selectedAssetCount() === 0 && loadingAssets()) {
+        @if (selectedCodeCount() > 0) {
+          <div class="my-1 border-t border-[#EFEFEF]" role="separator"></div>
+        }
+        <div
+          class="px-3 py-2 flex items-center gap-2 text-xs text-[#737373]"
+          data-context-menu-loading-assets
+          role="status"
+        >
+          <svg [size]="14" class="animate-spin shrink-0" lucideRotateCw></svg>
+          <span>Завантаження QR-об’єктів…</span>
+        </div>
+      }
+
+      @if (selectedCodeCount() === 0 && selectedAssetCount() === 0 && !loadingAssets()) {
         <div class="px-3 py-2 text-xs text-[#737373]" role="presentation">
           Оберіть рядки, коди або QR-об’єкти галочкою.
         </div>
@@ -99,6 +113,7 @@ import { LucideCheck, LucidePlus, LucidePrinter, LucideX } from '@lucide/angular
 export class CatalogContextMenu {
   readonly selectedCodeCount = input.required<number>();
   readonly selectedAssetCount = input.required<number>();
+  readonly loadingAssets = input<boolean>(false);
   readonly printSaving = input<boolean>(false);
   readonly printSelectionReady = input<boolean>(true);
 

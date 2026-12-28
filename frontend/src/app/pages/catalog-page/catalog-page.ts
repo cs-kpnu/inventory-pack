@@ -164,6 +164,16 @@ export class CatalogPage {
     return [codes ? `${codes} код.` : '', assets ? `${assets} об.` : ''].filter(Boolean).join(' · ');
   });
 
+  readonly loadingSelectedAssets = computed(() => {
+    const states = this.expansionService.detailStates();
+    for (const entryId of this.selectionService.selectedCodesByEntry().keys()) {
+      if (states.get(entryId)?.loading) {
+        return true;
+      }
+    }
+    return false;
+  });
+
   readonly unlistedSelectedCodeCount = computed(() => {
     const selection = this.selectionService.selectedCodesByEntry();
     const representedCodeCount = this.selectionService.selectedEntries().reduce((count, entry) => {

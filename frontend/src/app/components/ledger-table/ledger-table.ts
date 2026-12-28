@@ -85,14 +85,68 @@ export class LedgerTable {
     if (!(event.target instanceof Element) || !event.target.closest('tbody')) {
       return;
     }
-    event.preventDefault();
-    if (event.clientX === 0 && event.clientY === 0 && event.target instanceof HTMLElement) {
-      const rect = event.target.getBoundingClientRect();
-      this.tableContextMenu.emit({
-        x: Math.round(rect.left + Math.min(24, rect.width / 2)),
-        y: Math.round(rect.bottom),
-      });
+    this.emitContextMenuAt(event);
+  }
+
+  onRowContextMenu(item: LedgerEntrySummaryDto, event: MouseEvent): void {
+    if (window.getSelection()?.toString().trim()) {
       return;
+    }
+    if (!this.selection.hasSelection() && item.codes.length > 0) {
+      this.selection.setRowChecked(item, true);
+    }
+    event.stopPropagation();
+    this.emitContextMenuAt(event);
+  }
+
+  onCodeContextMenu(
+    item: LedgerEntrySummaryDto,
+    code: LedgerEntryCodeDto,
+    event: MouseEvent,
+  ): void {
+    if (window.getSelection()?.toString().trim()) {
+      return;
+    }
+    if (!this.selection.hasSelection()) {
+      this.selection.setCodeChecked(item, code, true);
+    }
+    event.stopPropagation();
+    this.emitContextMenuAt(event);
+  }
+
+  onAssetContextMenu(
+    item: LedgerEntrySummaryDto,
+    code: LedgerEntryCodeDto,
+    assetId: string,
+    event: MouseEvent,
+  ): void {
+    if (window.getSelection()?.toString().trim()) {
+      return;
+    }
+    if (!this.selection.hasSelection()) {
+      this.selection.setAssetChecked(item.id, code.id, assetId, true, item);
+    }
+    event.stopPropagation();
+    this.emitContextMenuAt(event);
+  }
+
+  private emitContextMenuAt(event: MouseEvent): void {
+    event.preventDefault();
+    if (event.clientX === 0 && event.clientY === 0) {
+      const anchor =
+        event.target instanceof HTMLElement
+          ? event.target
+          : event.currentTarget instanceof HTMLElement
+            ? event.currentTarget
+            : null;
+      if (anchor) {
+        const rect = anchor.getBoundingClientRect();
+        this.tableContextMenu.emit({
+          x: Math.round(rect.left + Math.min(24, rect.width / 2)),
+          y: Math.round(rect.bottom),
+        });
+        return;
+      }
     }
     this.tableContextMenu.emit({ x: event.clientX, y: event.clientY });
   }

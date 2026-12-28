@@ -218,9 +218,11 @@
         @let expanded = isRowExpanded(item.id);
         <tr
           (click)="onLedgerRowClick(item, $event)"
+          (contextmenu)="onRowContextMenu(item, $event)"
           (pointerdown)="onRowPointerDown(item, $event)"
           (pointerenter)="onRowPointerEnter(item, $event)"
           [attr.data-focused]="isFocused(item.id)"
+          [attr.data-ledger-row]="item.id"
           [class]="
             expanded
               ? 'bg-[#F5F5F5]'
@@ -331,8 +333,10 @@
                   <div>
                     <div
                       (click)="onCodeRowClick(item.id, code, $event)"
+                      (contextmenu)="onCodeContextMenu(item, code, $event)"
                       (pointerdown)="onCodePointerDown(item, code, $event)"
                       (pointerenter)="onCodePointerEnter(item, code, $event)"
+                      [attr.data-code-row]="code.id"
                       class="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] cursor-pointer transition-colors"
                     >
                       <div class="flex items-center gap-2.5 min-w-0">
@@ -422,8 +426,10 @@
                             @for (asset of assetsFor(item.id, code.id); track asset.id) {
                               <div
                                 (click)="onAssetRowClick(item, code, asset.id, $event)"
+                                (contextmenu)="onAssetContextMenu(item, code, asset.id, $event)"
                                 (pointerdown)="onAssetPointerDown(item, code, asset.id, $event)"
                                 (pointerenter)="onAssetPointerEnter(item, code, asset.id, $event)"
+                                [attr.data-asset-row]="asset.id"
                                 class="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] cursor-pointer transition-colors"
                               >
                                 <label

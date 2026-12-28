@@ -5,7 +5,11 @@ import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { AuthUserDto } from '../../models/auth.model';
-import { LedgerEntryListResponse, LedgerEntrySummaryDto } from '../../models/ledger-entry.model';
+import {
+  LedgerEntryDetailDto,
+  LedgerEntryListResponse,
+  LedgerEntrySummaryDto,
+} from '../../models/ledger-entry.model';
 import { AssetImportService, ExcelImportProgress } from '../../services/asset-import.service';
 import { AssetPrintService } from '../../services/asset-print.service';
 import { AuthService } from '../../services/auth.service';
@@ -1008,5 +1012,293 @@ describe('CatalogPage', () => {
       search: '',
       status: 'registered',
     });
+  });
+
+  it('auto-selects clicked row only when nothing is selected, preserves any existing selection, and respects text selection', () => {
+    const { fixture, entries$ } = setupPage(adminUser);
+    const first = makeEntry({
+      id: 'entry-1',
+      sourceRowNumber: 1,
+      name: 'Принтер HP',
+      codes: [
+        {
+          id: 'code-1',
+          code: '10140001',
+          groupRegisteredAssetCount: 0,
+          mvoRegisteredAssetCount: 0,
+          unassignedAssetCount: 0,
+          sourceRowCount: 1,
+        },
+      ],
+    });
+    const second = makeEntry({
+      id: 'entry-2',
+      sourceRowNumber: 2,
+      name: 'Монітор Dell',
+      codes: [
+        {
+          id: 'code-2',
+          code: '10140002',
+          groupRegisteredAssetCount: 0,
+          mvoRegisteredAssetCount: 0,
+          unassignedAssetCount: 0,
+          sourceRowCount: 1,
+        },
+      ],
+    });
+    entries$.next(makeResponse([first, second], { totalCount: 2 }));
+    fixture.detectChanges();
+
+    const selection = TestBed.inject(LedgerSelectionService);
+    const row1 = fixture.nativeElement.querySelector('[data-ledger-row="entry-1"]') as HTMLElement;
+    const row2 = fixture.nativeElement.querySelector('[data-ledger-row="entry-2"]') as HTMLElement;
+
+    // 1. Right-click unselected row1 while text is selected -> does NOT select or open menu
+    const selSpy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      toString: () => 'Принтер',
+    } as Selection);
+    row1.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 80, clientY: 100, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(selection.hasSelection()).toBe(false);
+    expect(fixture.componentInstance.contextMenuPos()).toBeNull();
+    selSpy.mockRestore();
+
+    // 2. Right-click row1 when nothing is selected -> auto-selects row1 and shows actions
+    row1.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 80, clientY: 100, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(selection.isRowChecked(first)).toBe(true);
+    expect(selection.isRowChecked(second)).toBe(false);
+    expect(selection.selectedCodeCount()).toBe(1);
+    const menuText1 = fixture.nativeElement.querySelector(
+      '[data-floating-context-menu]',
+    )?.textContent;
+    expect(menuText1).toContain('Коди (1)');
+    expect(menuText1).toContain('Зареєструвати активи');
+
+    // 3. Right-click unselected row2 while row1 is already selected -> preserves row1 without selecting row2
+    row2.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 90, clientY: 160, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(selection.isRowChecked(first)).toBe(true);
+    expect(selection.isRowChecked(second)).toBe(false);
+    expect(selection.selectedCodeCount()).toBe(1);
+    expect(fixture.componentInstance.contextMenuPos()).toEqual({ x: 90, y: 160 });
+
+    // 4. Multi-select both rows, then right-click row1 -> preserves both
+    selection.setRowChecked(second, true);
+    fixture.detectChanges();
+    expect(selection.selectedCodeCount()).toBe(2);
+
+    row1.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 80, clientY: 100, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(selection.isRowChecked(first)).toBe(true);
+    expect(selection.isRowChecked(second)).toBe(true);
+    expect(selection.selectedCodeCount()).toBe(2);
+    expect(
+      fixture.nativeElement.querySelector('[data-floating-context-menu]')?.textContent,
+    ).toContain('Коди (2)');
+  });
+
+  it('auto-selects individual code or QR asset on right-click only when nothing is selected', () => {
+    const { fixture, entries$, apiMock } = setupPage(adminUser);
+    const entry = makeEntry({
+      id: 'entry-1',
+      sourceRowNumber: 5,
+      codes: [
+        {
+          id: 'code-1',
+          code: '10140010',
+          groupRegisteredAssetCount: 2,
+          mvoRegisteredAssetCount: 2,
+          unassignedAssetCount: 0,
+          sourceRowCount: 1,
+        },
+        {
+          id: 'code-2',
+          code: '10140011',
+          groupRegisteredAssetCount: 0,
+          mvoRegisteredAssetCount: 0,
+          unassignedAssetCount: 0,
+          sourceRowCount: 1,
+        },
+      ],
+    });
+    apiMock.getEntryDetail.mockReturnValue(
+      of({
+        ...entry,
+        sourceTitle: entry.name,
+        codes: [
+          {
+            ...entry.codes[0],
+            assets: [
+              {
+                id: 'asset-1',
+                payload: 'UA1:AAA',
+                allocatedAt: '2026-12-28T10:00:00Z',
+                registeredForMvo: 'Косінов С.В.',
+                printConfirmedAt: null,
+              },
+              {
+                id: 'asset-2',
+                payload: 'UA1:BBB',
+                allocatedAt: '2026-12-28T10:01:00Z',
+                registeredForMvo: 'Косінов С.В.',
+                printConfirmedAt: null,
+              },
+            ],
+          },
+          { ...entry.codes[1], assets: [] },
+        ],
+      }),
+    );
+
+    entries$.next(makeResponse([entry], { totalCount: 1 }));
+    fixture.detectChanges();
+
+    // Expand row (auto-expands code-1 and loads its 2 assets)
+    fixture.componentInstance.expansionService.toggleRow(entry);
+    fixture.detectChanges();
+
+    const selection = TestBed.inject(LedgerSelectionService);
+    const code2El = fixture.nativeElement.querySelector('[data-code-row="code-2"]') as HTMLElement;
+    const asset1El = fixture.nativeElement.querySelector('[data-asset-row="asset-1"]') as HTMLElement;
+    const asset2El = fixture.nativeElement.querySelector('[data-asset-row="asset-2"]') as HTMLElement;
+
+    // Right-click code-2 when nothing is selected -> selects code-2
+    code2El.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 110, clientY: 200, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(selection.isCodeIdChecked('entry-1', 'code-2')).toBe(true);
+    expect(selection.isCodeIdChecked('entry-1', 'code-1')).toBe(false);
+    expect(selection.selectedAssetCount()).toBe(0);
+
+    // Right-click asset-2 while code-2 is already selected -> keeps code-2, does NOT select asset-2
+    asset2El.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 130, clientY: 240, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(selection.isCodeIdChecked('entry-1', 'code-2')).toBe(true);
+    expect(selection.isAssetChecked('asset-2')).toBe(false);
+    expect(selection.selectedAssetCount()).toBe(0);
+
+    // Clear selection, then right-click asset-2 -> auto-selects asset-2 only
+    selection.clearSelection();
+    asset2El.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 130, clientY: 240, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(selection.isCodeIdChecked('entry-1', 'code-2')).toBe(false);
+    expect(selection.isAssetChecked('asset-2')).toBe(true);
+    expect(selection.isAssetChecked('asset-1')).toBe(false);
+    expect(selection.selectedAssetCount()).toBe(1);
+    const menuText = fixture.nativeElement.querySelector(
+      '[data-floating-context-menu]',
+    )?.textContent;
+    expect(menuText).toContain('QR-об’єкти (1)');
+    expect(menuText).toContain('Друк етикеток');
+
+    // Right-click asset-1 while asset-2 is selected -> keeps asset-2 untouched
+    asset1El.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 130, clientY: 220, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(selection.isAssetChecked('asset-2')).toBe(true);
+    expect(selection.isAssetChecked('asset-1')).toBe(false);
+    expect(selection.selectedAssetCount()).toBe(1);
+  });
+
+  it('shows QR asset loading indicator in context menu for unexpanded registered rows and ignores stale detail responses after clearing selection', () => {
+    const { fixture, entries$, apiMock } = setupPage(adminUser);
+    const rowA = makeEntry({
+      id: 'entry-a',
+      sourceRowNumber: 1,
+      codes: [
+        {
+          id: 'code-a',
+          code: '10140091',
+          groupRegisteredAssetCount: 1,
+          mvoRegisteredAssetCount: 1,
+          unassignedAssetCount: 0,
+          sourceRowCount: 1,
+        },
+      ],
+    });
+    const rowB = makeEntry({
+      id: 'entry-b',
+      sourceRowNumber: 2,
+      codes: [
+        {
+          id: 'code-b',
+          code: '10140092',
+          groupRegisteredAssetCount: 0,
+          mvoRegisteredAssetCount: 0,
+          unassignedAssetCount: 0,
+          sourceRowCount: 1,
+        },
+      ],
+    });
+
+    const detailA$ = new Subject<LedgerEntryDetailDto>();
+    apiMock.getEntryDetail.mockReturnValue(detailA$.asObservable());
+
+    entries$.next(makeResponse([rowA, rowB], { totalCount: 2 }));
+    fixture.detectChanges();
+
+    const selection = TestBed.inject(LedgerSelectionService);
+    const rowAEl = fixture.nativeElement.querySelector('[data-ledger-row="entry-a"]') as HTMLElement;
+    const rowBEl = fixture.nativeElement.querySelector('[data-ledger-row="entry-b"]') as HTMLElement;
+
+    // Right-click unexpanded registered rowA -> shows loading indicator while detailA$ is pending
+    rowAEl.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 100, clientY: 120, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-context-menu-loading-assets]'),
+    ).not.toBeNull();
+
+    // Clear selection and right-click rowB BEFORE detailA$ resolves -> selects rowB
+    selection.clearSelection();
+    rowBEl.dispatchEvent(
+      new MouseEvent('contextmenu', { clientX: 100, clientY: 160, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-context-menu-loading-assets]')).toBeNull();
+    expect(selection.isRowChecked(rowB)).toBe(true);
+    expect(selection.isRowChecked(rowA)).toBe(false);
+
+    // Late detailA$ resolution must NOT leak asset-a1 into current selection
+    detailA$.next({
+      ...rowA,
+      sourceTitle: rowA.name,
+      codes: [
+        {
+          ...rowA.codes[0],
+          assets: [
+            {
+              id: 'asset-a1',
+              payload: 'UA1:STALE',
+              allocatedAt: '2026-12-28T10:00:00Z',
+              registeredForMvo: 'Косінов С.В.',
+              printConfirmedAt: null,
+            },
+          ],
+        },
+      ],
+    });
+    detailA$.complete();
+    fixture.detectChanges();
+
+    expect(selection.selectedAssetIds().has('asset-a1')).toBe(false);
+    expect(selection.selectedAssetCount()).toBe(0);
+    expect(selection.isRowChecked(rowB)).toBe(true);
   });
 });
