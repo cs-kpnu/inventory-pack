@@ -138,7 +138,7 @@ public static class InventoryEndpoints
             });
         }
 
-        if (!TryParseSortDirection(sortDir, InventorySortDirection.Asc, out var parsedSortDir))
+        if (!TryParseSortDirection(sortDir, InventorySortDirection.Desc, out var parsedSortDir))
         {
             return Results.BadRequest(new
             {

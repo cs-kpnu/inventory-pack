@@ -277,15 +277,16 @@ public sealed class InventoryWorkspaceEndpointsTests
 
         Assert.Equal(new InventoryReconciliationStatusCountsDto(All: 5, Missing: 1, Partial: 1, Found: 1, Unlabeled: 2), response.StatusCounts);
 
-        // Default sort is status asc: Missing -> Partial -> Found -> Unlabeled (tie-broken by Ukrainian Name).
+        // Default sort is status desc: Found -> Partial -> Missing -> Unlabeled (tie-broken by Ukrainian Name).
         Assert.Equal(
-            [rowMissing.Id, rowPartial.Id, rowFound.Id, rowUnlabeledNoCode.Id, rowUnlabeledWithCode.Id],
+            [rowFound.Id, rowPartial.Id, rowMissing.Id, rowUnlabeledNoCode.Id, rowUnlabeledWithCode.Id],
             response.Items.Select(i => i.LedgerEntryId).ToArray());
 
-        var missingItem = response.Items[0];
-        Assert.Equal("Missing", missingItem.Status);
-        Assert.Equal(2, missingItem.RegisteredTagCount);
-        Assert.Equal(0, missingItem.ScannedTagCount);
+        var foundItem = response.Items[0];
+        Assert.Equal("Found", foundItem.Status);
+        Assert.Equal(10m, foundItem.Quantity);
+        Assert.Equal(2, foundItem.RegisteredTagCount);
+        Assert.Equal(2, foundItem.ScannedTagCount);
 
         var partialItem = response.Items[1];
         Assert.Equal("Partial", partialItem.Status);
@@ -298,11 +299,10 @@ public sealed class InventoryWorkspaceEndpointsTests
         Assert.Equal(2, partialItem.Codes[1].RegisteredTagCount);
         Assert.Equal(1, partialItem.Codes[1].ScannedTagCount);
 
-        var foundItem = response.Items[2];
-        Assert.Equal("Found", foundItem.Status);
-        Assert.Equal(10m, foundItem.Quantity);
-        Assert.Equal(2, foundItem.RegisteredTagCount);
-        Assert.Equal(2, foundItem.ScannedTagCount);
+        var missingItem = response.Items[2];
+        Assert.Equal("Missing", missingItem.Status);
+        Assert.Equal(2, missingItem.RegisteredTagCount);
+        Assert.Equal(0, missingItem.ScannedTagCount);
 
         Assert.Equal("Unlabeled", response.Items[3].Status);
         Assert.Empty(response.Items[3].Codes);
@@ -653,9 +653,9 @@ public sealed class InventoryWorkspaceEndpointsTests
             Assert.Equal(expected, res.Items.Select(i => i.SourceRowNumber).ToArray());
         }
 
-        // 1. status: Missing(1) -> Partial(3 'адаптер', 2 'Ігровий ПК') -> Found(4 'Ґудзик', 5 'Ємності') -> Unlabeled(6)
+        // 1. status: Unlabeled(6) ALWAYS LAST; asc: Missing(1) -> Partial(3, 2) -> Found(4, 5); desc: Found(4, 5) -> Partial(3, 2) -> Missing(1)
         await AssertOrderAsync([1, 3, 2, 4, 5, 6], InventoryReconciliationSortBy.Status, InventorySortDirection.Asc);
-        await AssertOrderAsync([6, 4, 5, 3, 2, 1], InventoryReconciliationSortBy.Status, InventorySortDirection.Desc);
+        await AssertOrderAsync([4, 5, 3, 2, 1, 6], InventoryReconciliationSortBy.Status, InventorySortDirection.Desc);
 
         // 2. code: 1010(3), 1020(1, has 1050 & 1020), 1030(2), 1040(4), 1060(5), no code(6) ALWAYS LAST
         await AssertOrderAsync([3, 1, 2, 4, 5, 6], InventoryReconciliationSortBy.Code, InventorySortDirection.Asc);

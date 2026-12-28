@@ -156,8 +156,8 @@ describe('LedgerTable (BUG-06)', () => {
 
     const codeRow = el.querySelector<HTMLElement>('[data-code-row="code-1"]')!;
     expect(codeRow.className).not.toContain('justify-between');
-    expect(codeRow.className).toContain('gap-4');
-    expect(codeRow.firstElementChild?.className).toContain('w-[400px]');
+    expect(codeRow.className).toContain('gap-3');
+    expect(codeRow.firstElementChild?.className).not.toContain('w-[400px]');
     expect(codeRow.querySelector<HTMLElement>('span.font-mono')?.getAttribute('title')).toBe(
       '111413243',
     );
@@ -178,7 +178,7 @@ describe('LedgerTable (BUG-06)', () => {
     const assetRowUnprinted = el.querySelector<HTMLElement>('[data-asset-row="asset-1"]')!;
     expect(assetRowUnprinted.className).not.toContain('justify-between');
     expect(assetRowUnprinted.className).toContain('gap-4');
-    expect(assetRowUnprinted.querySelector('[data-asset-checkbox]')?.className).toContain(
+    expect(assetRowUnprinted.querySelector('[data-asset-checkbox]')?.className).not.toContain(
       'w-[356px]',
     );
 

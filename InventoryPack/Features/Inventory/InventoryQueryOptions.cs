@@ -42,7 +42,7 @@ public record InventoryReconciliationListQuery(
     IReadOnlyList<string>? Mvos = null,
     IReadOnlyList<string>? Subaccounts = null,
     InventoryReconciliationSortBy SortBy = InventoryReconciliationSortBy.Status,
-    InventorySortDirection SortDir = InventorySortDirection.Asc,
+    InventorySortDirection SortDir = InventorySortDirection.Desc,
     int Page = 1,
     int PageSize = 25
 );

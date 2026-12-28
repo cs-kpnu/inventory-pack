@@ -24,7 +24,7 @@ describe('inventory-workspace-url.util', () => {
         scanner: ['Коваль'],
         mvo: ['Іванчук', 'іванчук', ' '],
         sortBy: 'PROGRESS',
-        sortDir: 'DESC',
+        sortDir: 'ASC',
         page: '0',
         pageSize: '999',
       }),
@@ -40,7 +40,7 @@ describe('inventory-workspace-url.util', () => {
       subaccount: [],
       scanner: [],
       sortBy: 'progress',
-      sortDir: 'desc',
+      sortDir: 'asc',
       page: 1,
       pageSize: 25,
     });
@@ -49,7 +49,7 @@ describe('inventory-workspace-url.util', () => {
       status: 'missing',
       mvo: ['Іванчук'],
       sortBy: 'progress',
-      sortDir: 'desc',
+      sortDir: 'asc',
     });
   });
 
@@ -78,7 +78,7 @@ describe('inventory-workspace-url.util', () => {
         tab: 'reconciliation',
         status: 'all',
         sortBy: 'status',
-        sortDir: 'asc',
+        sortDir: 'desc',
         page: '1',
         pageSize: '25',
       }),

@@ -459,8 +459,10 @@ public sealed class GetInventorySessionItemsHandler(AppDbContext db)
         return sortBy switch
         {
             InventoryReconciliationSortBy.Status => (desc
-                    ? rows.OrderByDescending(r => GetStatusSortRank(r.Status))
-                    : rows.OrderBy(r => GetStatusSortRank(r.Status)))
+                    ? rows.OrderBy(r => r.Status == InventoryReconciliationStatus.Unlabeled)
+                        .ThenByDescending(r => GetStatusSortRank(r.Status))
+                    : rows.OrderBy(r => r.Status == InventoryReconciliationStatus.Unlabeled)
+                        .ThenBy(r => GetStatusSortRank(r.Status)))
                 .ThenBy(r => r.Name.Trim(), uk)
                 .ThenBy(r => r.SourceRowNumber)
                 .ThenBy(r => r.LedgerEntryId),
