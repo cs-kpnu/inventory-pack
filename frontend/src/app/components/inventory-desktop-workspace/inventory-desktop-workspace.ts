@@ -24,6 +24,8 @@ import {
   LucideQrCode,
   LucideRotateCw,
   LucideSearch,
+  LucideVolume2,
+  LucideVolumeX,
   LucideX,
 } from '@lucide/angular';
 import {
@@ -34,6 +36,7 @@ import {
   InventorySessionSummaryDto,
   InventoryWorkspaceTab,
 } from '../../models/inventory.model';
+import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import { ToastService } from '../../services/toast.service';
 import { FilterSidebar } from '../filter-sidebar/filter-sidebar';
 import { InventoryCompleteDialog } from '../inventory-complete-dialog/inventory-complete-dialog';
@@ -145,6 +148,8 @@ function mergeFacetOptions(
     LucideRotateCw,
     LucideFilter,
     LucideAlertCircle,
+    LucideVolume2,
+    LucideVolumeX,
   ],
   templateUrl: './inventory-desktop-workspace.html',
   host: {
@@ -159,6 +164,7 @@ export class InventoryDesktopWorkspace {
   readonly sessionId = input<string | null>(null);
 
   readonly store = inject(InventoryWorkspaceStore);
+  protected readonly scanAudio = inject(ScanAudioFeedbackService);
   private readonly toast = inject(ToastService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -677,6 +683,7 @@ export class InventoryDesktopWorkspace {
   }
 
   openScanModal(): void {
+    this.scanAudio.unlock();
     this.actionsMenuOpen.set(false);
     this.closeContextMenu();
     this.scanReturnFocus.set(this.actionsBtn()?.nativeElement ?? null);

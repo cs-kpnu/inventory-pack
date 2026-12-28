@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import { RecordInventoryScanResponse } from '../../models/inventory.model';
 import { InventoryScanModal } from './inventory-scan-modal';
 
@@ -237,14 +238,14 @@ describe('InventoryScanModal', () => {
       // Switch back to USB and verify Tab / Shift+Tab focus trap wraps cleanly skipping tabindex="-1"
       component.switchTab('usb');
       fixture.detectChanges();
-      const closeBtn = el.querySelector<HTMLButtonElement>('[data-scan-modal-close]')!;
+      const muteBtn = el.querySelector<HTMLButtonElement>('[data-modal-audio-mute-btn]')!;
       const doneBtn = el.querySelector<HTMLButtonElement>('[data-scan-modal-done]')!;
 
       doneBtn.focus();
       const tabEv = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
       dialog.dispatchEvent(tabEv);
       expect(tabEv.defaultPrevented).toBe(true);
-      expect(document.activeElement).toBe(closeBtn);
+      expect(document.activeElement).toBe(muteBtn);
 
       const shiftTabEv = new KeyboardEvent('keydown', {
         key: 'Tab',
@@ -255,6 +256,73 @@ describe('InventoryScanModal', () => {
       dialog.dispatchEvent(shiftTabEv);
       expect(shiftTabEv.defaultPrevented).toBe(true);
       expect(document.activeElement).toBe(doneBtn);
+    } finally {
+      fixture.nativeElement.remove();
+    }
+  });
+
+  it('toggles ScanAudioFeedbackService via modal header mute button and plays cues for USB/camera outcomes and errors (skipping 401)', () => {
+    vi.useFakeTimers();
+    const { fixture, component, recordScan } = setup();
+    const scanAudio = TestBed.inject(ScanAudioFeedbackService);
+    const unlockSpy = vi.spyOn(scanAudio, 'unlock').mockImplementation(() => undefined);
+    const playOutcomeSpy = vi.spyOn(scanAudio, 'playOutcome').mockImplementation(() => undefined);
+    const playErrorSpy = vi.spyOn(scanAudio, 'playError').mockImplementation(() => undefined);
+
+    try {
+      const el = fixture.nativeElement as HTMLElement;
+      const muteBtn = el.querySelector<HTMLButtonElement>('[data-modal-audio-mute-btn]')!;
+      expect(muteBtn).not.toBeNull();
+      expect(muteBtn.getAttribute('aria-pressed')).toBe(String(scanAudio.muted()));
+
+      const initialMuted = scanAudio.muted();
+      muteBtn.click();
+      fixture.detectChanges();
+      expect(scanAudio.muted()).toBe(!initialMuted);
+      expect(muteBtn.getAttribute('aria-pressed')).toBe(String(!initialMuted));
+
+      // Reset to unmuted and verify submitManual unlocks audio cleanly
+      scanAudio.setMuted(false);
+      unlockSpy.mockClear();
+
+      // Invalid USB input -> playError
+      component.onPayloadInput('BAD-CODE');
+      component.submitManual(new Event('submit'));
+      expect(unlockSpy).toHaveBeenCalledTimes(1);
+      expect(playErrorSpy).toHaveBeenCalledTimes(1);
+
+      // USB Matched -> playOutcome('Matched')
+      component.onPayloadInput(VALID_PAYLOAD);
+      component.submitManual(new Event('submit'));
+      expect(playOutcomeSpy).toHaveBeenLastCalledWith('Matched');
+
+      // Camera tab does not render a duplicate [data-audio-mute-btn] inside app-qr-camera-scanner
+      el.querySelector<HTMLButtonElement>('[data-scan-tab="camera"]')!.click();
+      fixture.detectChanges();
+      const scannerEl = el.querySelector('app-qr-camera-scanner');
+      expect(scannerEl).not.toBeNull();
+      expect(scannerEl!.querySelector('[data-audio-mute-btn]')).toBeNull();
+
+      // Camera Duplicate & OutOfScopeSubaccount -> playOutcome
+      recordScan.mockReturnValueOnce(of(makeScanResponse('Duplicate', OTHER_PAYLOAD)));
+      component.onCameraScan(OTHER_PAYLOAD);
+      expect(playOutcomeSpy).toHaveBeenLastCalledWith('Duplicate');
+
+      vi.advanceTimersByTime(1600);
+      recordScan.mockReturnValueOnce(of(makeScanResponse('OutOfScopeSubaccount', OTHER_PAYLOAD)));
+      component.onCameraScan(OTHER_PAYLOAD);
+      expect(playOutcomeSpy).toHaveBeenLastCalledWith('OutOfScopeSubaccount');
+
+      // HTTP 404 -> playError; HTTP 401 -> skipped
+      vi.advanceTimersByTime(1600);
+      recordScan.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+      component.onCameraScan(OTHER_PAYLOAD);
+      expect(playErrorSpy).toHaveBeenCalledTimes(2);
+
+      vi.advanceTimersByTime(1600);
+      recordScan.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 401 })));
+      component.onCameraScan(OTHER_PAYLOAD);
+      expect(playErrorSpy).toHaveBeenCalledTimes(2);
     } finally {
       fixture.nativeElement.remove();
     }
