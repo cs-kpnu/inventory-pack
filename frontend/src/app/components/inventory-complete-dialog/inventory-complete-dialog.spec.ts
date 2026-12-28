@@ -137,8 +137,10 @@ describe('InventoryCompleteDialog', () => {
     const summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
     expect(summary).toContain('Не відскановано 16 із 39 міток');
 
-    const viewBtn = el.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!;
-    expect(viewBtn.textContent).toContain('Переглянути невідскановані');
+    const viewBtn = el.querySelector<HTMLButtonElement>('footer [data-complete-view-unscanned-btn]')!;
+    expect(viewBtn).not.toBeNull();
+    expect(viewBtn.textContent?.trim()).toBe('Невідскановані');
+    expect(viewBtn.className).toContain('h-9');
     viewBtn.click();
     expect(host.viewUnscannedCount).toBe(1);
 
