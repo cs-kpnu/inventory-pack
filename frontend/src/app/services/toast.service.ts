@@ -1,10 +1,11 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 
-export type ToastKind = 'success' | 'warning' | 'error';
+export type ToastKind = 'success' | 'info' | 'warning' | 'error';
 
 export interface ToastInput {
   title: string;
   detail?: string;
+  monoDetail?: string;
   actionLabel?: string;
   actionRoute?: string;
   onAction?: () => void;
@@ -16,6 +17,7 @@ export interface ToastItem {
   kind: ToastKind;
   title: string;
   detail?: string;
+  monoDetail?: string;
   actionLabel?: string;
   actionRoute?: string;
   onAction?: () => void;
@@ -52,6 +54,10 @@ export class ToastService {
 
   showSuccess(input: ToastInput): number {
     return this.push('success', input);
+  }
+
+  showInfo(input: ToastInput): number {
+    return this.push('info', input);
   }
 
   showWarning(input: ToastInput): number {
@@ -114,6 +120,7 @@ export class ToastService {
       kind,
       title: input.title,
       detail: input.detail,
+      monoDetail: input.monoDetail,
       actionLabel: input.actionLabel,
       actionRoute: input.actionRoute,
       onAction: input.onAction,
@@ -136,7 +143,7 @@ export class ToastService {
   }
 
   private findEvictIndex(list: readonly ToastItem[]): number {
-    for (const kind of ['success', 'warning'] as const) {
+    for (const kind of ['info', 'success', 'warning'] as const) {
       for (let i = list.length - 1; i >= 0; i--) {
         if (list[i].kind === kind) {
           return i;

@@ -14,10 +14,11 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
-import { LucideAlertCircle, LucideRotateCw, LucideX } from '@lucide/angular';
+import { LucideRotateCw, LucideX } from '@lucide/angular';
 import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { InventorySessionSummaryDto } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { ToastService } from '../../services/toast.service';
 
 export interface InventoryCompleteDialogSession {
   readonly id: string;
@@ -29,7 +30,7 @@ export interface InventoryCompleteDialogSession {
 
 @Component({
   selector: 'app-inventory-complete-dialog',
-  imports: [BackdropDismissDirective, DecimalPipe, LucideAlertCircle, LucideRotateCw, LucideX],
+  imports: [BackdropDismissDirective, DecimalPipe, LucideRotateCw, LucideX],
   templateUrl: './inventory-complete-dialog.html',
   host: {
     '(document:keydown.escape)': 'onEscapeKey($event)',
@@ -42,7 +43,6 @@ export class InventoryCompleteDialog {
   readonly closed = output<void>();
 
   readonly submitting = signal(false);
-  readonly errorMessage = signal<string | null>(null);
 
   readonly hasRegisteredAssets = computed(() => this.session().registeredInScopeAssets > 0);
   readonly missingCount = computed(() =>
@@ -53,6 +53,7 @@ export class InventoryCompleteDialog {
   );
 
   private readonly inventoryApi = inject(InventoryApiService);
+  private readonly toastService = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly dialogEl = viewChild<ElementRef<HTMLElement>>('dialogEl');
 
@@ -83,7 +84,6 @@ export class InventoryCompleteDialog {
     }
 
     this.submitting.set(true);
-    this.errorMessage.set(null);
     this.completeSub?.unsubscribe();
 
     this.completeSub = this.inventoryApi
@@ -99,11 +99,12 @@ export class InventoryCompleteDialog {
           if (err instanceof HttpErrorResponse && err.status === 401) {
             return;
           }
-          this.errorMessage.set(
-            this.extractErrorMessage(
-              err,
-              'Не вдалося завершити інвентаризацію. Спробуйте ще раз.',
-            ),
+          const fallback = 'Не вдалося завершити інвентаризацію. Спробуйте ще раз.';
+          const detail = this.extractErrorMessage(err, fallback);
+          this.toastService.showError(
+            detail === fallback
+              ? { title: fallback }
+              : { title: 'Не вдалося завершити інвентаризацію', detail },
           );
         },
       });

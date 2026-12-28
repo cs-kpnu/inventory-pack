@@ -18,8 +18,11 @@ type PageToken = number | 'ellipsis-left' | 'ellipsis-right';
     >
       <!-- Compact mobile footer (< 768px) -->
       <div class="flex md:hidden items-center justify-between gap-2 px-3 py-2.5 bg-white">
-        <span class="whitespace-nowrap">
+        <span class="min-w-0 truncate">
           {{ rangeStart() }}–{{ rangeEnd() }} з {{ totalCount() }}
+          @if (summaryNote(); as note) {
+            <span class="text-xs text-[#737373] ml-1">{{ note }}</span>
+          }
         </span>
         <div class="flex items-center gap-1.5">
           <button
@@ -53,6 +56,9 @@ type PageToken = number | 'ellipsis-left' | 'ellipsis-right';
           <strong class="font-mono text-[#171717]">{{ rangeStart() }}–{{ rangeEnd() }}</strong>
           з
           <strong class="font-mono text-[#171717]">{{ totalCount() }}</strong>
+          @if (summaryNote(); as note) {
+            <span class="text-xs text-[#737373] ml-1.5" data-pagination-summary-note>{{ note }}</span>
+          }
         </span>
 
         <div class="flex items-center gap-1">
@@ -146,6 +152,7 @@ export class TablePagination {
   readonly rangeEnd = input.required<number>();
   readonly pageSizes = input<readonly number[]>([25, 50, 100]);
   readonly dimmed = input<boolean>(false);
+  readonly summaryNote = input<string | null>(null);
 
   readonly pageChange = output<number>();
   readonly pageSizeChange = output<number>();

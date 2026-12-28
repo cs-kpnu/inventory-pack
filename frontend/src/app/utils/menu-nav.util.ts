@@ -1,3 +1,14 @@
+function isMenuItemVisible(el: HTMLElement): boolean {
+  if (el.closest('[inert], [hidden], [aria-hidden="true"]')) {
+    return false;
+  }
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return true;
+  }
+  const style = window.getComputedStyle(el);
+  return style.display !== 'none' && style.visibility !== 'hidden';
+}
+
 export function getEnabledMenuItems(menu: HTMLElement | null | undefined): HTMLElement[] {
   if (!menu) {
     return [];
@@ -6,7 +17,7 @@ export function getEnabledMenuItems(menu: HTMLElement | null | undefined): HTMLE
     if (el instanceof HTMLButtonElement && el.disabled) {
       return false;
     }
-    return el.getAttribute('aria-disabled') !== 'true';
+    return el.getAttribute('aria-disabled') !== 'true' && isMenuItemVisible(el);
   });
 }
 

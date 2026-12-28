@@ -50,17 +50,6 @@
 
         <div class="h-5 w-px bg-[#E5E5E5] mx-0.5"></div>
 
-        <span class="whitespace-nowrap">
-          Всього:
-          <strong class="font-mono text-[13px] text-[#171717]">
-            @if ((loading() && !hasLoadedOnce()) || loadError()) {
-              —
-            } @else {
-              {{ filteredSessions().length | number }}
-            }
-          </strong>
-        </span>
-
         <button
           (click)="loadSessions()"
           [disabled]="loading()"
@@ -567,25 +556,14 @@
   </div>
 </div>
 
-<!-- Mobile Error Banner (< 768px — preserved) -->
+<!-- Mobile Load Error State (consistent across desktop/mobile resize; refresh errors on mobile use ToastService) -->
 @if (loadError(); as error) {
-  <div
-    class="md:hidden px-4 py-2 bg-red-100/80 text-red-900 text-xs font-medium flex items-center justify-between shrink-0"
-    role="alert"
-  >
-    <span>{{ error }}</span>
-    <button
-      (click)="loadSessions()"
-      class="underline hover:no-underline font-semibold cursor-pointer"
-      type="button"
-    >
-      Повторити
-    </button>
-  </div>
+  <app-table-error-state (retry)="loadSessions()" [message]="error" class="md:hidden" />
 }
 
 <!-- Mobile Borderless Soft-Elevated Session Cards (< 768px — preserved untouched) -->
 <div
+  [class.hidden]="!!loadError()"
   class="md:hidden flex-1 min-h-0 overflow-y-auto bg-[#F2F4F7] p-3 space-y-2.5 pb-20 no-scrollbar"
   data-mobile-session-list
 >
@@ -836,6 +814,8 @@
             </label>
             <input
               (input)="onTitleChange($any($event.target).value)"
+              [attr.aria-describedby]="formError() ? 'session-title-error' : null"
+              [attr.aria-invalid]="!!formError()"
               [disabled]="submitting()"
               [value]="titleInput()"
               class="w-full px-3 py-2 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-base md:text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors disabled:opacity-60"
@@ -845,6 +825,16 @@
               required
               type="text"
             />
+            @if (formError(); as err) {
+              <div
+                class="flex items-center gap-1.5 text-xs font-medium text-[#DC2626]"
+                id="session-title-error"
+                role="alert"
+              >
+                <svg [size]="14" class="shrink-0" lucideAlertCircle></svg>
+                <span>{{ err }}</span>
+              </div>
+            }
           </div>
 
           <!-- Scope Subaccounts -->
@@ -869,16 +859,6 @@
             optionalHint="(необов’язково)"
             placeholder="Усі рахунки — або оберіть…"
           />
-
-          @if (formError(); as err) {
-            <div
-              class="flex items-center gap-1.5 text-xs font-medium text-[#DC2626]"
-              role="alert"
-            >
-              <svg [size]="14" class="shrink-0" lucideAlertCircle></svg>
-              <span>{{ err }}</span>
-            </div>
-          }
         </div>
 
         <footer

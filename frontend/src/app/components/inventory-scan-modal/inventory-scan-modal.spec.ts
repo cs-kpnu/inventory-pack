@@ -4,6 +4,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
+import { ToastService } from '../../services/toast.service';
 import { RecordInventoryScanResponse } from '../../models/inventory.model';
 import { InventoryScanModal } from './inventory-scan-modal';
 
@@ -45,16 +46,17 @@ describe('InventoryScanModal', () => {
     });
 
     const fixture = TestBed.createComponent(InventoryScanModal);
+    const toast = TestBed.inject(ToastService);
     fixture.componentRef.setInput('sessionId', 'session-1');
     fixture.componentRef.setInput('sessionTitle', 'Сесія 1');
     document.body.appendChild(fixture.nativeElement);
     fixture.detectChanges();
 
-    return { fixture, component: fixture.componentInstance, recordScan };
+    return { fixture, component: fixture.componentInstance, recordScan, toast };
   }
 
-  it('auto-focuses USB input, validates format, submits scan, clears & refocuses input, and emits scanRecorded', async () => {
-    const { fixture, component, recordScan } = setup();
+  it('auto-focuses USB input, validates format, submits scan, clears & refocuses input, and emits scanRecorded and toasts', async () => {
+    const { fixture, component, recordScan, toast } = setup();
     const recordedSpy = vi.fn();
     component.scanRecorded.subscribe(recordedSpy);
 
@@ -64,13 +66,15 @@ describe('InventoryScanModal', () => {
       const input = el.querySelector<HTMLInputElement>('[data-scan-payload-input]')!;
       expect(document.activeElement).toBe(input);
 
-      // Invalid payload shows inline error without calling API
+      // Invalid payload shows error toast without calling API or rendering inline banner
       input.value = 'INVALID-CODE';
       input.dispatchEvent(new Event('input'));
       el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
       fixture.detectChanges();
       expect(recordScan).not.toHaveBeenCalled();
-      expect(el.querySelector('[data-scan-feedback="Error"]')?.textContent).toContain('UA1');
+      expect(el.querySelector('[data-scan-feedback]')).toBeNull();
+      expect(toast.toasts()[0].kind).toBe('error');
+      expect(toast.toasts()[0].title).toContain('UA1');
 
       // Valid lowercase payload normalizes to uppercase, emits scanRecorded, clears and refocuses
       input.value = VALID_PAYLOAD.toLowerCase();
@@ -83,17 +87,23 @@ describe('InventoryScanModal', () => {
       expect(recordedSpy).toHaveBeenCalledTimes(1);
       expect(component.payloadInput()).toBe('');
       expect(document.activeElement).toBe(input);
-      expect(el.querySelector('[data-scan-feedback="Matched"]')?.textContent).toContain('Знайдено');
+      expect(el.querySelector('[data-scan-feedback]')).toBeNull();
+      expect(toast.toasts()[0]).toMatchObject({
+        kind: 'success',
+        title: 'Знайдено',
+        detail: 'Ноутбук Lenovo ThinkPad',
+      });
+      expect(toast.toasts()[0].monoDetail).toContain(VALID_PAYLOAD);
 
-      // OutOfScopeMvo and Duplicate render distinct feedback banners
+      // OutOfScopeMvo and Duplicate emit warning and info toasts respectively
       recordScan.mockReturnValueOnce(of(makeScanResponse('OutOfScopeMvo', OTHER_PAYLOAD)));
       input.value = OTHER_PAYLOAD;
       input.dispatchEvent(new Event('input'));
       el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
       fixture.detectChanges();
-      expect(el.querySelector('[data-scan-feedback="OutOfScopeMvo"]')?.textContent).toContain(
-        'Петренко П.П.',
-      );
+      expect(toast.toasts()[0].kind).toBe('warning');
+      expect(toast.toasts()[0].title).toContain('Петренко П.П.');
+      expect(toast.toasts()[0].monoDetail).toContain('Рах. 1016');
 
       // Real backend returns response.outcome = 'Duplicate' while scan.outcome retains original ('Matched')
       recordScan.mockReturnValueOnce(
@@ -106,12 +116,9 @@ describe('InventoryScanModal', () => {
       input.dispatchEvent(new Event('input'));
       el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
       fixture.detectChanges();
-      expect(el.querySelector('[data-scan-feedback="Duplicate"]')?.textContent).toContain(
-        'Дублікат',
-      );
-      expect(el.querySelector('[data-scan-feedback="Duplicate"]')?.textContent).not.toContain(
-        'Знайдено',
-      );
+      expect(toast.toasts()[0].kind).toBe('info');
+      expect(toast.toasts()[0].title).toContain('Дублікат');
+      expect(toast.toasts()[0].title).not.toContain('Знайдено');
       expect(component.recordedCount()).toBe(2);
     } finally {
       fixture.nativeElement.remove();
@@ -154,7 +161,7 @@ describe('InventoryScanModal', () => {
     trigger.focus();
 
     const pending$ = new Subject<RecordInventoryScanResponse>();
-    const { fixture, component, recordScan } = setup(vi.fn().mockReturnValue(pending$));
+    const { fixture, component, recordScan, toast } = setup(vi.fn().mockReturnValue(pending$));
     fixture.componentRef.setInput('returnFocusTo', trigger);
     const closedSpy = vi.fn();
     const conflictSpy = vi.fn();
@@ -172,14 +179,14 @@ describe('InventoryScanModal', () => {
       el.querySelector<HTMLElement>('[data-scan-modal-backdrop]')!.click();
       expect(closedSpy).not.toHaveBeenCalled();
 
-      // 409 conflict locks session, emits sessionConflict, and shows error
+      // 409 conflict locks session, emits sessionConflict, and shows error toast
       pending$.error(new HttpErrorResponse({ status: 409, error: { error: 'Сесію вже завершено' } }));
       fixture.detectChanges();
       expect(conflictSpy).toHaveBeenCalledTimes(1);
       expect(component.sessionLocked()).toBe(true);
-      expect(el.querySelector('[data-scan-feedback="Error"]')?.textContent).toContain(
-        'Сесію вже завершено',
-      );
+      expect(el.querySelector('[data-scan-feedback]')).toBeNull();
+      expect(toast.toasts()[0].kind).toBe('error');
+      expect(toast.toasts()[0].title).toContain('Сесію вже завершено');
       expect(recordScan).toHaveBeenCalledTimes(1);
 
       // Escape now closes modal and destroying restores focus
@@ -201,17 +208,19 @@ describe('InventoryScanModal', () => {
       .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })))
       .mockReturnValueOnce(pending$)
       .mockReturnValue(of(makeScanResponse('Matched')));
-    const { fixture, component } = setup(recordScan);
+    const { fixture, component, toast } = setup(recordScan);
 
     try {
       const el = fixture.nativeElement as HTMLElement;
       const dialog = el.querySelector<HTMLElement>('[role="dialog"]')!;
 
-      // 404 shows helpful error, and switching to camera clears stale banner + leaves reticle neutral
+      // 404 shows error toast, and switching to camera leaves reticle neutral with no inline banner
       component.onPayloadInput(VALID_PAYLOAD);
       component.submitManual(new Event('submit'));
       fixture.detectChanges();
-      expect(el.querySelector('[data-scan-feedback="Error"]')?.textContent).toContain('не зареєстровано');
+      expect(toast.toasts()[0].kind).toBe('error');
+      expect(toast.toasts()[0].title).toContain('не зареєстровано');
+      expect(el.querySelector('[data-scan-feedback]')).toBeNull();
       expect(component.reticleFlash()).toBeNull();
 
       el.querySelector<HTMLButtonElement>('[data-scan-tab="camera"]')!.click();
@@ -320,9 +329,12 @@ describe('InventoryScanModal', () => {
       expect(playErrorSpy).toHaveBeenCalledTimes(2);
 
       vi.advanceTimersByTime(1600);
+      const toast = TestBed.inject(ToastService);
+      toast.clearAll();
       recordScan.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 401 })));
       component.onCameraScan(OTHER_PAYLOAD);
       expect(playErrorSpy).toHaveBeenCalledTimes(2);
+      expect(toast.toasts().length).toBe(0);
     } finally {
       fixture.nativeElement.remove();
     }

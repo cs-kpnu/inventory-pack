@@ -7,6 +7,7 @@ import {
   InventoryReportExportOptions,
   ReportsApiService,
 } from '../../services/reports-api.service';
+import { ToastService } from '../../services/toast.service';
 import { InventoryExportDialog } from './inventory-export-dialog';
 
 @Component({
@@ -48,6 +49,7 @@ describe('InventoryExportDialog', () => {
     });
 
     const fixture = TestBed.createComponent(TestHost);
+    const toast = TestBed.inject(ToastService);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
 
@@ -56,11 +58,12 @@ describe('InventoryExportDialog', () => {
       host: fixture.componentInstance,
       el,
       downloadSpy,
+      toast,
     };
   }
 
   it('defaults to xlsx, status sort, excludeUnlabeled=true, and both detail sections enabled', () => {
-    const { fixture, el, downloadSpy } = setup();
+    const { fixture, el, downloadSpy, toast } = setup();
 
     expect(el.textContent).toContain('Річна інвентаризація — ауд. 204');
 
@@ -78,7 +81,12 @@ describe('InventoryExportDialog', () => {
       includeOutOfScope: true,
       sortBy: 'status',
     });
-    expect(el.textContent).toContain('inventory-report-11111111.xlsx');
+    expect(el.querySelector('[role="status"]')).toBeNull();
+    expect(toast.toasts()[0]).toMatchObject({
+      kind: 'success',
+      title: 'Звіт сформовано та завантажено',
+      monoDetail: 'inventory-report-11111111.xlsx',
+    });
   });
 
   it('passes selected format, sort order, and section toggles to ReportsApiService', () => {
@@ -122,7 +130,7 @@ describe('InventoryExportDialog', () => {
     });
   });
 
-  it('parses Ukrainian error message from Blob HTTP error response', async () => {
+  it('parses Ukrainian error message from Blob HTTP error response and shows error toast (skipping 401)', async () => {
     const blob = new Blob(
       [JSON.stringify({ error: 'Сесію інвентаризації не знайдено.' })],
       { type: 'application/json' },
@@ -132,7 +140,7 @@ describe('InventoryExportDialog', () => {
       error: blob,
     });
 
-    const { fixture, el } = setup(() => throwError(() => httpError));
+    const { fixture, el, downloadSpy, toast } = setup(() => throwError(() => httpError));
 
     const downloadBtn = Array.from(el.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Завантажити звіт'),
@@ -142,8 +150,21 @@ describe('InventoryExportDialog', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     fixture.detectChanges();
 
-    const alert = el.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain('Сесію інвентаризації не знайдено.');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts()[0]).toMatchObject({
+      kind: 'error',
+      title: 'Не вдалося сформувати звіт',
+      detail: 'Сесію інвентаризації не знайдено.',
+    });
+
+    toast.clearAll();
+    downloadSpy.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 401 })),
+    );
+    downloadBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    fixture.detectChanges();
+    expect(toast.toasts().length).toBe(0);
   });
 
   it('blocks dismiss while downloading and emits dismiss on Escape when idle', () => {

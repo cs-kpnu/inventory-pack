@@ -653,9 +653,24 @@ export class InventoryListPage {
           if (err instanceof HttpErrorResponse && err.status === 401) {
             return;
           }
-          this.loadError.set(
-            this.extractErrorMessage(err, 'Не вдалося завантажити список сесій інвентаризації.'),
+          const message = this.extractErrorMessage(
+            err,
+            'Не вдалося завантажити список сесій інвентаризації.',
           );
+          if (
+            this.sessions().length > 0 &&
+            typeof window !== 'undefined' &&
+            window.innerWidth < 768
+          ) {
+            this.toastService.showError({
+              title: 'Не вдалося оновити список сесій',
+              detail: message,
+              actionLabel: 'Повторити',
+              onAction: () => this.loadSessions(),
+            });
+            return;
+          }
+          this.loadError.set(message);
         },
       });
   }
@@ -830,9 +845,9 @@ export class InventoryListPage {
             return;
           }
           if (this.createModalOpen()) {
-            this.formError.set(
-              this.extractErrorMessage(err, 'Не вдалося завантажити список МВО.'),
-            );
+            this.toastService.showError({
+              title: this.extractErrorMessage(err, 'Не вдалося завантажити список МВО.'),
+            });
           }
         },
       });
@@ -868,9 +883,9 @@ export class InventoryListPage {
             return;
           }
           if (this.createModalOpen()) {
-            this.formError.set(
-              this.extractErrorMessage(err, 'Не вдалося завантажити список субрахунків.'),
-            );
+            this.toastService.showError({
+              title: this.extractErrorMessage(err, 'Не вдалося завантажити список субрахунків.'),
+            });
           }
         },
       });
@@ -1031,9 +1046,9 @@ export class InventoryListPage {
           if (err instanceof HttpErrorResponse && err.status === 401) {
             return;
           }
-          this.formError.set(
-            this.extractErrorMessage(err, 'Не вдалося створити сесію інвентаризації.'),
-          );
+          this.toastService.showError({
+            title: this.extractErrorMessage(err, 'Не вдалося створити сесію інвентаризації.'),
+          });
         },
       });
   }

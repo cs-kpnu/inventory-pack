@@ -126,9 +126,7 @@ export class InventoryScanPage {
 
   readonly confirmCompleteOpen = signal(false);
   readonly completing = signal(false);
-  readonly completeError = signal<string | null>(null);
   readonly reopening = signal(false);
-  readonly reopenError = signal<string | null>(null);
   readonly exportSession = signal<{ id: string; title: string } | null>(null);
 
   readonly manualPayloadInput = signal('');
@@ -236,9 +234,7 @@ export class InventoryScanPage {
       this.mobileScansSheetTab.set('scans');
       this.mobileCompletedTab.set('scans');
       this.mobileCameraStopped.set(false);
-      this.completeError.set(null);
       this.reopening.set(false);
-      this.reopenError.set(null);
       this.pollError.set(null);
       this.notFound.set(false);
       this.manualPayloadInput.set('');
@@ -486,13 +482,11 @@ export class InventoryScanPage {
       return;
     }
     this.activeMobileSheet.set(null);
-    this.completeError.set(null);
     this.confirmCompleteOpen.set(true);
   }
 
   onViewRemainingFromComplete(): void {
     this.confirmCompleteOpen.set(false);
-    this.completeError.set(null);
     this.openMobileScansTab('remaining');
   }
 
@@ -506,7 +500,6 @@ export class InventoryScanPage {
     this.cancelInFlightFetch();
     this.cancelInFlightReopen();
     this.reopening.set(true);
-    this.reopenError.set(null);
 
     const sub = this.inventoryApi
       .reopenSession(id)
@@ -532,7 +525,6 @@ export class InventoryScanPage {
           );
           this.activeMobileSheet.set(null);
           this.confirmCompleteOpen.set(false);
-          this.completeError.set(null);
           this.mobileCameraStopped.set(false);
           this.mobileCompletedTab.set('scans');
           this.pollError.set(null);
@@ -551,8 +543,12 @@ export class InventoryScanPage {
           if (err instanceof HttpErrorResponse && err.status === 401) {
             return;
           }
-          this.reopenError.set(
-            extractApiErrorMessage(err, 'Не вдалося відкрити сесію повторно.'),
+          const fallback = 'Не вдалося відкрити сесію повторно.';
+          const detail = extractApiErrorMessage(err, fallback);
+          this.toast.showError(
+            detail === fallback
+              ? { title: fallback }
+              : { title: 'Не вдалося відкрити сесію повторно', detail },
           );
         },
       });
@@ -564,7 +560,6 @@ export class InventoryScanPage {
       return;
     }
     this.confirmCompleteOpen.set(false);
-    this.completeError.set(null);
   }
 
   confirmCompleteSession(): void {
@@ -575,7 +570,6 @@ export class InventoryScanPage {
 
     this.cancelInFlightFetch();
     this.completing.set(true);
-    this.completeError.set(null);
 
     this.inventoryApi
       .completeSession(id)
@@ -591,7 +585,6 @@ export class InventoryScanPage {
           this.cameraOpen.set(false);
           this.mobileToastVisible.set(false);
           this.pollError.set(null);
-          this.reopenError.set(null);
           this.session.update((current) =>
             current
               ? {
@@ -608,8 +601,15 @@ export class InventoryScanPage {
           if (this.sessionId() !== id) {
             return;
           }
-          this.completeError.set(
-            this.extractErrorMessage(err, 'Не вдалося завершити сесію інвентаризації.'),
+          if (err instanceof HttpErrorResponse && err.status === 401) {
+            return;
+          }
+          const fallback = 'Не вдалося завершити сесію інвентаризації.';
+          const detail = this.extractErrorMessage(err, fallback);
+          this.toast.showError(
+            detail === fallback
+              ? { title: fallback }
+              : { title: 'Не вдалося завершити сесію інвентаризації', detail },
           );
         },
       });
@@ -848,8 +848,6 @@ export class InventoryScanPage {
             if (activeSheet === 'manual' || activeSheet === 'scans') {
               this.activeMobileSheet.set(null);
             }
-          } else {
-            this.reopenError.set(null);
           }
           this.loadError.set(null);
           this.pollError.set(null);

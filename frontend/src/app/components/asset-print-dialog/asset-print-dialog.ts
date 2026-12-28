@@ -15,7 +15,6 @@ import {
   viewChild,
 } from '@angular/core';
 import {
-  LucideCheck,
   LucideFileText,
   LucidePrinter,
   LucideRotateCcw,
@@ -26,6 +25,7 @@ import {
 import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { PrintableLabelItem } from '../../models/printable-label.model';
 import { AssetPrintService } from '../../services/asset-print.service';
+import { ToastService } from '../../services/toast.service';
 
 const DEFAULT_LABEL_WIDTH_MM = 72;
 const DEFAULT_LABEL_HEIGHT_MM = 40;
@@ -36,7 +36,6 @@ const MAX_TWO_COLUMN_WIDTH_MM = 80;
   imports: [
     BackdropDismissDirective,
     DatePipe,
-    LucideCheck,
     LucideFileText,
     LucidePrinter,
     LucideRotateCcw,
@@ -52,6 +51,7 @@ export class AssetPrintDialog {
 
   readonly printService = inject(AssetPrintService);
 
+  private readonly toastService = inject(ToastService);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
@@ -150,10 +150,26 @@ export class AssetPrintDialog {
   }
 
   async confirmPrinted(): Promise<void> {
-    if (await this.printService.setPrintConfirmation(Array.from(this.confirmationIds()), true)) {
+    const ok = await this.printService.setPrintConfirmation(Array.from(this.confirmationIds()), true);
+    if (ok) {
+      this.toastService.showSuccess({
+        title: 'Позначку друку збережено',
+        detail: this.printService.message() ?? undefined,
+      });
+      this.printService.message.set(null);
       if (!this.destroyRef.destroyed) {
         this.closeConfirmation();
       }
+      return;
+    }
+
+    const error = this.printService.error();
+    if (error) {
+      this.toastService.showError({
+        title: 'Не вдалося зберегти позначки',
+        detail: error,
+      });
+      this.printService.error.set(null);
     }
   }
 
@@ -271,7 +287,9 @@ export class AssetPrintDialog {
         return;
       }
       this.clearPrintLayout();
-      this.printService.error.set('Не вдалося відкрити друк. Спробуйте ще раз.');
+      this.toastService.showError({
+        title: 'Не вдалося відкрити друк. Спробуйте ще раз.',
+      });
     }
   }
 

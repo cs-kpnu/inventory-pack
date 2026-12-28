@@ -1059,6 +1059,15 @@ describe('RejectedRowsPage', () => {
     expect(component.isRenderedGroupedView()).toBe(true);
     expect(el.querySelectorAll('[data-conflict-group]').length).toBe(1);
 
+    // BUG-02: toolbar omits duplicate counters; grouped conflicting row count moves to footer summaryNote
+    const toolbar = el.querySelector('[data-rejected-search]')?.closest('.border-b') as HTMLElement;
+    expect(toolbar.textContent).not.toContain('Конфліктних кодів:');
+    expect(toolbar.textContent).not.toContain('Знайдено:');
+    expect(sampleConflictsResponse.totalConflictingRowCount).toBeGreaterThan(0);
+    expect(el.querySelector('[data-pagination-summary-note]')?.textContent).toContain(
+      component.formatRowsCountLabel(sampleConflictsResponse.totalConflictingRowCount),
+    );
+
     // Switch to flat on page 2, then back to grouped -> resets to page 1 and dims without skeleton flash
     const nextFlat$ = new Subject<RejectedRowListResponse>();
     getRejectedRows.mockReturnValueOnce(nextFlat$.asObservable());

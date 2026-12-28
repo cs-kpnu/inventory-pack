@@ -1,8 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import {
-  LucideAlertCircle,
-  LucideCheck,
   LucideDownload,
   LucideFileSpreadsheet,
   LucideFileText,
@@ -15,6 +13,7 @@ import {
   InventoryReportSortBy,
   ReportsApiService,
 } from '../../services/reports-api.service';
+import { ToastService } from '../../services/toast.service';
 import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
 
@@ -35,8 +34,6 @@ interface SortOption {
   imports: [
     BackdropDismissDirective,
     SheetSwipeDismissDirective,
-    LucideAlertCircle,
-    LucideCheck,
     LucideDownload,
     LucideFileSpreadsheet,
     LucideFileText,
@@ -61,8 +58,6 @@ export class InventoryExportDialog {
   readonly includeMissingTags = signal(true);
   readonly includeOutOfScope = signal(true);
   readonly downloading = signal(false);
-  readonly errorMessage = signal<string | null>(null);
-  readonly lastDownloadedFile = signal<string | null>(null);
 
   readonly formatOptions: readonly FormatOption[] = [
     {
@@ -96,6 +91,7 @@ export class InventoryExportDialog {
   ];
 
   private readonly reportsApi = inject(ReportsApiService);
+  private readonly toastService = inject(ToastService);
 
   selectFormat(next: InventoryReportFormat): void {
     if (this.downloading()) {
@@ -103,39 +99,32 @@ export class InventoryExportDialog {
     }
 
     this.format.set(next);
-    this.errorMessage.set(null);
-    this.lastDownloadedFile.set(null);
   }
 
   selectSortBy(event: Event): void {
     const select = event.target as HTMLSelectElement;
     const value = select.value as InventoryReportSortBy;
     this.sortBy.set(value);
-    this.errorMessage.set(null);
   }
 
   toggleExcludeUnlabeled(event: Event): void {
     const checkbox = event.target as HTMLInputElement;
     this.excludeUnlabeled.set(checkbox.checked);
-    this.errorMessage.set(null);
   }
 
   toggleOnlyDiscrepancies(event: Event): void {
     const checkbox = event.target as HTMLInputElement;
     this.onlyDiscrepancies.set(checkbox.checked);
-    this.errorMessage.set(null);
   }
 
   toggleIncludeMissingTags(event: Event): void {
     const checkbox = event.target as HTMLInputElement;
     this.includeMissingTags.set(checkbox.checked);
-    this.errorMessage.set(null);
   }
 
   toggleIncludeOutOfScope(event: Event): void {
     const checkbox = event.target as HTMLInputElement;
     this.includeOutOfScope.set(checkbox.checked);
-    this.errorMessage.set(null);
   }
 
   download(): void {
@@ -144,8 +133,6 @@ export class InventoryExportDialog {
     }
 
     this.downloading.set(true);
-    this.errorMessage.set(null);
-    this.lastDownloadedFile.set(null);
 
     this.reportsApi
       .downloadSessionReport(this.sessionId(), {
@@ -159,7 +146,10 @@ export class InventoryExportDialog {
       .subscribe({
         next: (fileName) => {
           this.downloading.set(false);
-          this.lastDownloadedFile.set(fileName);
+          this.toastService.showSuccess({
+            title: 'Звіт сформовано та завантажено',
+            monoDetail: fileName,
+          });
         },
         error: (error: unknown) => {
           void this.handleDownloadError(error);
@@ -178,9 +168,15 @@ export class InventoryExportDialog {
   }
 
   private async handleDownloadError(error: unknown): Promise<void> {
-    const message = await this.extractErrorMessage(error);
-    this.errorMessage.set(message);
     this.downloading.set(false);
+    if (error instanceof HttpErrorResponse && error.status === 401) {
+      return;
+    }
+    const message = await this.extractErrorMessage(error);
+    this.toastService.showError({
+      title: 'Не вдалося сформувати звіт',
+      detail: message,
+    });
   }
 
   private async extractErrorMessage(error: unknown): Promise<string> {

@@ -42,6 +42,7 @@ import {
   InventorySessionItemsQuery,
 } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { ToastService } from '../../services/toast.service';
 
 const PAGE_SIZE = 100;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -87,6 +88,7 @@ interface SearchEvent {
 })
 export class InventoryMobileRemainingList {
   private readonly inventoryApi = inject(InventoryApiService);
+  private readonly toastService = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly sessionId = input.required<string>();
@@ -177,10 +179,25 @@ export class InventoryMobileRemainingList {
           }).pipe(
             catchError((err: unknown) => {
               if (this.sessionId() === sessionId) {
-                if (!silent || this.items().length === 0) {
-                  this.error.set(
-                    this.extractErrorMessage(err, 'Не вдалося завантажити список позицій.'),
-                  );
+                if (err instanceof HttpErrorResponse && err.status === 401) {
+                  this.loading.set(false);
+                  return EMPTY;
+                }
+                const message = this.extractErrorMessage(
+                  err,
+                  'Не вдалося завантажити список позицій.',
+                );
+                if (this.items().length > 0) {
+                  if (!silent) {
+                    this.toastService.showError({
+                      title: 'Не вдалося оновити залишок',
+                      detail: message,
+                      actionLabel: 'Повторити',
+                      onAction: () => this.retryLoad(),
+                    });
+                  }
+                } else {
+                  this.error.set(message);
                 }
                 if (!silent) {
                   this.lastDispatchedSearch = null;

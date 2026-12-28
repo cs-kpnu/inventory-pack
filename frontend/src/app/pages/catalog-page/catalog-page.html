@@ -97,19 +97,6 @@
         </div>
 
         <div class="flex items-center gap-2.5 text-sm text-[#525252] ml-auto shrink-0">
-          <span class="whitespace-nowrap">
-            Всього:
-            <strong class="font-mono text-[13px] text-[#171717]">
-              @if (ledgerService.loading() && !ledgerService.hasLoadedOnce()) {
-                —
-              } @else if (ledgerService.error()) {
-                —
-              } @else {
-                {{ ledgerService.totalCount() }}
-              }
-            </strong>
-          </span>
-
           <button
             (click)="refreshCatalog()"
             [disabled]="ledgerService.loading()"

@@ -4,6 +4,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryMobileRemainingList } from './inventory-mobile-remaining-list';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { ToastService } from '../../services/toast.service';
 import {
   makeItemTagsResponse,
   makeReconciliationItem,
@@ -599,7 +600,7 @@ describe('InventoryMobileRemainingList', () => {
     expect(emitted).toEqual(['UA1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB']);
   });
 
-  it('shows inline error banner on failed search with existing items and allows retrying or re-typing the same query', () => {
+  it('shows error toast on failed search with existing items and allows retrying or re-typing the same query', () => {
     vi.useFakeTimers();
     const { fixture, el, spies } = setup();
     expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(2);
@@ -616,12 +617,17 @@ describe('InventoryMobileRemainingList', () => {
     vi.advanceTimersByTime(250);
     fixture.detectChanges();
 
-    // Existing items remain visible and inline error banner appears
+    const toast = TestBed.inject(ToastService);
+
+    // Existing items remain visible and error toast appears with retry action (no inline banner)
     expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(2);
     expect(el.querySelector('[data-mobile-remaining-error]')).toBeNull();
-    const inlineError = el.querySelector('[data-mobile-remaining-inline-error]');
-    expect(inlineError).not.toBeNull();
-    expect(inlineError?.textContent).toContain('Повторити');
+    expect(el.querySelector('[data-mobile-remaining-inline-error]')).toBeNull();
+    expect(toast.toasts()[0]).toMatchObject({
+      kind: 'error',
+      title: 'Не вдалося оновити залишок',
+      actionLabel: 'Повторити',
+    });
 
     // Re-typing the exact same query is NOT suppressed after failure
     spies.getSessionItems.mockClear();
@@ -641,10 +647,10 @@ describe('InventoryMobileRemainingList', () => {
     fixture.detectChanges();
 
     expect(spies.getSessionItems).toHaveBeenCalledTimes(2);
-    expect(el.querySelector('[data-mobile-remaining-inline-error]')).toBeNull();
     expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(1);
 
-    // Trigger another failure and test the inline retry button directly
+    // Trigger another failure and invoke toast retry action directly
+    toast.clearAll();
     spies.getSessionItems.mockReturnValue(
       throwError(() => new HttpErrorResponse({ status: 503 })),
     );
@@ -653,7 +659,7 @@ describe('InventoryMobileRemainingList', () => {
     fixture.detectChanges();
     vi.advanceTimersByTime(250);
     fixture.detectChanges();
-    expect(el.querySelector('[data-mobile-remaining-inline-error]')).not.toBeNull();
+    expect(toast.toasts()[0].actionLabel).toBe('Повторити');
 
     spies.getSessionItems.mockImplementation((_sessionId: string, query: { status?: string }) =>
       of(
@@ -664,12 +670,38 @@ describe('InventoryMobileRemainingList', () => {
         }),
       ),
     );
-    el.querySelector<HTMLButtonElement>('[data-mobile-remaining-inline-retry]')!.click();
+    toast.toasts()[0].onAction?.();
     fixture.detectChanges();
 
-    expect(el.querySelector('[data-mobile-remaining-inline-error]')).toBeNull();
     expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(1);
     expect(el.textContent).toContain('Ноутбук Lenovo ThinkPad');
+  });
+
+  it('suppresses error toast on failing silent refreshVersion update and 401 when items are loaded', () => {
+    const { fixture, el, spies } = setup();
+    const toast = TestBed.inject(ToastService);
+    toast.clearAll();
+    expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(2);
+
+    // Silent refresh failure must NOT emit a toast or overwrite existing items
+    spies.getSessionItems.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 503 })),
+    );
+    fixture.componentRef.setInput('refreshVersion', 1);
+    fixture.detectChanges();
+    expect(toast.toasts().length).toBe(0);
+    expect(el.querySelector('[data-mobile-remaining-error]')).toBeNull();
+    expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(2);
+
+    // Non-silent 401 must NOT emit a toast or set inline error
+    spies.getSessionItems.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 401 })),
+    );
+    fixture.componentInstance.retryLoad();
+    fixture.detectChanges();
+    expect(toast.toasts().length).toBe(0);
+    expect(el.querySelector('[data-mobile-remaining-error]')).toBeNull();
+    expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(2);
   });
 
   it('deduplicates items appearing in both partial and missing responses, preferring partial', () => {

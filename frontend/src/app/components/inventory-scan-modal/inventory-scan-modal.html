@@ -145,51 +145,6 @@
           Сканування заблоковано, оскільки сесію вже завершено.
         </div>
       }
-
-      @if (feedback(); as fb) {
-        @if (fb.kind === 'Error') {
-          <div class="flex items-start gap-2.5 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]" data-scan-feedback="Error" role="alert">
-            <svg [size]="15" class="shrink-0 mt-0.5 text-[#DC2626]" lucideAlertCircle></svg>
-            <div class="min-w-0 space-y-0.5">
-              <div class="font-semibold">{{ fb.message }}</div>
-              @if (fb.payload) {
-                <div class="font-mono text-[11px] text-[#7F1D1D] truncate">{{ fb.payload }}</div>
-              }
-            </div>
-          </div>
-        } @else {
-          <div
-            [attr.data-scan-feedback]="fb.kind"
-            [class]="
-              fb.kind === 'Matched'
-                ? 'border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]'
-                : fb.kind === 'Duplicate'
-                  ? 'border-[#BAE6FD] bg-[#F0F9FF] text-[#075985]'
-                  : 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
-            "
-            class="flex items-start gap-2.5 rounded-md border px-3.5 py-2.5 text-xs"
-            role="status"
-          >
-            @if (fb.kind === 'Matched') {
-              <svg [size]="15" class="shrink-0 mt-0.5 text-[#059669]" lucideCheck></svg>
-            } @else if (fb.kind === 'Duplicate') {
-              <svg [size]="15" class="shrink-0 mt-0.5 text-[#0284C7]" lucideInfo></svg>
-            } @else {
-              <svg [size]="15" class="shrink-0 mt-0.5 text-[#D97706]" lucideAlertTriangle></svg>
-            }
-            <div class="min-w-0 space-y-0.5">
-              <div class="font-semibold">{{ outcomeLabel(fb) }}</div>
-              <div class="text-[#171717] font-medium truncate">{{ fb.scan.name }}</div>
-              <div class="font-mono text-[11px] opacity-80 truncate">
-                {{ fb.scan.code }} · {{ fb.scan.payload }}
-                @if (isOutOfScope(fb) && fb.scan.subaccount) {
-                  <span> · Рах. {{ fb.scan.subaccount }}</span>
-                }
-              </div>
-            </div>
-          </div>
-        }
-      }
     </div>
 
     <footer class="flex items-center justify-between gap-3 border-t border-[#EFEFEF] bg-[#FAFAFA] px-5 py-3">

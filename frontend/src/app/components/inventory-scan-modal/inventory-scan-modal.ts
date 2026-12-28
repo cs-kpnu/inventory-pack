@@ -15,11 +15,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
 import {
-  LucideAlertCircle,
-  LucideAlertTriangle,
   LucideCamera,
-  LucideCheck,
-  LucideInfo,
   LucideKeyboard,
   LucideQrCode,
   LucideRotateCw,
@@ -31,11 +27,11 @@ import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.dire
 import { RecordInventoryScanResponse } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
+import { ToastService } from '../../services/toast.service';
 import { extractApiErrorMessage } from '../../utils/api-error.util';
 import {
   getScanOutcomeLabel,
   isOutOfScopeScan,
-  ScanFeedbackBanner,
   UA1_PAYLOAD_REGEX,
 } from '../../utils/inventory-scan.util';
 import { QrCameraScanner, ReticleFeedbackTone } from '../qr-camera-scanner/qr-camera-scanner';
@@ -44,6 +40,7 @@ export type ScanModalTab = 'usb' | 'camera';
 
 const CAMERA_DEDUPE_MS = 1500;
 const RETICLE_FLASH_DURATION_MS = 1000;
+const SCAN_TOAST_DURATION_MS = 3500;
 const FOCUSABLE_SELECTOR = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 function isElementVisible(el: HTMLElement): boolean {
@@ -65,10 +62,6 @@ function isElementVisible(el: HTMLElement): boolean {
     LucideQrCode,
     LucideKeyboard,
     LucideCamera,
-    LucideCheck,
-    LucideAlertTriangle,
-    LucideAlertCircle,
-    LucideInfo,
     LucideRotateCw,
     LucideVolume2,
     LucideVolumeX,
@@ -90,7 +83,6 @@ export class InventoryScanModal {
   readonly payloadInput = signal('');
   readonly submitting = signal(false);
   readonly sessionLocked = signal(false);
-  readonly feedback = signal<ScanFeedbackBanner | null>(null);
   readonly reticleFlash = signal<ReticleFeedbackTone>(null);
   readonly recordedCount = signal(0);
 
@@ -99,6 +91,7 @@ export class InventoryScanModal {
   );
 
   private readonly inventoryApi = inject(InventoryApiService);
+  private readonly toastService = inject(ToastService);
   protected readonly scanAudio = inject(ScanAudioFeedbackService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
@@ -135,9 +128,6 @@ export class InventoryScanModal {
     if (this.activeTab() === tab || this.submitting()) return;
     this.activeTab.set(tab);
     this.clearReticleFlash();
-    if (!this.sessionLocked()) {
-      this.feedback.set(null);
-    }
     if (tab === 'usb') this.focusScanInput();
   }
 
@@ -214,12 +204,6 @@ export class InventoryScanModal {
     }
   }
 
-  outcomeLabel = (banner: Exclude<ScanFeedbackBanner, { kind: 'Error' }>): string =>
-    banner.kind === 'Duplicate' ? 'Дублікат' : getScanOutcomeLabel(banner.scan);
-
-  isOutOfScope = (banner: Exclude<ScanFeedbackBanner, { kind: 'Error' }>): boolean =>
-    isOutOfScopeScan(banner.scan);
-
   private submitPayload(raw: string, source: ScanModalTab): void {
     if (this.submitting() || this.sessionLocked()) return;
     const trimmed = raw.trim();
@@ -227,10 +211,9 @@ export class InventoryScanModal {
 
     if (!UA1_PAYLOAD_REGEX.test(trimmed)) {
       this.scanAudio.playError();
-      this.feedback.set({
-        kind: 'Error',
-        message: 'Невірний формат QR-коду. Очікується UA1:<32 HEX символи>.',
-        payload: trimmed,
+      this.toastService.showError({
+        title: 'Невірний формат QR-коду. Очікується UA1:<32 HEX символи>.',
+        monoDetail: trimmed,
       });
       if (source === 'usb') this.focusScanInput(true);
       return;
@@ -246,7 +229,7 @@ export class InventoryScanModal {
         next: (response) => {
           this.submitting.set(false);
           this.scanAudio.playOutcome(response.outcome);
-          this.feedback.set({ kind: response.outcome, scan: response.scan });
+          this.emitScanToast(response);
           if (source === 'camera') {
             this.triggerReticleFlash(
               response.outcome === 'Matched'
@@ -276,7 +259,10 @@ export class InventoryScanModal {
                 : status === 400
                   ? 'Невірний формат QR-коду. Очікується UA1:<32 HEX символи>.'
                   : 'Не вдалося зафіксувати скан.';
-          this.feedback.set({ kind: 'Error', message: extractApiErrorMessage(err, fallback), payload: normalized });
+          this.toastService.showError({
+            title: extractApiErrorMessage(err, fallback),
+            monoDetail: normalized,
+          });
           if (source === 'camera') {
             this.triggerReticleFlash('red');
           }
@@ -288,6 +274,28 @@ export class InventoryScanModal {
           }
         },
       });
+  }
+
+  private emitScanToast(response: RecordInventoryScanResponse): void {
+    const scan = response.scan;
+    const monoDetail =
+      `${scan.code} · ${scan.payload}` +
+      (isOutOfScopeScan(scan) && scan.subaccount ? ` · Рах. ${scan.subaccount}` : '');
+    const title = response.outcome === 'Duplicate' ? 'Дублікат' : getScanOutcomeLabel(scan);
+    const toastInput = {
+      title,
+      detail: scan.name,
+      monoDetail,
+      durationMs: SCAN_TOAST_DURATION_MS,
+    };
+
+    if (response.outcome === 'Matched') {
+      this.toastService.showSuccess(toastInput);
+    } else if (response.outcome === 'Duplicate') {
+      this.toastService.showInfo(toastInput);
+    } else {
+      this.toastService.showWarning(toastInput);
+    }
   }
 
   private triggerReticleFlash(tone: Exclude<ReticleFeedbackTone, null>): void {

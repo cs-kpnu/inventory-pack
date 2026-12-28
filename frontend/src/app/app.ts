@@ -8,7 +8,6 @@ import {
   inject,
   Injector,
   linkedSignal,
-  signal,
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -16,10 +15,7 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { filter, map, startWith } from 'rxjs';
 import {
   LucideBookOpen,
-  LucideChevronDown,
-  LucideFileWarning,
   LucideLogOut,
-  LucideMonitor,
   LucideScanLine,
   LucideUpload,
   LucideX,
@@ -31,6 +27,7 @@ import { MobileChromeService } from './services/mobile-chrome.service';
 import { PwaUpdateService } from './services/pwa-update.service';
 import { ToastService } from './services/toast.service';
 import { BackdropDismissDirective } from './directives/backdrop-dismiss.directive';
+import { AccountMenu } from './components/account-menu/account-menu';
 import { BrandLogo } from './components/brand-logo/brand-logo';
 import { ExcelImportModal } from './components/excel-import-modal/excel-import-modal';
 import { ToastContainer } from './components/toast-container/toast-container';
@@ -41,14 +38,12 @@ import { ToastContainer } from './components/toast-container/toast-container';
     BackdropDismissDirective,
     RouterOutlet,
     RouterLink,
+    AccountMenu,
     BrandLogo,
     ExcelImportModal,
     ToastContainer,
     LucideBookOpen,
-    LucideChevronDown,
-    LucideFileWarning,
     LucideLogOut,
-    LucideMonitor,
     LucideScanLine,
     LucideUpload,
     LucideX,
@@ -66,11 +61,9 @@ export class App {
   private readonly currentUserId = computed(() => this.authService.currentUser()?.id ?? null);
   private readonly injector = inject(Injector);
   private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly desktopUserMenuBtn =
-    viewChild<ElementRef<HTMLButtonElement>>('desktopUserMenuBtn');
+  private readonly accountMenu = viewChild<AccountMenu>('accountMenu');
   private readonly logoutDialog = viewChild<ElementRef<HTMLElement>>('logoutDialog');
 
-  readonly userMenuOpen = signal(false);
   readonly logoutModalOpen = linkedSignal({
     source: this.currentUserId,
     computation: () => false,
@@ -117,60 +110,8 @@ export class App {
     });
   }
 
-  private readonly normalizedAvatarUrl = computed(() => {
-    const raw = this.authService.currentUser()?.avatarUrl?.trim();
-    if (!raw || !/^https:\/\//i.test(raw)) {
-      return null;
-    }
-    return raw;
-  });
-
-  private readonly avatarSourceKey = computed(() => {
-    const userId = this.authService.currentUser()?.id ?? '';
-    const url = this.normalizedAvatarUrl() ?? '';
-    return `${userId}\0${url}`;
-  });
-
-  readonly avatarLoadFailed = linkedSignal({
-    source: this.avatarSourceKey,
-    computation: () => false,
-  });
-
-  readonly userAvatarUrl = computed(() =>
-    this.avatarLoadFailed() ? null : this.normalizedAvatarUrl(),
-  );
-
-  readonly userInitials = computed(() => {
-    const source = this.authService.displayName().trim();
-    if (!source) {
-      return '?';
-    }
-    const parts = source.split(/[\s@._-]+/).filter((part) => part.length > 0);
-    if (parts.length === 0) {
-      return '?';
-    }
-    if (parts.length >= 2) {
-      const first = Array.from(parts[0])[0] ?? '';
-      const second = Array.from(parts[1])[0] ?? '';
-      return (first + second).toUpperCase() || '?';
-    }
-    return Array.from(parts[0]).slice(0, 2).join('').toUpperCase() || '?';
-  });
-
-  onAvatarError(): void {
-    this.avatarLoadFailed.set(true);
-  }
-
-  toggleUserMenu(): void {
-    this.userMenuOpen.update((open) => !open);
-  }
-
-  closeUserMenu(): void {
-    this.userMenuOpen.set(false);
-  }
-
   requestLogout(): void {
-    this.userMenuOpen.set(false);
+    this.accountMenu()?.close();
     this.logoutModalOpen.set(true);
     afterNextRender(
       () => {
@@ -222,7 +163,7 @@ export class App {
       return;
     }
     this.logoutModalOpen.set(false);
-    this.desktopUserMenuBtn()?.nativeElement.focus();
+    this.accountMenu()?.focusTrigger();
   }
 
   confirmLogout(): void {
@@ -231,22 +172,6 @@ export class App {
     }
     this.assetImportService.closeUploadModal();
     this.authService.logout();
-  }
-
-  logout(): void {
-    this.userMenuOpen.set(false);
-    this.authService.logout();
-  }
-
-  @HostListener('document:click', ['$event'])
-  onDocumentClick(event: MouseEvent): void {
-    if (!this.userMenuOpen()) {
-      return;
-    }
-    const target = event.target as HTMLElement | null;
-    if (!target?.closest('[data-user-menu]')) {
-      this.userMenuOpen.set(false);
-    }
   }
 
   @HostListener('document:keydown.escape', ['$event'])
@@ -263,9 +188,9 @@ export class App {
       this.cancelLogout();
       return;
     }
-    if (this.userMenuOpen()) {
+    if (this.accountMenu()?.isOpen()) {
       event.stopImmediatePropagation();
-      this.userMenuOpen.set(false);
+      this.accountMenu()?.close(true);
     }
   }
 

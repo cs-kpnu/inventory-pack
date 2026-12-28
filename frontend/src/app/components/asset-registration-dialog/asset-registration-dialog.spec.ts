@@ -9,6 +9,7 @@ import {
   RegisteredAssetDto,
 } from '../../models/ledger-entry.model';
 import { AssetRegistrationService } from '../../services/asset-registration.service';
+import { ToastService } from '../../services/toast.service';
 import { AssetRegistrationDialog } from './asset-registration-dialog';
 
 function makeEntry(overrides: Partial<LedgerEntrySummaryDto> = {}): LedgerEntrySummaryDto {
@@ -305,7 +306,7 @@ describe('AssetRegistrationDialog', () => {
     expect(host.dismissCount).toBe(1);
   });
 
-  it('shows API error message on failure and allows retry with same idempotency key', () => {
+  it('shows API error toast on failure and allows retry with same idempotency key', () => {
     let shouldFail = true;
     const { fixture, el, serviceMock, findButton } = setup({
       registerImpl: () =>
@@ -313,14 +314,17 @@ describe('AssetRegistrationDialog', () => {
           ? throwError(() => ({ error: { error: 'Сервер тимчасово недоступний' } }))
           : of([makeAsset('a')]),
     });
+    const toast = TestBed.inject(ToastService);
 
     findButton('Зареєструвати (3)')!.click();
     fixture.detectChanges();
     findButton('Підтвердити')!.click();
     fixture.detectChanges();
 
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Сервер тимчасово недоступний');
-    expect(el.textContent).toContain('Повторна спроба з тими самими кількостями безпечна');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts()[0].kind).toBe('error');
+    expect(toast.toasts()[0].detail).toContain('Сервер тимчасово недоступний');
+    expect(toast.toasts()[0].detail).toContain('Повторна спроба з тими самими кількостями безпечна');
     expect(serviceMock.complete).not.toHaveBeenCalled();
 
     shouldFail = false;
@@ -423,14 +427,17 @@ describe('AssetRegistrationDialog', () => {
       'button[aria-label="Збільшити кількість для коду 10140001"]',
     )!;
 
-    // Trigger error while confirming
+    const toast = TestBed.inject(ToastService);
+
+    // Trigger error toast while confirming
     findButton('Зареєструвати (3)')!.click();
     fixture.detectChanges();
     findButton('Підтвердити')!.click();
     fixture.detectChanges();
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Network error');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts()[0].detail).toContain('Network error');
 
-    // Editing quantity clears both confirming and errorMessage
+    // Editing quantity clears confirming without adding inline alert
     minusBtn.click();
     fixture.detectChanges();
     expect(input.value).toBe('2');
@@ -560,13 +567,15 @@ describe('AssetRegistrationDialog', () => {
     await fixture.whenStable();
 
     // c1 succeeded and was immediately synced to parent & locked; c2 failed and remains retryable
+    const toast = TestBed.inject(ToastService);
     expect(host.registeredEvents.length).toBe(1);
     expect(host.registeredEvents[0].completed).toBe(false);
     expect(host.registeredEvents[0].requests.map((r) => r.codeGroupId)).toEqual(['c1']);
     expect(el.textContent).toContain('Зареєстровано: +2');
     expect(el.querySelectorAll('input[type="number"]').length).toBe(1);
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Тимчасова помилка бази даних');
-    expect(el.textContent).toContain('Повторна спроба з тими самими кількостями безпечна');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts()[0].detail).toContain('Тимчасова помилка бази даних');
+    expect(toast.toasts()[0].detail).toContain('Повторна спроба з тими самими кількостями безпечна');
     expect(el.textContent).toContain('Створити 3 об’єкти?');
     expect(document.activeElement).toBe(findButton('Підтвердити'));
 
@@ -632,17 +641,20 @@ describe('AssetRegistrationDialog', () => {
     expect(document.activeElement).toBe(registerBtn);
 
     // 409 Conflict hides the misleading retry-safety hint
+    const toast = TestBed.inject(ToastService);
     registerBtn.click();
     fixture.detectChanges();
     findButton('Підтвердити')!.click();
     fixture.detectChanges();
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Конфлікт ідемпотентності');
-    expect(el.textContent).not.toContain('Повторна спроба з тими самими кількостями безпечна');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts()[0].detail).toContain('Конфлікт ідемпотентності');
+    expect(toast.toasts()[0].detail).not.toContain('Повторна спроба з тими самими кількостями безпечна');
 
-    // 401 Unauthorized suppresses inline error flash (handled by authErrorInterceptor)
+    // 401 Unauthorized suppresses error toast (handled by authErrorInterceptor)
+    toast.clearAll();
     statusToThrow = 401;
     findButton('Підтвердити')!.click();
     fixture.detectChanges();
-    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts().length).toBe(0);
   });
 });

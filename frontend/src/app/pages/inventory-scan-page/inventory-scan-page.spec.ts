@@ -1181,19 +1181,20 @@ describe('InventoryScanPage', () => {
     });
     const el = fixture.nativeElement as HTMLElement;
 
-    // First attempt fails -> inline error rendered without crashing (5xx uses fallback)
+    // First attempt fails -> error toast shown (no inline banner, 5xx uses fallback)
     el.querySelector<HTMLButtonElement>('[data-mobile-reopen-btn]')!.click();
     fixture.detectChanges();
 
-    const errorEl = el.querySelector('[data-mobile-reopen-error]') as HTMLElement;
-    expect(errorEl).not.toBeNull();
-    expect(errorEl.textContent).toContain('Не вдалося відкрити сесію повторно.');
+    expect(el.querySelector('[data-mobile-reopen-error]')).toBeNull();
+    expect(spies.showError).toHaveBeenLastCalledWith({
+      title: 'Не вдалося відкрити сесію повторно.',
+    });
     expect(component.reopening()).toBe(false);
 
-    // Actions sheet also shows the reopen button and error
+    // Actions sheet shows the reopen button without inline error banner
     component.openMobileSheet('actions');
     fixture.detectChanges();
-    expect(el.querySelector('[data-mobile-actions-reopen-error]')).not.toBeNull();
+    expect(el.querySelector('[data-mobile-actions-reopen-error]')).toBeNull();
 
     // Retry from actions sheet succeeds
     spies.getSession.mockReturnValue(of({ ...baseSession, status: 'Open', completedAt: null }));
@@ -1203,7 +1204,7 @@ describe('InventoryScanPage', () => {
     expect(spies.reopenSession).toHaveBeenCalledTimes(2);
     expect(component.session()?.status).toBe('Open');
     expect(component.activeMobileSheet()).toBeNull();
-    expect(component.reopenError()).toBeNull();
+    expect(spies.showSuccess).toHaveBeenLastCalledWith({ title: 'Сесію відкрито повторно' });
   });
 
   it('cancels in-flight mobile reopenSession on A -> B -> A session switch and ignores stale response', () => {
@@ -1260,7 +1261,7 @@ describe('InventoryScanPage', () => {
     expect(component.session()?.status).toBe('Completed');
   });
 
-  it('clears stale mobile reopenError when a poll observes status Open', () => {
+  it('shows error toast on mobile reopen failure and transitions cleanly when a poll observes status Open', () => {
     const reopenSession = vi.fn().mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 500 })),
     );
@@ -1277,13 +1278,63 @@ describe('InventoryScanPage', () => {
 
     el.querySelector<HTMLButtonElement>('[data-mobile-reopen-btn]')!.click();
     fixture.detectChanges();
-    expect(component.reopenError()).not.toBeNull();
+    expect(spies.showError).toHaveBeenLastCalledWith({
+      title: 'Не вдалося відкрити сесію повторно.',
+    });
+    expect(el.querySelector('[data-mobile-reopen-error]')).toBeNull();
 
     spies.getSession.mockReturnValueOnce(of({ ...baseSession, status: 'Open', completedAt: null }));
     component.refreshNow();
     fixture.detectChanges();
 
     expect(component.session()?.status).toBe('Open');
-    expect(component.reopenError()).toBeNull();
+  });
+
+  it('suppresses 401 toasts on reopenSession and confirmCompleteSession and emits error toast on complete failure', () => {
+    const reopenSession = vi.fn().mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 401 })),
+    );
+    const completeSession = vi
+      .fn()
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 401 })))
+      .mockReturnValueOnce(
+        throwError(
+          () => new HttpErrorResponse({ status: 400, error: { error: 'Сесію вже закрито.' } }),
+        ),
+      );
+    const { fixture, component, spies } = setup({
+      isAdmin: true,
+      reopenSessionImpl: reopenSession,
+      completeSessionImpl: completeSession,
+      session: {
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T11:00:00Z',
+      },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    // 401 on reopenSession emits no error toast
+    spies.showError.mockClear();
+    component.reopenSession();
+    fixture.detectChanges();
+    expect(spies.showError).not.toHaveBeenCalled();
+
+    // Switch session to Open and test confirmCompleteSession 401 suppression + 400 error toast
+    component.session.set({ ...baseSession, status: 'Open', completedAt: null });
+    component.requestCompleteConfirmation();
+    fixture.detectChanges();
+
+    component.confirmCompleteSession();
+    fixture.detectChanges();
+    expect(spies.showError).not.toHaveBeenCalled();
+
+    component.confirmCompleteSession();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-mobile-complete-sheet] [role="alert"]')).toBeNull();
+    expect(spies.showError).toHaveBeenLastCalledWith({
+      title: 'Не вдалося завершити сесію інвентаризації',
+      detail: 'Сесію вже закрито.',
+    });
   });
 });

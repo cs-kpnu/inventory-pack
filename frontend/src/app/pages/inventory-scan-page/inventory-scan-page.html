@@ -446,16 +446,6 @@
                 <span>{{ reopening() ? 'Відкриття…' : 'Відкрити знову' }}</span>
               </button>
             </div>
-            @if (reopenError(); as error) {
-              <div
-                class="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-800 flex items-start gap-2"
-                data-mobile-reopen-error
-                role="alert"
-              >
-                <svg [size]="14" class="shrink-0 mt-0.5 text-red-600" lucideAlertCircle></svg>
-                <span>{{ error }}</span>
-              </div>
-            }
           } @else {
             <button
               (click)="openExportDialog(current)"
@@ -540,7 +530,6 @@
       (viewRemaining)="onViewRemainingFromComplete()"
       [activeSheet]="activeMobileSheet()"
       [canSubmitManualScan]="canSubmitManualScan()"
-      [completeError]="completeError()"
       [completing]="completing()"
       [confirmCompleteOpen]="confirmCompleteOpen()"
       [isAdmin]="auth.isAdmin()"
@@ -550,7 +539,6 @@
       [refreshing]="refreshing()"
       [remainingRefreshVersion]="mobileRemainingRefreshVersion()"
       [remainingTagsCount]="remainingTagsCount()"
-      [reopenError]="reopenError()"
       [reopening]="reopening()"
       [scansSheetTab]="mobileScansSheetTab()"
       [scopeMvoList]="scopeMvoList()"
