@@ -1,9 +1,9 @@
-<div class="h-dvh bg-white flex flex-col font-sans text-zinc-950 overflow-hidden">
+<div class="h-dvh bg-[#202124] md:bg-white flex flex-col font-sans text-zinc-950 overflow-hidden">
   @if (showShellHeader() && authService.isAuthenticated()) {
     <!-- Global App Header (hidden on mobile /inventory/:id so dedicated session chrome fills edge-to-edge) -->
     <header
       [class]="isInventorySessionRoute() ? 'hidden md:block' : 'block'"
-      class="bg-[#202124] md:bg-[#0F1115] md:border-b md:border-white/10 text-white shrink-0 relative z-30"
+      class="fixed inset-x-0 top-0 md:relative bg-[#202124] md:bg-[#0F1115] md:border-b md:border-white/10 text-white shrink-0 z-30"
     >
       <!-- Desktop Global Header (>= 768px) -->
       <div class="hidden md:flex h-13 md:px-4 lg:px-5 items-center justify-between gap-3 lg:gap-4">
@@ -130,7 +130,7 @@
       </div>
 
       <!-- Mobile Slim Header (< 768px on /inventory, /catalog, /rejected) -->
-      <div class="block md:hidden pt-[env(safe-area-inset-top)]">
+      <div class="block md:hidden pt-[env(safe-area-inset-top)] min-h-[calc(3rem+env(safe-area-inset-top))]">
         <div class="flex px-3.5 h-12 items-center justify-between gap-2">
         <a routerLink="/inventory" class="flex items-center gap-2 min-w-0 shrink-0">
           <app-brand-logo [size]="22" variant="header" />
@@ -210,7 +210,14 @@
   }
 
   <!-- Main View Area -->
-  <main class="flex-1 flex flex-col min-h-0 bg-white overflow-hidden">
+  <main
+    [class]="
+      showShellHeader() && authService.isAuthenticated() && !isInventorySessionRoute()
+        ? 'pt-[calc(3rem+env(safe-area-inset-top))] md:pt-0'
+        : ''
+    "
+    class="flex-1 flex flex-col min-h-0 bg-white overflow-hidden"
+  >
     <router-outlet />
   </main>
 
