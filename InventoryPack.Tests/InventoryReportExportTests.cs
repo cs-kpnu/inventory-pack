@@ -794,22 +794,22 @@ public sealed partial class InventoryReportExportTests
                 Convert.ToString(discrepancyByPayload["UA1:33333333333333333333333333333333"]["Причина / деталі"]));
         }
 
-        // Verify CSV: column header, discrepancy sub-reasons, and selective "(друк не підтверджено)" flag
+        // Verify CSV: semicolon delimiter, column header, discrepancy sub-reasons, and pipe-separated missing tags
         var csvBytes = new CsvInventoryReportWriter().Write(report);
         var csvText = Encoding.UTF8.GetString(csvBytes).TrimStart('\uFEFF');
         var csvLines = csvText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
 
         Assert.Equal(6, csvLines.Length);
         Assert.Equal(
-            "МВО,Субрахунок,Код,Найменування,Од.,За обліком,Зареєстровано,Відскановано,Δ Облік,Статус,Причина розбіжності,Відсутні мітки (UA1)",
+            "МВО;Субрахунок;Код;Найменування;Од.;За обліком;Зареєстровано;Відскановано;Δ Облік;Статус;Причина розбіжності;Відсутні мітки (UA1)",
             csvLines[0]);
-        Assert.Contains(",Розбіжність,Не знайдено мітки,", csvLines[1], StringComparison.Ordinal);
-        Assert.Contains("UA1:22222222222222222222222222222222; UA1:33333333333333333333333333333333 (друк не підтверджено)", csvLines[1], StringComparison.Ordinal);
+        Assert.Contains(";Розбіжність;Не знайдено мітки;", csvLines[1], StringComparison.Ordinal);
+        Assert.Contains("UA1:22222222222222222222222222222222 | UA1:33333333333333333333333333333333 (друк не підтверджено)", csvLines[1], StringComparison.Ordinal);
         Assert.DoesNotContain("UA1:22222222222222222222222222222222 (друк не підтверджено)", csvLines[1], StringComparison.Ordinal);
-        Assert.Contains(",Розбіжність,Надлишок,", csvLines[2], StringComparison.Ordinal);
-        Assert.Contains(",Розбіжність,Неповне маркування,", csvLines[3], StringComparison.Ordinal);
-        Assert.Contains(",Без міток,,", csvLines[4], StringComparison.Ordinal);
-        Assert.Contains(",Збігається,,", csvLines[5], StringComparison.Ordinal);
+        Assert.Contains(";Розбіжність;Надлишок;", csvLines[2], StringComparison.Ordinal);
+        Assert.Contains(";Розбіжність;Неповне маркування;", csvLines[3], StringComparison.Ordinal);
+        Assert.Contains(";Без міток;;", csvLines[4], StringComparison.Ordinal);
+        Assert.Contains(";Збігається;;", csvLines[5], StringComparison.Ordinal);
 
         // Verify PDF generates cleanly with all sub-reasons and mixed confirmed/unconfirmed missing tags
         var pdfBytes = new PdfInventoryReportWriter().Write(report);
@@ -832,7 +832,7 @@ public sealed partial class InventoryReportExportTests
         Assert.Empty(discrepancyOnlyReport.MissingTags);
 
         var hiddenMissingCsv = Encoding.UTF8.GetString(new CsvInventoryReportWriter().Write(discrepancyOnlyReport));
-        Assert.Contains(",Розбіжність,Не знайдено мітки,", hiddenMissingCsv, StringComparison.Ordinal);
+        Assert.Contains(";Розбіжність;Не знайдено мітки;", hiddenMissingCsv, StringComparison.Ordinal);
         Assert.DoesNotContain("UA1:33333333333333333333333333333333", hiddenMissingCsv, StringComparison.Ordinal);
         Assert.DoesNotContain("друк не підтверджено", hiddenMissingCsv, StringComparison.Ordinal);
 
@@ -846,6 +846,278 @@ public sealed partial class InventoryReportExportTests
         var singleMissingPdf = new PdfInventoryReportWriter().Write(singleMissingReport);
         Assert.True(singleMissingPdf.Length > 500);
         Assert.Equal("%PDF", Encoding.ASCII.GetString(singleMissingPdf, 0, 4));
+    }
+
+    [Fact]
+    public void CsvWriter_UsesSemicolonDelimiterWithBom_QuotesSpecialCharacters_AndRoundTripsCleanly()
+    {
+        var now = new DateTime(2026, 12, 16, 10, 0, 0, DateTimeKind.Utc);
+        var missing1 = new MissingRegisteredTagItem(
+            Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+            "UA1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "10140001",
+            "Стіл; \"кутовий\", дуб\r\nауд. 204",
+            "1014",
+            "Іванчук М.І.; ауд. 1",
+            now,
+            now);
+        var missing2 = new MissingRegisteredTagItem(
+            Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+            "UA1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "10140001",
+            "Стіл; \"кутовий\", дуб\r\nауд. 204",
+            "1014",
+            "Іванчук М.І.; ауд. 1",
+            now,
+            null);
+        var missing3 = new MissingRegisteredTagItem(
+            Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc"),
+            "UA1:cccccccccccccccccccccccccccccccc",
+            "10140001",
+            "Стіл; \"кутовий\", дуб\r\nауд. 204",
+            "1014",
+            "Іванчук М.І.; ауд. 1",
+            now,
+            now);
+
+        var report = new InventoryReconciliationReport(
+            CreateSessionInfo("Тест CSV", ["Іванчук М.І.; ауд. 1"], ["1014"], generatedAtUtc: now),
+            new InventoryReportOptions(
+                ExcludeUnlabeled: false,
+                OnlyDiscrepancies: false,
+                IncludeMissingTags: true,
+                IncludeOutOfScope: false,
+                SortBy: InventoryReportSortBy.Status),
+            new InventoryReportSummary(2, 1, 1, 0, 1, 3, 0, 3, 0),
+            [
+                new InventoryReportRow(
+                    Mvo: "Іванчук М.І.; ауд. 1",
+                    Subaccount: "1014",
+                    Code: "=10140001",
+                    Name: "Стіл; \"кутовий\", дуб\r\nауд. 204",
+                    Unit: "шт",
+                    ExpectedQuantity: 3m,
+                    IsCountableUnit: true,
+                    RegisteredCount: 3,
+                    ScannedCount: 0,
+                    Difference: -3m,
+                    Status: ReconciliationStatus.Discrepancy,
+                    MissingAssets: [missing1, missing2, missing3],
+                    DiscrepancyReason: DiscrepancyReason.MissingTags),
+                new InventoryReportRow(
+                    Mvo: null,
+                    Subaccount: "1016",
+                    Code: "10160002",
+                    Name: "Шина, гумова (без крапки з комою)",
+                    Unit: null,
+                    ExpectedQuantity: 1.5m,
+                    IsCountableUnit: false,
+                    RegisteredCount: 0,
+                    ScannedCount: 0,
+                    Difference: null,
+                    Status: ReconciliationStatus.Unlabeled,
+                    MissingAssets: [],
+                    DiscrepancyReason: null)
+            ],
+            [missing1, missing2, missing3],
+            []);
+
+        var csvBytes = new CsvInventoryReportWriter().Write(report);
+
+        // UTF-8 BOM preserved for Cyrillic Excel compatibility
+        Assert.True(csvBytes.Length >= 3);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, csvBytes[..3]);
+
+        var csvText = Encoding.UTF8.GetString(csvBytes, 3, csvBytes.Length - 3);
+
+        // Commas alone do not trigger quoting under ';' delimiter
+        Assert.Contains(";Шина, гумова (без крапки з комою);", csvText, StringComparison.Ordinal);
+
+        // Semicolon, quotes, and newlines inside fields are RFC 4180 quoted
+        Assert.Contains("\"Іванчук М.І.; ауд. 1\"", csvText, StringComparison.Ordinal);
+        Assert.Contains("\"Стіл; \"\"кутовий\"\", дуб\r\nауд. 204\"", csvText, StringComparison.Ordinal);
+
+        var parsedRows = ParseDelimitedCsv(csvText, ';');
+        Assert.Equal(3, parsedRows.Count);
+
+        Assert.Equal(
+            [
+                "МВО",
+                "Субрахунок",
+                "Код",
+                "Найменування",
+                "Од.",
+                "За обліком",
+                "Зареєстровано",
+                "Відскановано",
+                "Δ Облік",
+                "Статус",
+                "Причина розбіжності",
+                "Відсутні мітки (UA1)"
+            ],
+            parsedRows[0]);
+
+        Assert.Equal(
+            [
+                "Іванчук М.І.; ауд. 1",
+                "1014",
+                "'=10140001",
+                "Стіл; \"кутовий\", дуб\r\nауд. 204",
+                "шт",
+                "3",
+                "3",
+                "0",
+                "-3",
+                "Розбіжність",
+                "Не знайдено мітки",
+                "UA1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | UA1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb (друк не підтверджено) | UA1:cccccccccccccccccccccccccccccccc"
+            ],
+            parsedRows[1]);
+
+        Assert.Equal(
+            [
+                "Не вказано",
+                "1016",
+                "10160002",
+                "Шина, гумова (без крапки з комою)",
+                string.Empty,
+                "1.5",
+                "0",
+                "0",
+                string.Empty,
+                "Без міток",
+                string.Empty,
+                string.Empty
+            ],
+            parsedRows[2]);
+    }
+
+    [Fact]
+    public void CsvWriter_WhenIncludeMissingTagsDisabled_LeavesMissingTagsColumnEmpty()
+    {
+        var now = new DateTime(2026, 12, 16, 10, 0, 0, DateTimeKind.Utc);
+        var missing = new MissingRegisteredTagItem(
+            Guid.Parse("dddddddd-dddd-dddd-dddd-dddddddddddd"),
+            "UA1:dddddddddddddddddddddddddddddddd",
+            "10140001",
+            "Монітор; Dell",
+            "1014",
+            "Петренко О.В.",
+            now,
+            null);
+
+        var report = new InventoryReconciliationReport(
+            CreateSessionInfo("Тест", ["Петренко О.В."], ["1014"], generatedAtUtc: now),
+            new InventoryReportOptions(
+                ExcludeUnlabeled: false,
+                OnlyDiscrepancies: false,
+                IncludeMissingTags: false,
+                IncludeOutOfScope: false,
+                SortBy: InventoryReportSortBy.Status),
+            new InventoryReportSummary(1, 1, 0, 0, 1, 1, 0, 1, 0),
+            [
+                new InventoryReportRow(
+                    Mvo: "Петренко О.В.",
+                    Subaccount: "1014",
+                    Code: "10140001",
+                    Name: "Монітор; Dell",
+                    Unit: "шт",
+                    ExpectedQuantity: 1m,
+                    IsCountableUnit: true,
+                    RegisteredCount: 1,
+                    ScannedCount: 0,
+                    Difference: -1m,
+                    Status: ReconciliationStatus.Discrepancy,
+                    MissingAssets: [missing],
+                    DiscrepancyReason: DiscrepancyReason.MissingTags)
+            ],
+            [],
+            []);
+
+        var csvBytes = new CsvInventoryReportWriter().Write(report);
+        var csvText = Encoding.UTF8.GetString(csvBytes).TrimStart('\uFEFF');
+        var parsedRows = ParseDelimitedCsv(csvText, ';');
+
+        Assert.Equal(2, parsedRows.Count);
+        Assert.Equal(12, parsedRows[1].Count);
+        Assert.Equal("Монітор; Dell", parsedRows[1][3]);
+        Assert.Equal(string.Empty, parsedRows[1][11]);
+    }
+
+    private static List<List<string>> ParseDelimitedCsv(string csv, char delimiter)
+    {
+        var rows = new List<List<string>>();
+        var currentRow = new List<string>();
+        var currentField = new StringBuilder();
+        var inQuotes = false;
+
+        for (var i = 0; i < csv.Length; i++)
+        {
+            var ch = csv[i];
+
+            if (inQuotes)
+            {
+                if (ch == '"')
+                {
+                    if (i + 1 < csv.Length && csv[i + 1] == '"')
+                    {
+                        currentField.Append('"');
+                        i++;
+                    }
+                    else
+                    {
+                        inQuotes = false;
+                    }
+                }
+                else
+                {
+                    currentField.Append(ch);
+                }
+
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                inQuotes = true;
+            }
+            else if (ch == delimiter)
+            {
+                currentRow.Add(currentField.ToString());
+                currentField.Clear();
+            }
+            else if (ch == '\r')
+            {
+                if (i + 1 < csv.Length && csv[i + 1] == '\n')
+                {
+                    i++;
+                }
+
+                currentRow.Add(currentField.ToString());
+                currentField.Clear();
+                rows.Add(currentRow);
+                currentRow = [];
+            }
+            else if (ch == '\n')
+            {
+                currentRow.Add(currentField.ToString());
+                currentField.Clear();
+                rows.Add(currentRow);
+                currentRow = [];
+            }
+            else
+            {
+                currentField.Append(ch);
+            }
+        }
+
+        if (currentField.Length > 0 || currentRow.Count > 0)
+        {
+            currentRow.Add(currentField.ToString());
+            rows.Add(currentRow);
+        }
+
+        return rows;
     }
 
     private static InventoryReportSessionInfo CreateSessionInfo(

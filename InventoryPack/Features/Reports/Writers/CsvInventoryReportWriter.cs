@@ -7,6 +7,9 @@ public sealed class CsvInventoryReportWriter
 {
     public const string ContentType = "text/csv; charset=utf-8";
 
+    private const char Delimiter = ';';
+    private const string MissingTagsSeparator = " | ";
+
     private static readonly UTF8Encoding Utf8WithBom = new(encoderShouldEmitUTF8Identifier: true);
 
     private static readonly string[] Headers =
@@ -36,7 +39,7 @@ public sealed class CsvInventoryReportWriter
             foreach (var row in report.Rows)
             {
                 var missingPayloads = report.Options.IncludeMissingTags && row.MissingAssets.Count > 0
-                    ? string.Join("; ", row.MissingAssets.Select(ReportFormatting.FormatMissingTagForCsv))
+                    ? string.Join(MissingTagsSeparator, row.MissingAssets.Select(ReportFormatting.FormatMissingTagForCsv))
                     : string.Empty;
 
                 WriteRow(writer,
@@ -68,7 +71,7 @@ public sealed class CsvInventoryReportWriter
         {
             if (i > 0)
             {
-                writer.Write(',');
+                writer.Write(Delimiter);
             }
 
             writer.Write(EscapeField(fields[i]));
@@ -84,7 +87,7 @@ public sealed class CsvInventoryReportWriter
             return string.Empty;
         }
 
-        var requiresQuoting = value.Contains(',', StringComparison.Ordinal)
+        var requiresQuoting = value.Contains(Delimiter, StringComparison.Ordinal)
             || value.Contains('"', StringComparison.Ordinal)
             || value.Contains('\r', StringComparison.Ordinal)
             || value.Contains('\n', StringComparison.Ordinal);
