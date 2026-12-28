@@ -345,6 +345,27 @@
                 <svg [size]="16" class="text-amber-600" lucideCircleCheck></svg>
                 <span>Завершити інвентаризацію</span>
               </button>
+            } @else if (isAdmin()) {
+              <button
+                (click)="requestReopen.emit()"
+                [disabled]="reopening()"
+                class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[#F2F4F7] text-left text-xs font-semibold text-[#20262E] cursor-pointer disabled:opacity-40"
+                data-mobile-actions-reopen-btn
+                type="button"
+              >
+                <svg [size]="16" class="text-[#475467]" lucideRotateCcw></svg>
+                <span>{{ reopening() ? 'Відкриття…' : 'Відкрити знову' }}</span>
+              </button>
+              @if (reopenError(); as error) {
+                <div
+                  class="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-800 flex items-start gap-2"
+                  data-mobile-actions-reopen-error
+                  role="alert"
+                >
+                  <svg [size]="14" class="shrink-0 mt-0.5 text-red-600" lucideAlertCircle></svg>
+                  <span>{{ error }}</span>
+                </div>
+              }
             }
           </div>
 
@@ -394,6 +415,50 @@
           </p>
         </div>
       </div>
+
+      @if (current.registeredInScopeAssets > 0 && remainingTagsCount() > 0) {
+        <div
+          class="rounded-xl bg-amber-50 border border-amber-200/80 p-3 text-left space-y-2"
+          data-mobile-complete-warning
+        >
+          <div class="flex items-start gap-2">
+            <svg
+              [size]="16"
+              class="shrink-0 mt-0.5 text-amber-600"
+              lucideTriangleAlert
+            ></svg>
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-amber-950">
+                Не відскановано {{ remainingTagsCount() }} із
+                {{ current.registeredInScopeAssets }} міток ({{ remainingPercent() }}%)
+              </div>
+              <div class="text-[11px] text-amber-800 mt-0.5">
+                Знайдено: {{ current.matchedScans }} ({{ matchedPercent() }}%)
+              </div>
+            </div>
+          </div>
+          <button
+            (click)="viewRemaining.emit()"
+            [disabled]="completing()"
+            class="w-full py-2 px-3 rounded-lg bg-white border border-amber-200 hover:bg-amber-100/60 text-xs font-semibold text-amber-900 transition-colors cursor-pointer disabled:opacity-40"
+            data-mobile-complete-view-remaining
+            type="button"
+          >
+            Переглянути залишок
+          </button>
+        </div>
+      } @else if (current.registeredInScopeAssets > 0 && remainingTagsCount() === 0) {
+        <div
+          class="rounded-xl bg-emerald-50 border border-emerald-200/70 px-3 py-2 text-xs font-medium text-emerald-800"
+          data-mobile-complete-all-found
+        >
+          Усі {{ current.registeredInScopeAssets }} міток знайдено (100%)
+        </div>
+      } @else {
+        <div class="rounded-xl bg-[#F2F4F7] px-3 py-2 text-xs text-[#667085]">
+          У межах цієї сесії немає зареєстрованих QR-міток
+        </div>
+      }
 
       @if (completeError(); as error) {
         <div

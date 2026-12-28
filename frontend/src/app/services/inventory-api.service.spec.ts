@@ -94,4 +94,30 @@ describe('InventoryApiService workspace endpoints', () => {
     expect(scansReq.request.params.get('sortDir')).toBe('asc');
     scansReq.flush(makeScanFeedResponse());
   });
+
+  it('posts empty body to reopen endpoint', () => {
+    let result: unknown;
+    service.reopenSession('s1').subscribe((resp) => (result = resp));
+
+    const req = http.expectOne('/api/inventory-sessions/s1/reopen');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({});
+
+    const summary = {
+      id: 's1',
+      title: 'Сесія 1',
+      scopeMvo: null,
+      scopeSubaccount: null,
+      status: 'Open' as const,
+      createdByName: 'Адміністратор',
+      startedAt: '2026-12-26T10:00:00Z',
+      completedAt: null,
+      totalScans: 2,
+      matchedScans: 1,
+      outOfScopeScans: 1,
+      registeredInScopeAssets: 4,
+    };
+    req.flush(summary);
+    expect(result).toEqual(summary);
+  });
 });

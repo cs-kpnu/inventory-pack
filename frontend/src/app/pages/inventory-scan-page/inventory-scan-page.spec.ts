@@ -1,13 +1,16 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryScanPage } from './inventory-scan-page';
+import { AuthService } from '../../services/auth.service';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { MobileChromeService } from '../../services/mobile-chrome.service';
 import { ReportsApiService } from '../../services/reports-api.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
+import { ToastService } from '../../services/toast.service';
 import {
   makeItemTagsResponse,
   makeReconciliationResponse,
@@ -97,6 +100,8 @@ describe('InventoryScanPage', () => {
     session?: InventorySessionDetailDto;
     recordScanImpl?: ReturnType<typeof vi.fn>;
     completeSessionImpl?: ReturnType<typeof vi.fn>;
+    reopenSessionImpl?: ReturnType<typeof vi.fn>;
+    isAdmin?: boolean;
     desktop?: boolean;
   }) {
     if (!options?.desktop) {
@@ -104,6 +109,7 @@ describe('InventoryScanPage', () => {
     } else {
       mockMobileViewport(false);
     }
+    const isAdmin = signal(options?.isAdmin ?? false);
     const paramMap$ = new BehaviorSubject(convertToParamMap({ id: options?.session?.id ?? 'session-1' }));
     const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     const getSession = vi.fn().mockReturnValue(of(options?.session ?? baseSession));
@@ -146,6 +152,29 @@ describe('InventoryScanPage', () => {
           registeredInScopeAssets: 4,
         }),
       );
+    const reopenSession =
+      options?.reopenSessionImpl ??
+      vi.fn().mockReturnValue(
+        of<InventorySessionSummaryDto>({
+          id: 'session-1',
+          title: baseSession.title,
+          scopeMvo: baseSession.scopeMvo,
+          scopeSubaccount: baseSession.scopeSubaccount,
+          status: 'Open',
+          createdByName: baseSession.createdByName,
+          startedAt: baseSession.startedAt,
+          completedAt: null,
+          totalScans: 1,
+          matchedScans: 1,
+          outOfScopeScans: 0,
+          registeredInScopeAssets: 4,
+          expectedLedgerRows: 12,
+        }),
+      );
+    const showSuccess = vi.fn().mockReturnValue(1);
+    const showWarning = vi.fn().mockReturnValue(2);
+    const showError = vi.fn().mockReturnValue(3);
+    const dismiss = vi.fn();
 
     const downloadSessionReport = vi.fn().mockReturnValue(of('inventory-report-session1.xlsx'));
 
@@ -153,6 +182,12 @@ describe('InventoryScanPage', () => {
       imports: [InventoryScanPage],
       providers: [
         provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: {
+            isAdmin,
+          },
+        },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -169,12 +204,22 @@ describe('InventoryScanPage', () => {
             getItemTags,
             recordScan,
             completeSession,
+            reopenSession,
           },
         },
         {
           provide: ReportsApiService,
           useValue: {
             downloadSessionReport,
+          },
+        },
+        {
+          provide: ToastService,
+          useValue: {
+            showSuccess,
+            showWarning,
+            showError,
+            dismiss,
           },
         },
       ],
@@ -186,13 +231,20 @@ describe('InventoryScanPage', () => {
     return {
       fixture,
       component: fixture.componentInstance,
+      paramMap$,
       spies: {
         getSession,
         getSessionItems,
         getSessionScans,
         recordScan,
         completeSession,
+        reopenSession,
         downloadSessionReport,
+        showSuccess,
+        showWarning,
+        showError,
+        dismiss,
+        isAdmin,
       },
     };
   }
@@ -944,5 +996,294 @@ describe('InventoryScanPage', () => {
       sortDir: 'asc',
     });
     expect(completedView.querySelectorAll('[data-mobile-remaining-manual-btn]').length).toBe(0);
+  });
+
+  it('shows unscanned warning with remaining count and percentage in mobile completion sheet and navigates to remaining tab', () => {
+    const { fixture, component } = setup();
+    const el = fixture.nativeElement as HTMLElement;
+
+    component.requestCompleteConfirmation();
+    fixture.detectChanges();
+
+    const warning = el.querySelector('[data-mobile-complete-warning]') as HTMLElement;
+    expect(warning).not.toBeNull();
+    expect(warning.textContent).toContain('Не відскановано 3 із 4 міток (75%)');
+    expect(warning.textContent).toContain('Знайдено: 1 (25%)');
+    expect(el.querySelector('[data-mobile-complete-all-found]')).toBeNull();
+
+    const viewRemainingBtn = warning.querySelector<HTMLButtonElement>(
+      '[data-mobile-complete-view-remaining]',
+    )!;
+    viewRemainingBtn.click();
+    fixture.detectChanges();
+
+    expect(component.confirmCompleteOpen()).toBe(false);
+    expect(component.activeMobileSheet()).toBe('scans');
+    expect(component.mobileScansSheetTab()).toBe('remaining');
+    expect(el.querySelector('[data-mobile-scans-sheet]')).not.toBeNull();
+    expect(
+      el.querySelector('[data-mobile-sheet-tab="remaining"]')?.getAttribute('aria-selected'),
+    ).toBe('true');
+  });
+
+  it('clamps non-zero remaining percentage to at least 1% on mobile completion sheet', () => {
+    const { fixture, component } = setup({
+      session: {
+        ...baseSession,
+        registeredInScopeAssets: 500,
+        matchedScans: 499,
+      },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    component.requestCompleteConfirmation();
+    fixture.detectChanges();
+
+    const warning = el.querySelector('[data-mobile-complete-warning]') as HTMLElement;
+    expect(warning).not.toBeNull();
+    expect(warning.textContent).toContain('Не відскановано 1 із 500 міток (1%)');
+    expect(warning.textContent).toContain('Знайдено: 499 (99%)');
+  });
+
+  it('shows all-found confirmation strip when remaining tags count is zero', () => {
+    const { fixture, component } = setup({
+      session: {
+        ...baseSession,
+        registeredInScopeAssets: 4,
+        matchedScans: 4,
+      },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    component.requestCompleteConfirmation();
+    fixture.detectChanges();
+
+    expect(el.querySelector('[data-mobile-complete-warning]')).toBeNull();
+    const allFound = el.querySelector('[data-mobile-complete-all-found]') as HTMLElement;
+    expect(allFound).not.toBeNull();
+    expect(allFound.textContent).toContain('Усі 4 міток знайдено (100%)');
+  });
+
+  it('shows neutral note when session has no registered QR tags', () => {
+    const { fixture, component } = setup({
+      session: {
+        ...baseSession,
+        registeredInScopeAssets: 0,
+        matchedScans: 0,
+      },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    component.requestCompleteConfirmation();
+    fixture.detectChanges();
+
+    expect(el.querySelector('[data-mobile-complete-warning]')).toBeNull();
+    expect(el.querySelector('[data-mobile-complete-all-found]')).toBeNull();
+    expect(el.querySelector('[data-mobile-complete-sheet]')?.textContent).toContain(
+      'У межах цієї сесії немає зареєстрованих QR-міток',
+    );
+  });
+
+  it('hides mobile reopen buttons for Operator in both completed view and actions sheet', () => {
+    const { fixture, component } = setup({
+      isAdmin: false,
+      session: {
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T11:00:00Z',
+      },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-mobile-reopen-btn]')).toBeNull();
+
+    component.openMobileSheet('actions');
+    fixture.detectChanges();
+    expect(el.querySelector('[data-mobile-actions-reopen-btn]')).toBeNull();
+  });
+
+  it('reopens a Completed mobile session for Admin, transitions back to Open, and resumes 3s polling', () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+
+    const { fixture, component, spies } = setup({
+      isAdmin: true,
+      session: {
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T11:00:00Z',
+      },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    // Polling does not fire while Completed
+    expect(spies.getSession).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(3000);
+    expect(spies.getSession).toHaveBeenCalledTimes(1);
+
+    const reopenBtn = el.querySelector<HTMLButtonElement>('[data-mobile-reopen-btn]');
+    expect(reopenBtn).not.toBeNull();
+
+    spies.getSession.mockReturnValue(of({ ...baseSession, status: 'Open', completedAt: null }));
+    reopenBtn!.click();
+    fixture.detectChanges();
+
+    expect(spies.reopenSession).toHaveBeenCalledWith('session-1');
+    expect(component.session()?.status).toBe('Open');
+    expect(component.session()?.completedAt).toBeNull();
+    expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Сесію відкрито повторно' });
+    expect(el.querySelector('[data-mobile-open-session]')).not.toBeNull();
+
+    // Immediate sync poll after reopen + scheduled 3s poll resume
+    expect(spies.getSession).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(3000);
+    expect(spies.getSession).toHaveBeenCalledTimes(3);
+  });
+
+  it('reopens a Completed mobile session via actions sheet and surfaces reopen error cleanly', () => {
+    const reopenSession = vi
+      .fn()
+      .mockReturnValueOnce(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 500,
+              error: { error: 'Тимчасова помилка' },
+            }),
+        ),
+      )
+      .mockReturnValueOnce(
+        of<InventorySessionSummaryDto>({
+          id: 'session-1',
+          title: baseSession.title,
+          scopeMvo: baseSession.scopeMvo,
+          scopeSubaccount: baseSession.scopeSubaccount,
+          status: 'Open',
+          createdByName: baseSession.createdByName,
+          startedAt: baseSession.startedAt,
+          completedAt: null,
+          totalScans: 1,
+          matchedScans: 1,
+          outOfScopeScans: 0,
+          registeredInScopeAssets: 4,
+          expectedLedgerRows: 12,
+        }),
+      );
+
+    const { fixture, component, spies } = setup({
+      isAdmin: true,
+      reopenSessionImpl: reopenSession,
+      session: {
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T11:00:00Z',
+      },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    // First attempt fails -> inline error rendered without crashing (5xx uses fallback)
+    el.querySelector<HTMLButtonElement>('[data-mobile-reopen-btn]')!.click();
+    fixture.detectChanges();
+
+    const errorEl = el.querySelector('[data-mobile-reopen-error]') as HTMLElement;
+    expect(errorEl).not.toBeNull();
+    expect(errorEl.textContent).toContain('Не вдалося відкрити сесію повторно.');
+    expect(component.reopening()).toBe(false);
+
+    // Actions sheet also shows the reopen button and error
+    component.openMobileSheet('actions');
+    fixture.detectChanges();
+    expect(el.querySelector('[data-mobile-actions-reopen-error]')).not.toBeNull();
+
+    // Retry from actions sheet succeeds
+    spies.getSession.mockReturnValue(of({ ...baseSession, status: 'Open', completedAt: null }));
+    el.querySelector<HTMLButtonElement>('[data-mobile-actions-reopen-btn]')!.click();
+    fixture.detectChanges();
+
+    expect(spies.reopenSession).toHaveBeenCalledTimes(2);
+    expect(component.session()?.status).toBe('Open');
+    expect(component.activeMobileSheet()).toBeNull();
+    expect(component.reopenError()).toBeNull();
+  });
+
+  it('cancels in-flight mobile reopenSession on A -> B -> A session switch and ignores stale response', () => {
+    const reopenA$ = new Subject<InventorySessionSummaryDto>();
+    const reopenSession = vi.fn().mockReturnValueOnce(reopenA$);
+    const { fixture, component, paramMap$, spies } = setup({
+      isAdmin: true,
+      reopenSessionImpl: reopenSession,
+      session: {
+        ...baseSession,
+        id: 'session-a',
+        status: 'Completed',
+        completedAt: '2026-12-13T11:00:00Z',
+      },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    el.querySelector<HTMLButtonElement>('[data-mobile-reopen-btn]')!.click();
+    fixture.detectChanges();
+    expect(component.reopening()).toBe(true);
+
+    // Switch A -> B -> A while reopenA$ is in flight
+    spies.getSession.mockReturnValue(
+      of({ ...baseSession, id: 'session-b', status: 'Completed', completedAt: '2026-12-13T11:00:00Z' }),
+    );
+    paramMap$.next(convertToParamMap({ id: 'session-b' }));
+    fixture.detectChanges();
+    expect(component.reopening()).toBe(false);
+
+    spies.getSession.mockReturnValue(
+      of({ ...baseSession, id: 'session-a', status: 'Completed', completedAt: '2026-12-13T11:00:00Z' }),
+    );
+    paramMap$.next(convertToParamMap({ id: 'session-a' }));
+    fixture.detectChanges();
+
+    expect(reopenA$.observed).toBe(false);
+    reopenA$.next({
+      id: 'session-a',
+      title: baseSession.title,
+      scopeMvo: baseSession.scopeMvo,
+      scopeSubaccount: baseSession.scopeSubaccount,
+      status: 'Open',
+      createdByName: baseSession.createdByName,
+      startedAt: baseSession.startedAt,
+      completedAt: null,
+      totalScans: 1,
+      matchedScans: 1,
+      outOfScopeScans: 0,
+      registeredInScopeAssets: 4,
+    });
+    fixture.detectChanges();
+
+    expect(spies.showSuccess).not.toHaveBeenCalled();
+    expect(component.session()?.status).toBe('Completed');
+  });
+
+  it('clears stale mobile reopenError when a poll observes status Open', () => {
+    const reopenSession = vi.fn().mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 500 })),
+    );
+    const { fixture, component, spies } = setup({
+      isAdmin: true,
+      reopenSessionImpl: reopenSession,
+      session: {
+        ...baseSession,
+        status: 'Completed',
+        completedAt: '2026-12-13T11:00:00Z',
+      },
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    el.querySelector<HTMLButtonElement>('[data-mobile-reopen-btn]')!.click();
+    fixture.detectChanges();
+    expect(component.reopenError()).not.toBeNull();
+
+    spies.getSession.mockReturnValueOnce(of({ ...baseSession, status: 'Open', completedAt: null }));
+    component.refreshNow();
+    fixture.detectChanges();
+
+    expect(component.session()?.status).toBe('Open');
+    expect(component.reopenError()).toBeNull();
   });
 });

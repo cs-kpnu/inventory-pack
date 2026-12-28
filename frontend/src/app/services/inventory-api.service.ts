@@ -140,6 +140,10 @@ export class InventoryApiService {
     );
   }
 
+  reopenSession(sessionId: string): Observable<InventorySessionSummaryDto> {
+    return this.http.post<InventorySessionSummaryDto>(`${this.baseUrl}/${sessionId}/reopen`, {});
+  }
+
   /**
    * Loads distinct MVOs from GET /api/mvos.
    * Returns null if the endpoint is unavailable (e.g., before PR #2A merges),

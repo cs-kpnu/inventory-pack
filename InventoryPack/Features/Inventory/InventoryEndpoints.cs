@@ -17,6 +17,7 @@ public static class InventoryEndpoints
         services.AddScoped<GetInventoryItemTagsHandler>();
         services.AddScoped<GetInventorySessionScansHandler>();
         services.AddScoped<CompleteInventorySessionHandler>();
+        services.AddScoped<ReopenInventorySessionHandler>();
         services.AddScoped<RecordInventoryScanHandler>();
         return services;
     }
@@ -50,6 +51,10 @@ public static class InventoryEndpoints
 
         group.MapPatch("/{id:guid}/complete", CompleteSessionAsync)
             .WithSummary("Mark an inventory session as completed");
+
+        group.MapPost("/{id:guid}/reopen", ReopenSessionAsync)
+            .RequireAuthorization(AuthServiceExtensions.AdminOnlyPolicy)
+            .WithSummary("Reopen a completed inventory session (Admin only)");
 
         return app;
     }
@@ -299,6 +304,17 @@ public static class InventoryEndpoints
         return session is not null
             ? Results.Ok(session)
             : Results.NotFound(new { error = "Сесію інвентаризації не знайдено." });
+    }
+
+    private static async Task<IResult> ReopenSessionAsync(
+        Guid id,
+        ReopenInventorySessionHandler handler,
+        CancellationToken ct)
+    {
+        var session = await handler.HandleAsync(id, ct);
+        return session is null
+            ? Results.NotFound(new { error = "Сесію інвентаризації не знайдено." })
+            : Results.Ok(session);
     }
 
     private static bool TryParseReconciliationStatus(string? raw, out InventoryReconciliationStatus? status)

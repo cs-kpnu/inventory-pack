@@ -1,9 +1,11 @@
+import { signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Params, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryDesktopWorkspace } from './inventory-desktop-workspace';
+import { AuthService } from '../../services/auth.service';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ReportsApiService } from '../../services/reports-api.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
@@ -31,7 +33,10 @@ describe('InventoryDesktopWorkspace', () => {
   function setup(initialQuery: Params = {}, overrides?: {
     recResp?: ReturnType<typeof makeReconciliationResponse>;
     feedResp?: ReturnType<typeof makeScanFeedResponse>;
+    isAdmin?: boolean;
+    reopenSessionImpl?: ReturnType<typeof vi.fn>;
   }) {
+    const isAdmin = signal(overrides?.isAdmin ?? false);
     const queryMap$ = new BehaviorSubject(convertToParamMap(initialQuery));
     const getSessionItems = vi.fn().mockReturnValue(of(overrides?.recResp ?? makeReconciliationResponse()));
     const getSessionScans = vi.fn().mockReturnValue(of(overrides?.feedResp ?? makeScanFeedResponse()));
@@ -54,6 +59,17 @@ describe('InventoryDesktopWorkspace', () => {
         totalScans: 3, matchedScans: 2, outOfScopeScans: 1, registeredInScopeAssets: 4,
       }),
     );
+    const reopenSession =
+      overrides?.reopenSessionImpl ??
+      vi.fn().mockReturnValue(
+        of<InventorySessionSummaryDto>({
+          id: 'session-1', title: 'Інвентаризація — Іванчук М.І.', scopeMvo: 'Іванчук М.І.',
+          scopeSubaccount: '1014', status: 'Open', createdByName: 'Адміністратор',
+          startedAt: '2026-12-26T10:00:00Z', completedAt: null,
+          totalScans: 3, matchedScans: 2, outOfScopeScans: 1, registeredInScopeAssets: 4,
+          expectedLedgerRows: 12,
+        }),
+      );
     let nextToastId = 10;
     const showSuccess = vi.fn((_input: ToastInput) => ++nextToastId);
     const showWarning = vi.fn((_input: ToastInput) => ++nextToastId);
@@ -64,10 +80,18 @@ describe('InventoryDesktopWorkspace', () => {
       imports: [InventoryDesktopWorkspace],
       providers: [
         provideRouter([]),
+        { provide: AuthService, useValue: { isAdmin } },
         { provide: ActivatedRoute, useValue: { queryParamMap: queryMap$.asObservable() } },
         {
           provide: InventoryApiService,
-          useValue: { getSessionItems, getSessionScans, getItemTags, recordScan, completeSession },
+          useValue: {
+            getSessionItems,
+            getSessionScans,
+            getItemTags,
+            recordScan,
+            completeSession,
+            reopenSession,
+          },
         },
         { provide: ReportsApiService, useValue: { downloadSessionReport: vi.fn().mockReturnValue(of('r.xlsx')) } },
         { provide: ToastService, useValue: { showSuccess, showWarning, showError, dismiss } },
@@ -94,11 +118,13 @@ describe('InventoryDesktopWorkspace', () => {
         getItemTags,
         recordScan,
         completeSession,
+        reopenSession,
         navigateSpy,
         showSuccess,
         showWarning,
         showError,
         dismiss,
+        isAdmin,
       },
     };
   }
@@ -897,5 +923,167 @@ describe('InventoryDesktopWorkspace', () => {
 
     component.openScanModal();
     expect(unlockSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides desktop reopen button for Operator on Completed session', () => {
+    const { fixture } = setup(
+      {},
+      {
+        isAdmin: false,
+        recResp: makeReconciliationResponse({
+          session: makeSessionProgress({
+            status: 'Completed',
+            completedAt: '2026-12-26T12:00:00Z',
+          }),
+        }),
+      },
+    );
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-direct-export-btn]')).not.toBeNull();
+    expect(el.querySelector('[data-reopen-session-btn]')).toBeNull();
+  });
+
+  it('reopens Completed session for Admin on desktop, restores Open menu, reloads active tab, and resumes polling', () => {
+    vi.useFakeTimers();
+    const { fixture, spies } = setup(
+      {},
+      {
+        isAdmin: true,
+        recResp: makeReconciliationResponse({
+          session: makeSessionProgress({
+            status: 'Completed',
+            completedAt: '2026-12-26T12:00:00Z',
+          }),
+        }),
+      },
+    );
+    const el = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(el);
+    try {
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(1);
+      // No polling while Completed
+      vi.advanceTimersByTime(6000);
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(1);
+
+      expect(el.querySelector('[data-direct-export-btn]')).not.toBeNull();
+      const reopenBtn = el.querySelector<HTMLButtonElement>('[data-reopen-session-btn]')!;
+      expect(reopenBtn).not.toBeNull();
+
+      spies.getSessionItems.mockReturnValue(
+        of(
+          makeReconciliationResponse({
+            session: makeSessionProgress({ status: 'Open', completedAt: null }),
+          }),
+        ),
+      );
+      reopenBtn.click();
+      fixture.detectChanges();
+
+      expect(spies.reopenSession).toHaveBeenCalledWith('session-1');
+      expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Сесію відкрито повторно' });
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(2);
+      const actionsBtn = el.querySelector<HTMLButtonElement>('[data-session-actions-btn]')!;
+      expect(actionsBtn).not.toBeNull();
+      expect(el.querySelector('[data-reopen-session-btn]')).toBeNull();
+      expect(document.activeElement).toBe(actionsBtn);
+
+      // Live 3s polling resumes automatically
+      vi.advanceTimersByTime(3000);
+      expect(spies.getSessionItems).toHaveBeenCalledTimes(3);
+    } finally {
+      el.remove();
+    }
+  });
+
+  it('shows error toast and re-enables desktop reopen button when API fails', () => {
+    const reopenSession = vi.fn().mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 403 })),
+    );
+    const { fixture, spies } = setup(
+      {},
+      {
+        isAdmin: true,
+        reopenSessionImpl: reopenSession,
+        recResp: makeReconciliationResponse({
+          session: makeSessionProgress({
+            status: 'Completed',
+            completedAt: '2026-12-26T12:00:00Z',
+          }),
+        }),
+      },
+    );
+    const el = fixture.nativeElement as HTMLElement;
+
+    const reopenBtn = el.querySelector<HTMLButtonElement>('[data-reopen-session-btn]')!;
+    reopenBtn.click();
+    fixture.detectChanges();
+
+    expect(spies.reopenSession).toHaveBeenCalledWith('session-1');
+    expect(spies.showError).toHaveBeenCalledWith({
+      title: 'У вас немає прав для виконання цієї дії.',
+    });
+    expect(reopenBtn.disabled).toBe(false);
+    expect(fixture.componentInstance.reopening()).toBe(false);
+  });
+
+  it('cancels in-flight desktop reopenSession on A -> B -> A session switch and ignores stale response', () => {
+    const reopenA$ = new Subject<InventorySessionSummaryDto>();
+    const reopenSession = vi.fn().mockReturnValueOnce(reopenA$);
+    const completedResp = (id: string) =>
+      makeReconciliationResponse({
+        session: makeSessionProgress({
+          id,
+          status: 'Completed',
+          completedAt: '2026-12-26T12:00:00Z',
+        }),
+      });
+    const { fixture, spies } = setup(
+      {},
+      {
+        isAdmin: true,
+        reopenSessionImpl: reopenSession,
+        recResp: completedResp('session-a'),
+      },
+    );
+    const el = fixture.nativeElement as HTMLElement;
+    fixture.componentRef.setInput('sessionId', 'session-a');
+    spies.getSessionItems.mockReturnValue(of(completedResp('session-a')));
+    fixture.detectChanges();
+
+    el.querySelector<HTMLButtonElement>('[data-reopen-session-btn]')!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.reopening()).toBe(true);
+
+    // Switch A -> B -> A while reopenA$ is in flight
+    spies.getSessionItems.mockReturnValue(of(completedResp('session-b')));
+    fixture.componentRef.setInput('sessionId', 'session-b');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.reopening()).toBe(false);
+
+    spies.getSessionItems.mockReturnValue(of(completedResp('session-a')));
+    fixture.componentRef.setInput('sessionId', 'session-a');
+    fixture.detectChanges();
+
+    expect(reopenA$.observed).toBe(false);
+    reopenA$.next({
+      id: 'session-a',
+      title: 'Інвентаризація — Іванчук М.І.',
+      scopeMvo: 'Іванчук М.І.',
+      scopeSubaccount: '1014',
+      status: 'Open',
+      createdByName: 'Адміністратор',
+      startedAt: '2026-12-26T10:00:00Z',
+      completedAt: null,
+      totalScans: 3,
+      matchedScans: 2,
+      outOfScopeScans: 1,
+      registeredInScopeAssets: 4,
+      expectedLedgerRows: 12,
+    });
+    fixture.detectChanges();
+
+    expect(spies.showSuccess).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.store.session()?.status).toBe('Completed');
   });
 });
