@@ -334,13 +334,19 @@ describe('InventoryMobileRemainingList', () => {
     const tagsPanel = secondRow.querySelector('[data-mobile-remaining-tags]') as HTMLElement;
     expect(tagsPanel).not.toBeNull();
     expect(tagsPanel.className).toContain('bg-[#FAFAFA]');
+    expect(tagsPanel.className).toContain('pl-7');
     expect(tagsPanel.querySelector('.divide-y')).not.toBeNull();
+
+    const tagRow = tagsPanel.querySelector<HTMLElement>('[data-mobile-remaining-tag-row]')!;
+    expect(tagRow.className).toContain('items-center');
+    expect(tagRow.className).toContain('py-1.5');
 
     const payloads = Array.from(
       tagsPanel.querySelectorAll<HTMLElement>('[data-mobile-remaining-tag-payload]'),
     );
     expect(payloads.length).toBe(2);
     expect(payloads[0].textContent?.trim()).toBe('UA1:10000000000000000000000000000001');
+    expect(payloads[0].className).toContain('text-[11px]');
     expect(payloads[0].className).toContain('break-all');
     expect(payloads[0].className).not.toContain('truncate');
 
@@ -348,6 +354,7 @@ describe('InventoryMobileRemainingList', () => {
       '[data-mobile-remaining-tag-manual-btn]',
     );
     expect(tagButtons.length).toBe(2);
+    expect(tagButtons[0].className).toContain('h-7');
     expect(tagButtons[0].className).toContain('bg-white');
     expect(tagButtons[0].className).toContain('border-[#D4D4D4]');
     expect(tagButtons[0].className).toContain('text-[#171717]');

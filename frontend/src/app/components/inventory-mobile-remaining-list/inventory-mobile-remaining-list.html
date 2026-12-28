@@ -112,7 +112,7 @@
               </span>
             </div>
 
-            <div class="mt-1 text-xs font-semibold text-[#20262E] leading-snug">
+            <div class="mt-1 text-[13px] font-semibold text-[#171717] leading-snug">
               {{ item.name }}
             </div>
 
@@ -152,7 +152,7 @@
 
         @if (expanded) {
           <div
-            class="px-3.5 py-1 bg-[#FAFAFA] border-t border-[#EFEFEF]"
+            class="pl-7 pr-3.5 py-1 bg-[#FAFAFA] border-t border-[#EFEFEF]"
             data-mobile-remaining-tags
           >
             @if (tagsState?.loading) {
@@ -180,39 +180,33 @@
               } @else {
                 <div class="divide-y divide-[#EFEFEF]">
                   @for (entry of unscanned; track entry.asset.assetId) {
-                    <div class="py-2.5" data-mobile-remaining-tag-row>
-                      <div class="flex items-center justify-between gap-2">
-                        <div class="min-w-0 flex items-center gap-1.5">
-                          <svg
-                            [size]="13"
-                            aria-hidden="true"
-                            class="text-[#737373] shrink-0"
-                            lucideTag
-                          ></svg>
-                          <span class="font-mono text-xs font-medium text-[#525252] truncate">
-                            {{ entry.code }}
-                          </span>
+                    <div
+                      class="py-1.5 flex items-center justify-between gap-2.5"
+                      data-mobile-remaining-tag-row
+                    >
+                      <div class="min-w-0 flex-1">
+                        <div class="text-[10px] font-mono text-[#737373] leading-tight truncate">
+                          {{ entry.code }}
                         </div>
-
-                        @if (isOpen()) {
-                          <button
-                            (click)="onTagManualPrefill(entry.asset.payload, $event)"
-                            class="shrink-0 min-h-[28px] px-2.5 py-1 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#171717] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
-                            data-mobile-remaining-tag-manual-btn
-                            type="button"
-                          >
-                            <svg [size]="12" aria-hidden="true" lucideKeyboard></svg>
-                            <span>Вручну</span>
-                          </button>
-                        }
+                        <div
+                          class="mt-0.5 font-mono text-[11px] text-[#404040] leading-tight break-all select-all"
+                          data-mobile-remaining-tag-payload
+                        >
+                          {{ entry.asset.payload }}
+                        </div>
                       </div>
 
-                      <div
-                        class="mt-1.5 font-mono text-xs text-[#171717] leading-snug break-all select-all"
-                        data-mobile-remaining-tag-payload
-                      >
-                        {{ entry.asset.payload }}
-                      </div>
+                      @if (isOpen()) {
+                        <button
+                          (click)="onTagManualPrefill(entry.asset.payload, $event)"
+                          class="shrink-0 h-7 px-2 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#171717] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                          data-mobile-remaining-tag-manual-btn
+                          type="button"
+                        >
+                          <svg [size]="12" aria-hidden="true" lucideKeyboard></svg>
+                          <span>Вручну</span>
+                        </button>
+                      }
                     </div>
                   }
                 </div>

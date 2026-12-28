@@ -31,7 +31,6 @@ import {
   LucideKeyboard,
   LucideRefreshCw,
   LucideSearch,
-  LucideTag,
   LucideX,
 } from '@lucide/angular';
 import {
@@ -78,7 +77,6 @@ interface SearchEvent {
     LucideKeyboard,
     LucideRefreshCw,
     LucideSearch,
-    LucideTag,
     LucideX,
   ],
   templateUrl: './inventory-mobile-remaining-list.html',

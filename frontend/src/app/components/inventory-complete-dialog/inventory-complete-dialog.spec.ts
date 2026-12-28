@@ -125,17 +125,17 @@ describe('InventoryCompleteDialog', () => {
     const heading = el.querySelector('#inventory-complete-dialog-title');
     expect(heading?.textContent?.trim()).toBe('Завершити інвентаризацію?');
     expect(el.textContent).toContain('Інвентаризація — Абросімова З.Б.');
-    expect(el.textContent).toContain('сканування');
+    expect(el.textContent).toContain('Сканування для');
 
     const warning = el.querySelector<HTMLElement>('[data-complete-unscanned-warning]')!;
     expect(warning).not.toBeNull();
-    expect(warning.classList.contains('border-l-2')).toBe(true);
+    expect(warning.classList.contains('border-l-2')).toBe(false);
+    expect(warning.classList.contains('bg-[#FFFBEB]')).toBe(false);
     expect(warning.classList.contains('border')).toBe(false);
-    expect(warning.textContent).toContain('Не відскановано 16 із 39 QR-міток');
+    expect(warning.textContent).toContain('Не відскановано 16 із 39 міток');
 
     const summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
-    expect(summary).toContain('Знайдено:');
-    expect(summary).toContain('23/39');
+    expect(summary).toContain('Не відскановано 16 із 39 міток');
 
     const viewBtn = el.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!;
     expect(viewBtn.textContent).toContain('Переглянути невідскановані');
@@ -161,10 +161,8 @@ describe('InventoryCompleteDialog', () => {
       },
     });
     expect(el.querySelector('[data-complete-unscanned-warning]')).toBeNull();
-    const summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
-    expect(summary).toContain('12/10');
-    expect(summary).toContain('Не знайдено:');
-    expect(summary).toContain('0');
+    const summary = el.querySelector('[data-complete-summary]')?.textContent?.trim() ?? '';
+    expect(summary).toBe('Відскановано всі 10 міток.');
     expect(summary).not.toContain('-2');
   });
 
@@ -178,10 +176,9 @@ describe('InventoryCompleteDialog', () => {
       },
     });
 
-    let summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
-    expect(summary).toContain('Без зареєстрованих QR-міток');
-    expect(summary).toContain('7');
-    expect(summary).not.toContain('Знайдено:');
+    let summary = el.querySelector('[data-complete-summary]')?.textContent?.trim() ?? '';
+    expect(summary).toBe('Без зареєстрованих QR-міток · 7 поз.');
+    expect(summary).not.toContain('Відскановано всі');
 
     host.session.set({
       ...baseSession,
@@ -191,9 +188,8 @@ describe('InventoryCompleteDialog', () => {
     });
     fixture.detectChanges();
 
-    summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
-    expect(summary).toContain('Без зареєстрованих QR-міток');
-    expect(summary).not.toContain('Позицій в обліку');
+    summary = el.querySelector('[data-complete-summary]')?.textContent?.trim() ?? '';
+    expect(summary).toBe('Без зареєстрованих QR-міток');
 
     host.session.set({
       id: 'session-no-expected',
@@ -204,9 +200,8 @@ describe('InventoryCompleteDialog', () => {
     });
     fixture.detectChanges();
 
-    summary = el.querySelector('[data-complete-summary]')?.textContent ?? '';
-    expect(summary).toContain('Без зареєстрованих QR-міток');
-    expect(summary).not.toContain('Позицій в обліку');
+    summary = el.querySelector('[data-complete-summary]')?.textContent?.trim() ?? '';
+    expect(summary).toBe('Без зареєстрованих QR-міток');
   });
 
   it('uses 2-step confirmation, focuses confirm/back buttons, handles Escape step-back, and calls API only on step 2', async () => {
