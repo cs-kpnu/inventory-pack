@@ -10,8 +10,8 @@
       <div
         class="px-4 lg:px-5 py-3 bg-white border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-3 shrink-0"
       >
-        <div class="flex flex-wrap items-center gap-3 min-w-0">
-          <div class="relative w-64 lg:w-80 min-w-0">
+        <div class="flex flex-nowrap items-center gap-3 min-w-0 flex-1">
+          <div class="relative w-64 lg:w-80 min-w-0 shrink">
             <span
               aria-hidden="true"
               class="absolute left-3 top-1/2 -translate-y-1/2 text-[#737373] pointer-events-none inline-flex"
@@ -23,7 +23,7 @@
               (input)="onSearchInput($event)"
               [value]="searchDraft()"
               aria-label="Пошук у каталозі"
-              class="w-full pl-9 pr-8 py-1.5 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors"
+              class="box-border h-9 w-full pl-9 pr-8 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors"
               data-catalog-search
               placeholder="Пошук (назва, код, МВО, рахунок)…"
               type="text"
@@ -41,11 +41,11 @@
           </div>
 
           @if (selectionService.hasSelection() && !ledgerService.isCatalogEmpty()) {
-            <div class="flex items-center gap-1.5" data-toolbar-selection-controls>
+            <div class="inline-flex items-center shrink-0" data-toolbar-selection-controls>
               <div
                 #toolbarMenuRoot
                 (focusout)="onToolbarMenuFocusOut($event, toolbarMenuRoot)"
-                class="relative"
+                class="relative flex"
                 data-toolbar-menu-root
               >
                 <button
@@ -53,15 +53,15 @@
                   (click)="toggleToolbarMenu()"
                   [attr.aria-expanded]="toolbarMenuOpen()"
                   aria-haspopup="menu"
-                  class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border bg-[#F5F5F5] hover:bg-[#EBEBEB] text-[#171717] border-[#D4D4D4] text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
+                  class="box-border h-9 inline-flex items-center gap-2 px-3 rounded-l-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#171717] text-sm leading-none font-medium whitespace-nowrap cursor-pointer focus-visible:z-10 transition-colors"
                   data-toolbar-actions
                   type="button"
                 >
-                  <span>
+                  <span class="inline-flex items-center gap-1 leading-none">
                     Вибрано:
-                    <strong class="font-mono text-[13px]">{{ selectionSummary() }}</strong>
+                    <strong class="font-mono text-[13px] font-semibold leading-none tabular-nums">{{ selectionSummary() }}</strong>
                   </span>
-                  <span class="opacity-70 inline-flex">
+                  <span class="text-[#737373] inline-flex items-center">
                     <svg [size]="14" lucideChevronDown></svg>
                   </span>
                 </button>
@@ -86,11 +86,12 @@
               <button
                 (click)="clearSelection()"
                 aria-label="Скинути вибір"
-                class="p-1.5 rounded-md text-[#737373] hover:text-[#171717] hover:bg-[#F5F5F5] cursor-pointer inline-flex"
+                class="box-border h-9 w-9 -ml-px inline-flex items-center justify-center rounded-r-md border border-[#D4D4D4] bg-white text-[#737373] hover:text-[#171717] hover:bg-[#F5F5F5] focus-visible:z-10 cursor-pointer transition-colors shrink-0"
+                data-toolbar-clear-selection
                 title="Скинути вибір"
                 type="button"
               >
-                <svg [size]="16" lucideX></svg>
+                <svg [size]="15" lucideX></svg>
               </button>
             </div>
           }
@@ -101,7 +102,7 @@
             (click)="refreshCatalog()"
             [disabled]="ledgerService.loading()"
             aria-label="Оновити каталог"
-            class="p-2 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-[#525252] hover:text-[#171717] cursor-pointer disabled:opacity-40 inline-flex items-center justify-center transition-colors"
+            class="box-border h-9 w-9 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-[#525252] hover:text-[#171717] cursor-pointer disabled:opacity-40 inline-flex items-center justify-center transition-colors shrink-0"
             title="Оновити"
             type="button"
           >
@@ -118,7 +119,7 @@
                 ? 'bg-[#171717] text-white border border-[#171717]'
                 : 'bg-white text-[#171717] border border-[#D4D4D4] hover:bg-[#F5F5F5]'
             "
-            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-sm font-semibold whitespace-nowrap cursor-pointer transition-colors"
+            class="box-border h-9 inline-flex items-center gap-1.5 px-3.5 rounded-md text-sm leading-none font-semibold whitespace-nowrap cursor-pointer transition-colors shrink-0"
             data-toggle-filters
             type="button"
           >
