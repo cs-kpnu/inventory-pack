@@ -979,8 +979,10 @@
   <app-inventory-complete-dialog
     (closed)="closeCompleteDialog()"
     (completed)="onSessionCompleted($event)"
+    (viewUnscanned)="onCompleteViewUnscanned()"
     [returnFocusTo]="completeReturnFocus()"
     [session]="target"
+    [showViewUnscanned]="true"
   />
 }
 

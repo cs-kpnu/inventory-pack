@@ -686,6 +686,22 @@ export class InventoryDesktopWorkspace {
     this.completeDialogOpen.set(false);
   }
 
+  onCompleteViewUnscanned(): void {
+    this.completeReturnFocus.set(null);
+    this.completeDialogOpen.set(false);
+    this.clearSearchTimer();
+    const counts = this.store.statusCounts();
+    const nextStatus: InventoryReconciliationStatusFilter =
+      this.store.loadedTab() === 'reconciliation' && counts.missing === 0 && counts.partial > 0
+        ? 'partial'
+        : 'missing';
+    this.commitState({
+      ...createDefaultWorkspaceState('reconciliation'),
+      status: nextStatus,
+      pageSize: this.queryState().pageSize,
+    });
+  }
+
   openRowContextMenu(req: InventoryContextMenuRequest): void {
     this.actionsMenuOpen.set(false);
     const existing = this.contextMenu();

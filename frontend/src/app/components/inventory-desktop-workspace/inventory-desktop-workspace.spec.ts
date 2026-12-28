@@ -247,6 +247,8 @@ describe('InventoryDesktopWorkspace', () => {
     spies.getSessionItems.mockReturnValue(
       of(makeReconciliationResponse({ session: makeSessionProgress({ status: 'Completed', completedAt: '2026-12-26T12:00:00Z' }) })),
     );
+    el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+    fixture.detectChanges();
     el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
     fixture.detectChanges();
 
@@ -527,6 +529,8 @@ describe('InventoryDesktopWorkspace', () => {
       );
       component.openCompleteDialog();
       fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
       el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
       fixture.detectChanges();
       await fixture.whenStable();
@@ -536,6 +540,51 @@ describe('InventoryDesktopWorkspace', () => {
     } finally {
       fixture.nativeElement.remove();
     }
+  });
+
+  it('closes complete dialog and switches to reconciliation missing/partial filter when clicking viewUnscanned', () => {
+    const { fixture, component, spies } = setup({
+      recResp: makeReconciliationResponse({
+        session: makeSessionProgress({ matchedScans: 2, registeredInScopeAssets: 4 }),
+        statusCounts: { all: 4, missing: 0, partial: 2, found: 2, unlabeled: 0 },
+      }),
+    });
+    const el = fixture.nativeElement as HTMLElement;
+
+    // Switch to feed tab with missing=0, partial=2 still in store from initial reconciliation load
+    component.openCompleteDialog();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!.click();
+    fixture.detectChanges();
+
+    expect(component.completeDialogOpen()).toBe(false);
+    expect(component.queryState()).toMatchObject({
+      tab: 'reconciliation',
+      status: 'partial',
+      search: '',
+    });
+
+    // When missing > 0, selects status=missing
+    spies.getSessionItems.mockReturnValue(
+      of(
+        makeReconciliationResponse({
+          session: makeSessionProgress({ matchedScans: 1, registeredInScopeAssets: 4 }),
+          statusCounts: { all: 4, missing: 2, partial: 1, found: 1, unlabeled: 0 },
+        }),
+      ),
+    );
+    component.refresh();
+    fixture.detectChanges();
+    component.openCompleteDialog();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!.click();
+    fixture.detectChanges();
+
+    expect(component.queryState()).toMatchObject({
+      tab: 'reconciliation',
+      status: 'missing',
+      search: '',
+    });
   });
 
   it('opens scan modal from [⋯] menu and triggers immediate silent refresh on recorded scan', () => {

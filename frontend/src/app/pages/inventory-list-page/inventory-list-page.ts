@@ -1274,6 +1274,18 @@ export class InventoryListPage {
     });
   }
 
+  onCompleteViewUnscanned(): void {
+    const target = this.completeSession();
+    if (!target) {
+      return;
+    }
+    this.completeSession.set(null);
+    this.completeReturnFocus.set(null);
+    void this.router.navigate(['/inventory', target.id], {
+      queryParams: { tab: 'reconciliation', status: 'missing' },
+    });
+  }
+
   openExportDialog(session: InventorySessionSummaryDto, event?: Event): void {
     event?.stopPropagation();
     this.closeRowMenu();

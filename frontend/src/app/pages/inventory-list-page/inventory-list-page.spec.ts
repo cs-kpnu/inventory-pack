@@ -1645,6 +1645,8 @@ describe('InventoryListPage', () => {
         }),
       );
 
+      host.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
       host.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
       fixture.detectChanges();
 
@@ -1779,6 +1781,8 @@ describe('InventoryListPage', () => {
       spies.completeSession.mockReturnValueOnce(
         of({ ...multiScopeSession, status: 'Completed', completedAt: '2026-12-26T17:00:00Z' }),
       );
+      host.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
       host.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
       fixture.detectChanges();
       await fixture.whenStable();
@@ -1798,6 +1802,8 @@ describe('InventoryListPage', () => {
       spies.completeSession.mockReturnValueOnce(
         of({ ...sampleSession, status: 'Completed', completedAt: '2026-12-26T17:05:00Z' }),
       );
+      host.querySelector<HTMLButtonElement>('[data-complete-step1-btn]')!.click();
+      fixture.detectChanges();
       host.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!.click();
       fixture.detectChanges();
       await fixture.whenStable();
@@ -1805,6 +1811,18 @@ describe('InventoryListPage', () => {
       const resetBtn = host.querySelector<HTMLButtonElement>('[data-reset-filters-empty]')!;
       expect(resetBtn).not.toBeNull();
       expect(document.activeElement).toBe(resetBtn);
+
+      // viewUnscanned navigates to /inventory/:id?tab=reconciliation&status=missing
+      const router = TestBed.inject(Router);
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      component.completeSession.set(sampleSession);
+      fixture.detectChanges();
+      host.querySelector<HTMLButtonElement>('[data-complete-view-unscanned-btn]')!.click();
+      fixture.detectChanges();
+      expect(component.completeSession()).toBeNull();
+      expect(navSpy).toHaveBeenCalledWith(['/inventory', 'session-1'], {
+        queryParams: { tab: 'reconciliation', status: 'missing' },
+      });
     } finally {
       host.remove();
     }
