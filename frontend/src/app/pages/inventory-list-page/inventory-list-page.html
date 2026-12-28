@@ -508,20 +508,27 @@
   }
 </div>
 
-<!-- Mobile Borderless Search & Filter Header (< 768px — preserved untouched) -->
-<div class="md:hidden px-3.5 py-2.5 bg-white space-y-2 shrink-0">
-  <div class="relative flex items-center">
-    <div class="absolute left-3 flex items-center pointer-events-none text-[#7C8796]">
+<!-- Mobile D3 Search & Filter Toolbar (< 768px) -->
+<div
+  class="md:hidden px-3.5 py-2.5 bg-white border-b border-[#E5E5E5] flex items-center gap-2 shrink-0"
+  data-mobile-inventory-toolbar
+>
+  <div class="relative flex-1 min-w-0">
+    <span
+      aria-hidden="true"
+      class="absolute left-3 top-1/2 -translate-y-1/2 text-[#737373] pointer-events-none inline-flex"
+    >
       <svg [size]="16" lucideSearch></svg>
-    </div>
+    </span>
 
     <input
       (input)="setSearchQuery($any($event.target).value)"
       (keydown.escape)="onSearchEscape($event)"
       [value]="searchQuery()"
       aria-label="Пошук сесій"
-      class="w-full pl-9 pr-8 py-2 bg-[#F2F4F7] focus:bg-[#E9EDF2]/80 rounded-xl text-base md:text-xs text-[#20262E] placeholder-[#7C8796] outline-none transition-colors"
-      placeholder="Пошук сесій (назва, МВО, рахунок)..."
+      class="w-full h-9 pl-9 pr-8 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-base md:text-sm text-[#171717] placeholder-[#737373] outline-none transition-colors"
+      data-mobile-inventory-search
+      placeholder="Пошук сесій…"
       type="text"
     />
 
@@ -529,7 +536,7 @@
       <button
         (click)="clearSearch()"
         aria-label="Очистити пошук"
-        class="absolute right-2.5 p-0.5 text-[#7C8796] hover:text-[#20262E] cursor-pointer"
+        class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#737373] hover:text-[#171717] cursor-pointer inline-flex"
         type="button"
       >
         <svg [size]="14" lucideX></svg>
@@ -537,39 +544,39 @@
     }
   </div>
 
-  <div class="flex items-center justify-between gap-2">
-    <div
-      aria-label="Фільтр за статусом сесії"
-      class="inline-flex p-0.5 bg-[#F2F4F7] rounded-lg text-[11px] font-medium overflow-x-auto no-scrollbar"
-      role="group"
-    >
-      @for (option of statusOptions; track option.value) {
-        <button
-          (click)="setStatusFilter(option.value)"
-          [class]="
-            statusFilter() === option.value
-              ? 'bg-white text-[#20262E] font-semibold shadow-xs'
-              : 'text-[#667085]'
-          "
-          class="px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap"
-          type="button"
-        >
-          {{ option.label }} ({{ statusCount(option.value) }})
-        </button>
-      }
-    </div>
+  <button
+    (click)="loadSessions()"
+    [disabled]="loading()"
+    aria-label="Оновити список сесій"
+    class="w-9 h-9 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#525252] hover:text-[#171717] inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-colors"
+    data-mobile-inventory-refresh-btn
+    title="Оновити"
+    type="button"
+  >
+    <svg [class.animate-spin]="loading()" [size]="16" lucideRotateCw></svg>
+  </button>
 
-    <button
-      (click)="loadSessions()"
-      [disabled]="loading()"
-      aria-label="Оновити список сесій"
-      class="p-1.5 rounded-lg bg-[#F2F4F7] text-[#475467] active:bg-[#E9EDF2] cursor-pointer disabled:opacity-40 shrink-0"
-      title="Оновити"
-      type="button"
-    >
-      <svg [class.animate-spin]="loading()" [size]="14" lucideRotateCw></svg>
-    </button>
-  </div>
+  <button
+    #mobileFiltersBtn
+    (click)="openMobileFilters()"
+    [attr.aria-controls]="mobileFiltersOpen() ? 'mobile-inventory-filters-sheet' : null"
+    [attr.aria-expanded]="mobileFiltersOpen()"
+    [class]="
+      activeFilterCount() > 0 || mobileFiltersOpen()
+        ? 'bg-[#171717] text-white border border-[#171717]'
+        : 'bg-white text-[#171717] border border-[#D4D4D4] hover:bg-[#F5F5F5]'
+    "
+    class="box-border h-9 px-3 rounded-md text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+    data-mobile-inventory-filters-btn
+    type="button"
+  >
+    <svg [size]="15" lucideFilter></svg>
+    <span>
+      Фільтри@if (activeFilterCount() > 0) {
+        ({{ activeFilterCount() }})
+      }
+    </span>
+  </button>
 </div>
 
 <!-- Mobile Load Error State (consistent across desktop/mobile resize; refresh errors on mobile use ToastService) -->
@@ -785,6 +792,179 @@
   <svg [size]="16" lucidePlus></svg>
   <span>Нова сесія</span>
 </button>
+
+<!-- Mobile Filters Bottom Sheet (< 768px) -->
+@if (mobileFiltersOpen()) {
+  <div
+    (backdropDismiss)="closeMobileFilters()"
+    appBackdropDismiss
+    class="md:hidden fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 animate-fade-in"
+    data-mobile-inventory-filters-backdrop
+  >
+    <section
+      #mobileFiltersDialogEl
+      (keydown)="onMobileFiltersDialogKeydown($event)"
+      (sheetDismiss)="closeMobileFilters()"
+      appSheetSwipeDismiss
+      aria-labelledby="mobile-inventory-filters-title"
+      aria-modal="true"
+      class="w-full rounded-t-2xl bg-white max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl outline-none animate-sheet-up"
+      data-mobile-inventory-filters-sheet
+      id="mobile-inventory-filters-sheet"
+      role="dialog"
+      tabindex="-1"
+    >
+      <div class="pt-2 pb-0.5 bg-white shrink-0 touch-none" data-sheet-drag-handle>
+        <div class="w-10 h-1 rounded-full bg-[#D4D4D4] mx-auto"></div>
+      </div>
+
+      <header
+        class="flex items-center justify-between gap-2 border-b border-[#EFEFEF] px-5 pt-1.5 pb-2.5 shrink-0 touch-none"
+        data-sheet-drag-handle
+      >
+        <h2
+          class="text-base font-semibold text-[#171717]"
+          id="mobile-inventory-filters-title"
+        >
+          Фільтри
+        </h2>
+
+        <div class="flex items-center gap-3 shrink-0">
+          @if (activeFilterCount() > 0 || !isDefaultSort()) {
+            <button
+              (click)="resetMobileFilters()"
+              class="text-xs text-[#737373] hover:text-[#171717] underline cursor-pointer whitespace-nowrap"
+              data-mobile-filters-reset-btn
+              type="button"
+            >
+              Скинути все
+            </button>
+          }
+
+          <button
+            (click)="closeMobileFilters()"
+            aria-label="Закрити"
+            class="rounded-md p-1.5 text-[#737373] hover:text-[#171717] hover:bg-[#F5F5F5] transition-colors cursor-pointer"
+            type="button"
+          >
+            <svg [size]="18" lucideX></svg>
+          </button>
+        </div>
+      </header>
+
+      <div
+        (focusin)="onCreateBodyFocusIn($event)"
+        class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-5 bg-white"
+      >
+        <div class="space-y-2">
+          <div class="text-xs font-semibold text-[#171717]">Статус сесії</div>
+          <div class="space-y-1" role="radiogroup" aria-label="Статус сесії">
+            @for (opt of sidebarStatusOptions(); track opt.value) {
+              @let active = statusFilter() === opt.value;
+              <button
+                (click)="setStatusFilter(opt.value)"
+                (keydown)="onStatusRadioKeydown($event, $index, 'data-mobile-status-filter')"
+                [attr.aria-checked]="active"
+                [attr.data-mobile-status-filter]="opt.value"
+                [tabindex]="active ? 0 : -1"
+                class="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded text-sm cursor-pointer hover:bg-black/[0.03] transition-colors"
+                role="radio"
+                type="button"
+              >
+                <span class="flex items-center gap-2.5 min-w-0">
+                  <span
+                    [class]="
+                      active
+                        ? 'border-[5px] border-[#059669] bg-white'
+                        : 'border border-[#A3A3A3] bg-white'
+                    "
+                    class="w-4 h-4 rounded-full shrink-0"
+                  ></span>
+                  <span
+                    [class]="active ? 'text-[#171717] font-semibold' : 'text-[#525252]'"
+                    class="truncate"
+                  >
+                    {{ opt.label }}
+                  </span>
+                </span>
+                <span
+                  [class]="active ? 'text-[#171717] font-semibold' : 'text-[#737373]'"
+                  class="font-mono text-[13px] tabular-nums shrink-0"
+                >
+                  {{ isCompletelyEmpty() ? 0 : opt.count }}
+                </span>
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="border-t border-[#EFEFEF]"></div>
+
+        <app-multi-select
+          (selectedChange)="setMvoFilter($event)"
+          [options]="isCompletelyEmpty() ? [] : filterMvoOptions()"
+          [selected]="selectedMvos()"
+          class="max-md:[&_[data-ms-panel]]:static max-md:[&_[data-ms-panel]]:shadow-none max-md:[&_[data-ms-panel]]:mt-1.5"
+          data-mobile-filter-mvo
+          emptyText="МВО не знайдено"
+          label="МВО"
+          labelVariant="form"
+          placeholder="Усі МВО"
+        />
+
+        <app-multi-select
+          (selectedChange)="setSubaccountFilter($event)"
+          [mono]="true"
+          [options]="isCompletelyEmpty() ? [] : filterSubaccountOptions()"
+          [selected]="selectedSubaccounts()"
+          class="max-md:[&_[data-ms-panel]]:static max-md:[&_[data-ms-panel]]:shadow-none max-md:[&_[data-ms-panel]]:mt-1.5"
+          data-mobile-filter-subaccount
+          emptyText="Рахунків не знайдено"
+          label="Рахунок"
+          labelVariant="form"
+          placeholder="Усі рахунки"
+        />
+
+        <div class="border-t border-[#EFEFEF]"></div>
+
+        <div class="space-y-1.5">
+          <label
+            class="block text-xs font-semibold text-[#171717]"
+            for="mobile-inventory-sort"
+          >
+            Сортування
+          </label>
+          <select
+            (change)="onSortSelectChange($any($event.target).value)"
+            [value]="currentSortValue()"
+            class="w-full h-10 px-3 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-base text-[#171717] outline-none transition-colors"
+            data-mobile-inventory-sort
+            id="mobile-inventory-sort"
+          >
+            @for (opt of mobileSortOptions; track opt.value) {
+              <option [selected]="opt.value === currentSortValue()" [value]="opt.value">
+                {{ opt.label }}
+              </option>
+            }
+          </select>
+        </div>
+      </div>
+
+      <footer
+        class="border-t border-[#EFEFEF] bg-[#FAFAFA] px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] shrink-0"
+      >
+        <button
+          (click)="closeMobileFilters()"
+          class="w-full h-10 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer transition-colors"
+          data-mobile-filters-apply-btn
+          type="button"
+        >
+          Показати ({{ filteredSessions().length }})
+        </button>
+      </footer>
+    </section>
+  </div>
+}
 
 <!-- Create Session Modal (Multi-select on desktop + Bottom Sheet on mobile) -->
 @if (createModalOpen()) {

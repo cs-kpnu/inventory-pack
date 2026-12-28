@@ -739,9 +739,14 @@ describe('InventoryListPage', () => {
     expect(mobileList.textContent).toContain('Немає зареєстрованих QR-міток у межах');
     expect(mobileList.textContent).not.toContain('Сканувати');
     expect(mobileList.textContent).not.toContain('Огляд');
-    expect(el.textContent).toContain('Усі (3)');
-    expect(el.textContent).toContain('Тривають (2)');
-    expect(el.textContent).toContain('Завершені (1)');
+
+    // Old clunky inline gray pill bar is replaced by D3 single-row toolbar + filters button
+    const mobileToolbar = el.querySelector<HTMLElement>('[data-mobile-inventory-toolbar]');
+    expect(mobileToolbar).not.toBeNull();
+    expect(mobileToolbar!.querySelector('[data-mobile-inventory-search]')).not.toBeNull();
+    expect(mobileToolbar!.querySelector('[data-mobile-inventory-refresh-btn]')).not.toBeNull();
+    expect(mobileToolbar!.querySelector('[data-mobile-inventory-filters-btn]')?.textContent?.trim()).toBe('Фільтри');
+    expect(mobileToolbar!.textContent).not.toContain('Усі (3)');
 
     const mobileCards = Array.from(mobileList.querySelectorAll<HTMLElement>('article'));
     expect(mobileCards.length).toBe(3);
@@ -2115,5 +2120,108 @@ describe('InventoryListPage', () => {
     expect(el.querySelector('[data-menu-reopen]')).toBeNull();
     component.onMenuReopenSession(completedSession);
     expect(spies.reopenSession).not.toHaveBeenCalled();
+  });
+
+  it('opens mobile filters bottom sheet with status radios, MVO/subaccount multi-selects, sort select, reset, Escape, and focus restoration', async () => {
+    const { fixture, component } = setup({
+      windowWidth: 390,
+      sessions: [sampleSession, multiScopeSession, completedSession],
+    });
+    const host = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(host);
+
+    try {
+      const filtersBtn = host.querySelector<HTMLButtonElement>(
+        '[data-mobile-inventory-filters-btn]',
+      )!;
+      expect(filtersBtn).not.toBeNull();
+      expect(filtersBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(filtersBtn.className).toContain('bg-white');
+
+      filtersBtn.focus();
+      filtersBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(filtersBtn.getAttribute('aria-expanded')).toBe('true');
+      expect(filtersBtn.getAttribute('aria-controls')).toBe('mobile-inventory-filters-sheet');
+      const sheet = host.querySelector<HTMLElement>('[data-mobile-inventory-filters-sheet]')!;
+      expect(sheet).not.toBeNull();
+      expect(document.activeElement).toBe(sheet);
+      expect(sheet.querySelector('[data-mobile-filters-reset-btn]')).toBeNull();
+      expect(sheet.querySelector('[data-mobile-filters-apply-btn]')?.textContent?.trim()).toBe(
+        'Показати (3)',
+      );
+
+      // Select status = Open -> button shows count, reset appears, CTA updates
+      const openRadio = sheet.querySelector<HTMLButtonElement>(
+        '[data-mobile-status-filter="Open"]',
+      )!;
+      openRadio.click();
+      fixture.detectChanges();
+      expect(component.statusFilter()).toBe('Open');
+      expect(component.activeFilterCount()).toBe(1);
+      expect(filtersBtn.textContent?.replace(/\s+/g, ' ').trim()).toBe('Фільтри (1)');
+      expect(filtersBtn.className).toContain('bg-[#171717]');
+      expect(sheet.querySelector('[data-mobile-filters-apply-btn]')?.textContent?.trim()).toBe(
+        'Показати (2)',
+      );
+      expect(sheet.querySelector('[data-mobile-filters-reset-btn]')).not.toBeNull();
+
+      // Sort select applies order within status group and keeps [selected] synced
+      const sortSelect = sheet.querySelector<HTMLSelectElement>('[data-mobile-inventory-sort]')!;
+      expect(sortSelect.value).toBe('startedAt:desc');
+      sortSelect.value = 'title:asc';
+      sortSelect.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      expect(component.sortBy()).toBe('title');
+      expect(component.sortDir()).toBe('asc');
+      expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-1', 'session-3']);
+
+      // Search inside toolbar is preserved when clicking Reset inside sheet
+      component.setSearchQuery('Іванчук');
+      fixture.detectChanges();
+      sheet.querySelector<HTMLButtonElement>('[data-mobile-filters-reset-btn]')!.click();
+      fixture.detectChanges();
+      expect(component.statusFilter()).toBe('all');
+      expect(component.sortBy()).toBe('startedAt');
+      expect(component.sortDir()).toBe('desc');
+      expect(component.searchQuery()).toBe('Іванчук');
+      expect(sheet.querySelector('[data-mobile-filters-reset-btn]')).toBeNull();
+
+      // Escape closes an open MultiSelect dropdown first without closing the sheet
+      const mvoInput = sheet.querySelector<HTMLInputElement>(
+        '[data-mobile-filter-mvo] input[type="text"]',
+      )!;
+      mvoInput.focus();
+      fixture.detectChanges();
+      expect(sheet.querySelector('[data-mobile-filter-mvo] [data-ms-panel]')).not.toBeNull();
+      mvoInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(sheet.querySelector('[data-mobile-filter-mvo] [data-ms-panel]')).toBeNull();
+      expect(component.mobileFiltersOpen()).toBe(true);
+
+      // Second Escape closes sheet and restores focus to trigger button
+      mvoInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.mobileFiltersOpen()).toBe(false);
+      expect(host.querySelector('[data-mobile-inventory-filters-sheet]')).toBeNull();
+      expect(document.activeElement).toBe(filtersBtn);
+
+      // Reopen and resize to desktop (>= 768px) auto-closes mobile sheet
+      filtersBtn.click();
+      fixture.detectChanges();
+      expect(component.mobileFiltersOpen()).toBe(true);
+      setWindowWidth(1024);
+      window.dispatchEvent(new Event('resize'));
+      fixture.detectChanges();
+      expect(component.mobileFiltersOpen()).toBe(false);
+    } finally {
+      host.remove();
+    }
   });
 });
