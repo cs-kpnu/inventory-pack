@@ -5,6 +5,7 @@ import { Observable, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventorySessionSummaryDto } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
+import { ToastService } from '../../services/toast.service';
 import {
   InventoryCompleteDialog,
   InventoryCompleteDialogSession,
@@ -87,6 +88,7 @@ describe('InventoryCompleteDialog', () => {
     });
 
     const fixture = TestBed.createComponent(TestHost);
+    const toast = TestBed.inject(ToastService);
     if (options?.session) {
       fixture.componentInstance.session.set(options.session);
     }
@@ -101,6 +103,7 @@ describe('InventoryCompleteDialog', () => {
       el: fixture.nativeElement as HTMLElement,
       completeSession,
       completedDto,
+      toast,
     };
   }
 
@@ -218,8 +221,8 @@ describe('InventoryCompleteDialog', () => {
     expect(host.open()).toBe(false);
   });
 
-  it('displays inline error alert on failure, allows retry, and suppresses 401 errors', () => {
-    const { fixture, el, completeSession, completedDto } = setup({
+  it('shows error toast on failure, allows retry, and suppresses 401 errors', () => {
+    const { fixture, el, completeSession, completedDto, toast } = setup({
       completeImpl: () =>
         throwError(
           () =>
@@ -234,17 +237,22 @@ describe('InventoryCompleteDialog', () => {
     confirmBtn.click();
     fixture.detectChanges();
 
-    const alert = el.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain('Сесію вже завершено.');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts()[0]).toMatchObject({
+      kind: 'error',
+      title: 'Не вдалося завершити інвентаризацію',
+      detail: 'Сесію вже завершено.',
+    });
     expect(confirmBtn.disabled).toBe(false);
 
-    // 401 does not populate inline error
+    // 401 does not emit error toast
+    toast.clearAll();
     completeSession.mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 401, error: { error: 'Unauthorized' } })),
     );
     confirmBtn.click();
     fixture.detectChanges();
-    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts().length).toBe(0);
 
     // Retry succeeds
     completeSession.mockReturnValueOnce(of(completedDto));
@@ -253,8 +261,8 @@ describe('InventoryCompleteDialog', () => {
     expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('maps 403, 404, 409, 500, offline (status 0), and HTML error responses safely', () => {
-    const { fixture, el, completeSession } = setup();
+  it('maps 403, 404, 409, 500, offline (status 0), and HTML error responses safely to error toasts', () => {
+    const { fixture, el, completeSession, toast } = setup();
     const confirmBtn = el.querySelector<HTMLButtonElement>('[data-complete-confirm-btn]')!;
 
     const cases: Array<{ err: HttpErrorResponse; expected: string }> = [
@@ -285,10 +293,13 @@ describe('InventoryCompleteDialog', () => {
     ];
 
     for (const testCase of cases) {
+      toast.clearAll();
       completeSession.mockReturnValueOnce(throwError(() => testCase.err));
       confirmBtn.click();
       fixture.detectChanges();
-      expect(el.querySelector('[role="alert"]')?.textContent).toContain(testCase.expected);
+      const latest = toast.toasts()[0];
+      expect(latest.kind).toBe('error');
+      expect(`${latest.title} ${latest.detail ?? ''}`).toContain(testCase.expected);
     }
   });
 

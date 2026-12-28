@@ -62,6 +62,45 @@ describe('Toast & Excel Import', () => {
     expect(toast.toasts()).toEqual([]);
   });
 
+  it('ToastService supports info toasts, monoDetail, and evicts info before success, warning, and error', () => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({
+      imports: [ToastContainer],
+      providers: [provideRouter([])],
+    });
+    const toast = TestBed.inject(ToastService);
+    const fixture = TestBed.createComponent(ToastContainer);
+
+    toast.showError({ title: 'E1' });
+    toast.showWarning({ title: 'W1', durationMs: 7000 });
+    toast.showSuccess({ title: 'S1', durationMs: 5000 });
+    toast.showInfo({
+      title: 'Дублікат',
+      detail: 'Ноутбук Lenovo',
+      monoDetail: '10140001 · UA1:11111111222233334444555566667777',
+      durationMs: 3500,
+    });
+
+    // Adding info evicts success before warning and error
+    expect(toast.toasts().map((t) => t.title)).toEqual(['Дублікат', 'W1', 'E1']);
+    fixture.detectChanges();
+
+    const firstToast = fixture.nativeElement.querySelector('[data-toast-item]') as HTMLElement;
+    expect(firstToast.className).toContain('border-sky-500/50');
+    expect(firstToast.querySelector('svg[lucideInfo]')).not.toBeNull();
+    expect(firstToast.querySelector('[data-toast-mono-detail]')?.textContent?.trim()).toBe(
+      '10140001 · UA1:11111111222233334444555566667777',
+    );
+
+    // Adding another success evicts info before warning and error
+    toast.showSuccess({ title: 'S2', durationMs: 5000 });
+    expect(toast.toasts().map((t) => t.title)).toEqual(['S2', 'W1', 'E1']);
+
+    vi.advanceTimersByTime(5100);
+    expect(toast.toasts().map((t) => t.title)).toEqual(['W1', 'E1']);
+    toast.clearAll();
+  });
+
   it('ToastContainer navigates and dismisses when action button is clicked', () => {
     TestBed.configureTestingModule({
       imports: [ToastContainer],

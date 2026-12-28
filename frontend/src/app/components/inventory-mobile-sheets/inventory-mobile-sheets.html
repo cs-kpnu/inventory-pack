@@ -354,16 +354,6 @@
                 <svg [size]="16" class="text-[#475467]" lucideRotateCcw></svg>
                 <span>{{ reopening() ? 'Відкриття…' : 'Відкрити знову' }}</span>
               </button>
-              @if (reopenError(); as error) {
-                <div
-                  class="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-800 flex items-start gap-2"
-                  data-mobile-actions-reopen-error
-                  role="alert"
-                >
-                  <svg [size]="14" class="shrink-0 mt-0.5 text-red-600" lucideAlertCircle></svg>
-                  <span>{{ error }}</span>
-                </div>
-              }
             }
           </div>
 
@@ -455,16 +445,6 @@
       } @else {
         <div class="rounded-xl bg-[#F2F4F7] px-3 py-2 text-xs text-[#667085]">
           У межах цієї сесії немає зареєстрованих QR-міток
-        </div>
-      }
-
-      @if (completeError(); as error) {
-        <div
-          class="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-800 flex items-start gap-2"
-          role="alert"
-        >
-          <svg [size]="14" class="shrink-0 mt-0.5 text-red-600" lucideAlertCircle></svg>
-          <span>{{ error }}</span>
         </div>
       }
 

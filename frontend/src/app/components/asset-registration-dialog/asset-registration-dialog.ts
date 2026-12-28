@@ -33,6 +33,7 @@ import {
   RegisteredAssetDto,
 } from '../../models/ledger-entry.model';
 import { AssetRegistrationService } from '../../services/asset-registration.service';
+import { ToastService } from '../../services/toast.service';
 
 const MIN_QUANTITY = 1;
 const MAX_QUANTITY = 50;
@@ -67,11 +68,10 @@ export class AssetRegistrationDialog {
   readonly completedCountByKey = signal<Map<string, number>>(new Map());
   readonly submitting = signal(false);
   readonly confirming = signal(false);
-  readonly errorMessage = signal<string | null>(null);
-  readonly errorRetryable = signal(true);
   readonly registeredAssetCount = signal<number | null>(null);
   readonly registeredCodeCount = signal(0);
   readonly registrationService = inject(AssetRegistrationService);
+  private readonly toastService = inject(ToastService);
 
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
@@ -327,7 +327,6 @@ export class AssetRegistrationDialog {
 
     this.registrationService.markAttempted(requests);
     this.submitting.set(true);
-    this.errorMessage.set(null);
 
     const batchSucceededRequests: RegisterAssetsRequest[] = [];
     const batchSucceededResults: RegisteredAssetDto[][] = [];
@@ -389,8 +388,14 @@ export class AssetRegistrationDialog {
           if (error instanceof HttpErrorResponse && error.status === 401) {
             return;
           }
-          this.errorRetryable.set(this.isRetryableError(error));
-          this.errorMessage.set(this.registrationError(error));
+          const retryable = this.isRetryableError(error);
+          const message = this.registrationError(error);
+          this.toastService.showError({
+            title: 'Не вдалося зареєструвати активи',
+            detail: retryable
+              ? `${message} Повторна спроба з тими самими кількостями безпечна та не створить дублікатів.`
+              : message,
+          });
 
           afterNextRender(
             () => {
@@ -465,7 +470,6 @@ export class AssetRegistrationDialog {
 
   private setQuantityValue(entryId: string, codeId: string, value: string): void {
     this.confirming.set(false);
-    this.errorMessage.set(null);
     this.registrationService.setQuantity(entryId, codeId, value);
     this.quantities.update((quantities) => {
       const next = new Map(quantities);

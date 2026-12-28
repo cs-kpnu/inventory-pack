@@ -226,29 +226,6 @@
           </span>
         </label>
       </div>
-
-      <!-- Status / Feedback -->
-      @if (errorMessage(); as error) {
-        <div
-          class="rounded-xl md:rounded-lg md:border md:border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-start gap-2"
-          role="alert"
-        >
-          <svg [size]="15" class="shrink-0 mt-0.5" lucideAlertCircle></svg>
-          <span>{{ error }}</span>
-        </div>
-      }
-
-      @if (lastDownloadedFile(); as fileName) {
-        <div
-          class="rounded-xl md:rounded-lg md:border md:border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 flex items-start gap-2"
-          role="status"
-        >
-          <svg [size]="15" class="shrink-0 mt-0.5 text-emerald-700" lucideCheck></svg>
-          <span>
-            Звіт <strong class="font-mono">{{ fileName }}</strong> сформовано та завантажено.
-          </span>
-        </div>
-      }
     </div>
 
     <!-- Footer -->

@@ -11,7 +11,6 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
-  LucideAlertCircle,
   LucideCircleCheck,
   LucideDownload,
   LucideQrCode,
@@ -35,7 +34,6 @@ import { InventoryMobileRemainingList } from '../inventory-mobile-remaining-list
     SheetSwipeDismissDirective,
     InventoryMobileScanFeed,
     InventoryMobileRemainingList,
-    LucideAlertCircle,
     LucideCircleCheck,
     LucideDownload,
     LucideQrCode,
@@ -67,10 +65,8 @@ export class InventoryMobileSheets {
   readonly refreshing = input(false);
   readonly loading = input(false);
   readonly completing = input(false);
-  readonly completeError = input<string | null>(null);
   readonly isAdmin = input<boolean>(false);
   readonly reopening = input<boolean>(false);
-  readonly reopenError = input<string | null>(null);
 
   readonly closeSheet = output<void>();
   readonly scansSheetTabChange = output<'scans' | 'remaining'>();

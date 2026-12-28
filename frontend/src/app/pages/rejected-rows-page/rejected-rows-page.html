@@ -80,37 +80,6 @@
             </div>
           }
 
-          <span class="whitespace-nowrap">
-            @if (isRenderedGroupedView()) {
-              Конфліктних кодів:
-              <strong class="font-mono text-[13px] text-[#171717]">
-                @if (loading() && !hasLoadedOnce()) {
-                  —
-                } @else if (error()) {
-                  —
-                } @else {
-                  {{ totalCount() }}
-                }
-              </strong>
-              @if (hasLoadedOnce() && !error() && totalConflictingRowCount() > 0) {
-                <span class="text-xs text-[#737373] ml-1">
-                  ({{ formatRowsCountLabel(totalConflictingRowCount()) }})
-                </span>
-              }
-            } @else {
-              Знайдено:
-              <strong class="font-mono text-[13px] text-[#171717]">
-                @if (loading() && !hasLoadedOnce()) {
-                  —
-                } @else if (error()) {
-                  —
-                } @else {
-                  {{ totalCount() }}
-                }
-              </strong>
-            }
-          </span>
-
           <button
             (click)="refreshAll()"
             [disabled]="loading()"
@@ -693,6 +662,11 @@
           [pageSize]="pageSize()"
           [rangeEnd]="rangeEnd()"
           [rangeStart]="rangeStart()"
+          [summaryNote]="
+            isRenderedGroupedView() && hasLoadedOnce() && !error() && totalConflictingRowCount() > 0
+              ? '(' + formatRowsCountLabel(totalConflictingRowCount()) + ')'
+              : null
+          "
           [totalCount]="totalCount()"
         />
       }

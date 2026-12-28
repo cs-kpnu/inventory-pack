@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { PrintableLabelItem } from '../../models/printable-label.model';
 import { AssetPrintService } from '../../services/asset-print.service';
+import { ToastService } from '../../services/toast.service';
 import { AssetPrintDialog } from './asset-print-dialog';
 
 function makeLabel(
@@ -296,7 +297,12 @@ describe('AssetPrintDialog', () => {
     fixture.detectChanges();
 
     expect(serviceMock.setPrintConfirmation).toHaveBeenCalledWith(['a1'], true);
-    expect(el.querySelector('[role="status"]')?.textContent).toContain('Позначку друку збережено');
+    expect(el.querySelector('[role="status"]')).toBeNull();
+    const toast = TestBed.inject(ToastService);
+    expect(toast.toasts()[0]).toMatchObject({
+      kind: 'success',
+      title: 'Позначку друку збережено',
+    });
   });
 
   it('ignores backdrop click after mousedown inside dialog and marks checklist numbers with checklist-number class', async () => {
@@ -511,7 +517,11 @@ describe('AssetPrintDialog', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(el.textContent).toContain('Етикетки успішно надруковано?');
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Помилка збереження');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(TestBed.inject(ToastService).toasts()[0]).toMatchObject({
+      kind: 'error',
+      detail: 'Помилка збереження',
+    });
   });
 
   it('disables settings and dismiss while busy, and traps Tab when no focusable controls exist', async () => {
@@ -566,7 +576,11 @@ describe('AssetPrintDialog', () => {
     findButton('Друкувати (2)')!.click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Не вдалося відкрити друк');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(TestBed.inject(ToastService).toasts()[0]).toMatchObject({
+      kind: 'error',
+      title: 'Не вдалося відкрити друк. Спробуйте ще раз.',
+    });
     expect(document.documentElement.hasAttribute('data-print-kind')).toBe(false);
 
     const originalDecodeDesc = Object.getOwnPropertyDescriptor(

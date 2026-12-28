@@ -502,6 +502,11 @@ describe('CatalogPage', () => {
     entries$.next(makeResponse([first, second], { totalCount: 2 }));
     fixture.detectChanges();
 
+    // BUG-02: duplicate "Всього:" counter is removed from toolbar; pagination stays in footer
+    const toolbar = fixture.nativeElement.querySelector('[data-catalog-search]')?.closest('.border-b') as HTMLElement;
+    expect(toolbar.textContent).not.toContain('Всього:');
+    expect(fixture.nativeElement.querySelector('app-table-pagination')?.textContent).toContain('2');
+
     // aria-sort reflects active sort column
     const rowNumTh = fixture.nativeElement.querySelector('th[aria-sort]') as HTMLElement;
     expect(rowNumTh.getAttribute('aria-sort')).toBe('ascending');

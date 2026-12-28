@@ -123,6 +123,7 @@ describe('InventoryListPage', () => {
 
     const downloadSessionReport = vi.fn().mockReturnValue(of('inventory-report-session1.xlsx'));
     const showSuccess = vi.fn();
+    const showError = vi.fn();
 
     TestBed.configureTestingModule({
       imports: [InventoryListPage],
@@ -159,6 +160,7 @@ describe('InventoryListPage', () => {
           provide: ToastService,
           useValue: {
             showSuccess,
+            showError,
           },
         },
         {
@@ -187,6 +189,7 @@ describe('InventoryListPage', () => {
         completeSession,
         downloadSessionReport,
         showSuccess,
+        showError,
       },
     };
   }
@@ -1019,7 +1022,7 @@ describe('InventoryListPage', () => {
   });
 
   it('suppresses 401 UI errors, guards offline/5xx/HTML error responses, and surfaces modal facet load errors', () => {
-    const { component, spies } = setup();
+    const { fixture, component, spies } = setup();
 
     // 401 on loadSessions does not populate loadError
     spies.getSessions.mockReturnValueOnce(
@@ -1061,7 +1064,8 @@ describe('InventoryListPage', () => {
     component.loadSessions();
     expect(component.loadError()).toBe('Некоректний запит.');
 
-    // 401 on submitCreateSession does not populate formError
+    // 401 on submitCreateSession does not emit error toast or formError
+    spies.showError.mockClear();
     component.openCreateModal();
     component.onTitleChange('Перевірка');
     spies.createSession.mockReturnValueOnce(
@@ -1070,28 +1074,80 @@ describe('InventoryListPage', () => {
     component.submitCreateSession(new Event('submit'));
     expect(component.submitting()).toBe(false);
     expect(component.formError()).toBeNull();
+    expect(spies.showError).not.toHaveBeenCalled();
 
-    // Modal facet load failures surface formError (unless 401)
+    // Modal facet load failures emit error toast (unless 401), keeping formError strictly for field validation
     spies.getMvos.mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 500, error: { detail: 'DB down' } })),
     );
     spies.getSubaccounts.mockReturnValueOnce(of([]));
     component.openCreateModal();
-    expect(component.formError()).toBe('Не вдалося завантажити список МВО.');
+    expect(component.formError()).toBeNull();
+    expect(spies.showError).toHaveBeenLastCalledWith({
+      title: 'Не вдалося завантажити список МВО.',
+    });
 
     spies.getSubaccounts.mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 503, error: '<html>Service Unavailable</html>' })),
     );
     component.onModalMvosChange(['Іванчук М.І.']);
-    expect(component.formError()).toBe('Не вдалося завантажити список субрахунків.');
+    expect(component.formError()).toBeNull();
+    expect(spies.showError).toHaveBeenLastCalledWith({
+      title: 'Не вдалося завантажити список субрахунків.',
+    });
 
-    // 401 on modal facet load does NOT set formError
-    component.formError.set(null);
+    // 401 on modal facet load does NOT emit error toast
+    spies.showError.mockClear();
     spies.getSubaccounts.mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 401 })),
     );
     component.onModalMvosChange(['Косінов С.В.']);
+    expect(spies.showError).not.toHaveBeenCalled();
     expect(component.formError()).toBeNull();
+
+    // Empty title validation stays inline
+    component.onTitleChange('   ');
+    component.submitCreateSession(new Event('submit'));
+    expect(component.formError()).toBe('Вкажіть назву сесії інвентаризації.');
+    expect(spies.showError).not.toHaveBeenCalled();
+
+    // BUG-02: duplicate "Всього:" counter is removed from desktop toolbar; footer keeps summary
+    const toolbar = fixture.nativeElement
+      .querySelector('[data-inventory-search]')
+      ?.closest('.border-b') as HTMLElement;
+    expect(toolbar.textContent).not.toContain('Всього:');
+
+    // On mobile (< 768px), refresh failure with existing sessions emits retryable error toast
+    const originalInnerWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 });
+    try {
+      spies.showError.mockClear();
+      component.loadError.set(null);
+      spies.getSessions.mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status: 503 })),
+      );
+      component.loadSessions();
+      expect(component.loadError()).toBeNull();
+      expect(spies.showError).toHaveBeenCalledTimes(1);
+      const toastArg = spies.showError.mock.calls[0][0] as {
+        title: string;
+        actionLabel?: string;
+        onAction?: () => void;
+      };
+      expect(toastArg.title).toBe('Не вдалося оновити список сесій');
+      expect(toastArg.actionLabel).toBe('Повторити');
+
+      spies.getSessions.mockReturnValueOnce(of([sampleSession]));
+      const beforeRetry = spies.getSessions.mock.calls.length;
+      toastArg.onAction?.();
+      expect(spies.getSessions.mock.calls.length).toBe(beforeRetry + 1);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: originalInnerWidth,
+      });
+    }
   });
 
   it('implements roving tabindex and keyboard cycling on status radiogroup and refreshes on AssetImportService.imported$', () => {

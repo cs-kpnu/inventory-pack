@@ -288,23 +288,27 @@ describe('App Routes', () => {
     expect(header.textContent).toContain('Завантажити Excel');
     expect(header.textContent).toContain('Адмін Тест');
 
-    const userMenuButton = header.querySelector('[data-user-menu] button') as HTMLButtonElement;
-    expect(userMenuButton.querySelector('svg')).toBeNull();
+    const userMenuButtons = header.querySelectorAll('[data-user-menu] button');
+    expect(userMenuButtons.length).toBe(1);
+    const userMenuButton = userMenuButtons[0] as HTMLButtonElement;
+    expect(userMenuButton.querySelector('svg')?.getAttribute('class')).toContain('md:hidden');
     userMenuButton.click();
     appFixture.detectChanges();
-    expect(header.textContent).toContain(adminUser.email);
-    expect(header.textContent).toContain('Адміністратор');
-    expect(header.textContent).toContain('Вийти з акаунта');
+    const dropdown = header.querySelector('[role="menu"]') as HTMLElement;
+    expect(dropdown.textContent).not.toContain('Адмін Тест');
+    expect(dropdown.textContent).toContain(adminUser.email);
+    expect(dropdown.textContent).toContain('Адміністратор');
+    expect(dropdown.textContent).toContain('Вийти з акаунта');
 
     const openLogoutModal = (): void => {
       userMenuButton.click();
       appFixture.detectChanges();
-      (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+      (header.querySelector('button[role="menuitem"]') as HTMLButtonElement).click();
       appFixture.detectChanges();
     };
 
     // Clicking "Вийти з акаунта" opens confirmation modal without calling logout immediately
-    (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+    (header.querySelector('button[role="menuitem"]') as HTMLButtonElement).click();
     appFixture.detectChanges();
     expect(logoutSpy).not.toHaveBeenCalled();
     const dialog = appFixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
@@ -415,9 +419,20 @@ describe('App Routes', () => {
     expect(bottomNav.className).toContain('bg-white');
 
     const userMenuButtons = header.querySelectorAll<HTMLButtonElement>('[data-user-menu] button');
-    userMenuButtons[userMenuButtons.length - 1].click();
+    expect(userMenuButtons.length).toBe(1);
+    userMenuButtons[0].click();
     appFixture.detectChanges();
-    expect(header.textContent).toContain('Відхилені рядки');
+    const rejectedLink = header.querySelector<HTMLAnchorElement>('a[role="menuitem"]');
+    expect(rejectedLink?.textContent).toContain('Відхилені рядки');
+    expect(rejectedLink?.className).toContain('md:hidden');
+    // Dropdown does NOT duplicate displayName and logout invokes confirmation modal
+    expect(header.querySelector('[role="menu"]')?.textContent).not.toContain('Адмін Тест');
+    (header.querySelector('button[role="menuitem"]') as HTMLButtonElement).click();
+    appFixture.detectChanges();
+    expect(logoutSpy).not.toHaveBeenCalled();
+    expect(el.querySelector('[role="dialog"]')?.textContent).toContain('Вийти з облікового запису?');
+    (el.querySelector('[data-logout-cancel]') as HTMLButtonElement).click();
+    appFixture.detectChanges();
 
     await router.navigateByUrl('/inventory/session-42');
     appFixture.detectChanges();
@@ -483,11 +498,11 @@ describe('App Routes', () => {
 
       const header = appFixture.nativeElement.querySelector('header') as HTMLElement;
       const desktopMenuBtn = header.querySelector('[data-user-menu] button') as HTMLButtonElement;
-      expect(desktopMenuBtn.querySelector('svg')).toBeNull();
+      expect(desktopMenuBtn.querySelector('svg')?.getAttribute('class')).toContain('md:hidden');
 
       desktopMenuBtn.click();
       appFixture.detectChanges();
-      (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+      (header.querySelector('button[role="menuitem"]') as HTMLButtonElement).click();
       appFixture.detectChanges();
       await appFixture.whenStable();
 
@@ -524,7 +539,7 @@ describe('App Routes', () => {
       // Re-open and verify double-submit and cancel guards while loggingOut() is true
       desktopMenuBtn.click();
       appFixture.detectChanges();
-      (header.querySelector('[role="menuitem"]') as HTMLButtonElement).click();
+      (header.querySelector('button[role="menuitem"]') as HTMLButtonElement).click();
       appFixture.detectChanges();
 
       const activeConfirmBtn = appFixture.nativeElement.querySelector(

@@ -225,17 +225,6 @@
               <span>Вкажіть ціле число від 1 до 50 для кожного коду</span>
             </div>
           }
-
-          @if (errorMessage()) {
-            <div class="mt-1 text-xs font-medium text-[#DC2626]" role="alert">
-              {{ errorMessage() }}
-            </div>
-            @if (errorRetryable()) {
-              <div class="mt-0.5 text-xs text-[#737373]">
-                Повторна спроба з тими самими кількостями безпечна та не створить дублікатів.
-              </div>
-            }
-          }
         </div>
 
         @if (confirming()) {
