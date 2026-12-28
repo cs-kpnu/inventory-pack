@@ -5,6 +5,8 @@ namespace InventoryPack.Features.Reports.Writers;
 
 internal static class ReportFormatting
 {
+    public const string UnconfirmedPrintLabel = "Друк не підтверджено";
+
     private const int MaxFileNameSlugLength = 60;
     private const int MaxMvoSlugSegmentLength = 40;
     private const int MaxSubaccountSlugSegmentLength = 16;
@@ -103,6 +105,21 @@ internal static class ReportFormatting
 
         var remaining = values.Count - maxVisible.Value;
         return $"{string.Join(", ", values.Take(maxVisible.Value))} та ще {remaining}";
+    }
+
+    public static string FormatMissingTagDetail(MissingRegisteredTagItem missing)
+    {
+        var baseDetail = $"Субрахунок {missing.Subaccount}";
+        return missing.PrintConfirmedAt is null
+            ? $"{baseDetail} · {UnconfirmedPrintLabel}"
+            : baseDetail;
+    }
+
+    public static string FormatMissingTagForCsv(MissingRegisteredTagItem missing)
+    {
+        return missing.PrintConfirmedAt is null
+            ? $"{missing.Payload} (друк не підтверджено)"
+            : missing.Payload;
     }
 
     public static string FormatOptionsSummary(InventoryReportOptions options)
