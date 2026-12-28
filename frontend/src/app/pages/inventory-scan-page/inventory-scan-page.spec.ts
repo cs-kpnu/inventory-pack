@@ -911,8 +911,10 @@ describe('InventoryScanPage', () => {
     fixture.detectChanges();
     expect(component.mobileScansSheetTab()).toBe('remaining');
 
-    // Clicking Вручну on remaining item with single unscanned tag prefills manual sheet
-    sheet.querySelector<HTMLButtonElement>('[data-mobile-remaining-manual-btn]')!.click();
+    // Expanding remaining item and clicking Вручну on its unscanned tag prefills manual sheet
+    sheet.querySelector<HTMLButtonElement>('[data-mobile-remaining-item] button[aria-expanded]')!.click();
+    fixture.detectChanges();
+    sheet.querySelector<HTMLButtonElement>('[data-mobile-remaining-tag-manual-btn]')!.click();
     fixture.detectChanges();
 
     expect(component.activeMobileSheet()).toBe('manual');

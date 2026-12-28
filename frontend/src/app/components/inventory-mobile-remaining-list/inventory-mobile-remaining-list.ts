@@ -107,7 +107,6 @@ export class InventoryMobileRemainingList {
 
   readonly expandedEntryIds = signal<ReadonlySet<string>>(new Set());
   readonly tagsByEntryId = signal<ReadonlyMap<string, InventoryItemTagsState>>(new Map());
-  readonly prefillingEntryId = signal<string | null>(null);
 
   readonly normalizedQuery = computed(() => this.searchQuery().trim());
   readonly hasTruncatedItems = computed(() => this.items().length < this.totalRemainingItems());
@@ -318,79 +317,12 @@ export class InventoryMobileRemainingList {
     this.fetchItemTags(this.sessionId(), item, { silent: false });
   }
 
-  onItemManualPrefill(item: InventoryReconciliationItemDto, event: Event): void {
-    event.stopPropagation();
-    const entryId = item.ledgerEntryId;
-    if (!this.isOpen() || this.prefillingEntryId() === entryId) {
-      return;
-    }
-
-    const prev = this.prefillingEntryId();
-    if (prev && prev !== entryId) {
-      this.cancelTagSubscription(prev);
-    }
-
-    const cached = this.tagsByEntryId().get(entryId);
-    if (cached?.data && !this.isTagCacheStale(item)) {
-      this.resolvePrefillFromTags(item, cached.data);
-      return;
-    }
-
-    const sessionId = this.sessionId();
-    this.cancelTagSubscription(entryId);
-    this.prefillingEntryId.set(entryId);
-
-    const sub = this.inventoryApi
-      .getItemTags(sessionId, entryId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (data) => {
-          this.activeTagSubscriptions.delete(entryId);
-          if (this.sessionId() !== sessionId || this.prefillingEntryId() !== entryId) {
-            return;
-          }
-          this.prefillingEntryId.set(null);
-          this.storeTagSuccess(entryId, data);
-          this.resolvePrefillFromTags(item, data);
-        },
-        error: (err: unknown) => {
-          this.activeTagSubscriptions.delete(entryId);
-          if (this.sessionId() !== sessionId || this.prefillingEntryId() !== entryId) {
-            return;
-          }
-          this.prefillingEntryId.set(null);
-          this.storeTagError(entryId, err);
-          this.expandEntry(entryId);
-        },
-      });
-
-    if (!sub.closed) {
-      this.activeTagSubscriptions.set(entryId, sub);
-    }
-  }
-
   onTagManualPrefill(payload: string, event: Event): void {
     event.stopPropagation();
     if (!this.isOpen()) {
       return;
     }
     this.prefillManualPayload.emit(payload);
-  }
-
-  private resolvePrefillFromTags(
-    item: InventoryReconciliationItemDto,
-    data: InventoryItemTagsResponse,
-  ): void {
-    const unscanned = this.extractUnscannedTags(data);
-    if (unscanned.length === 1) {
-      this.prefillManualPayload.emit(unscanned[0].asset.payload);
-      return;
-    }
-    if (unscanned.length > 1) {
-      this.expandEntry(item.ledgerEntryId);
-      return;
-    }
-    this.triggerLoad(true, this.searchQuery().trim());
   }
 
   private extractUnscannedTags(data: InventoryItemTagsResponse): UnscannedItemTagEntry[] {
@@ -540,14 +472,6 @@ export class InventoryMobileRemainingList {
     this.tagsByEntryId.set(next);
   }
 
-  private expandEntry(entryId: string): void {
-    const next = new Set(this.expandedEntryIds());
-    if (!next.has(entryId)) {
-      next.add(entryId);
-      this.expandedEntryIds.set(next);
-    }
-  }
-
   private triggerLoad(silent: boolean, search: string): void {
     const id = this.sessionId();
     if (!id) {
@@ -570,7 +494,6 @@ export class InventoryMobileRemainingList {
     this.error.set(null);
     this.expandedEntryIds.set(new Set());
     this.tagsByEntryId.set(new Map());
-    this.prefillingEntryId.set(null);
   }
 
   private cancelTagSubscription(entryId: string): void {
@@ -578,9 +501,6 @@ export class InventoryMobileRemainingList {
     if (existing) {
       existing.unsubscribe();
       this.activeTagSubscriptions.delete(entryId);
-    }
-    if (this.prefillingEntryId() === entryId) {
-      this.prefillingEntryId.set(null);
     }
   }
 
