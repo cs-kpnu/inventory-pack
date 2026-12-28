@@ -337,9 +337,9 @@
                       (pointerdown)="onCodePointerDown(item, code, $event)"
                       (pointerenter)="onCodePointerEnter(item, code, $event)"
                       [attr.data-code-row]="code.id"
-                      class="flex items-center gap-4 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] cursor-pointer transition-colors"
+                      class="flex items-center gap-3 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] cursor-pointer transition-colors"
                     >
-                      <div class="flex items-center gap-2.5 min-w-0 w-[400px] shrink-0">
+                      <div class="flex items-center gap-2.5 min-w-0">
                         <input
                           (change)="onCodeCheck(item, code, $event)"
                           (click)="onCodeCheckboxClick($event)"
@@ -435,7 +435,7 @@
                               >
                                 <label
                                   (click)="onAssetCheckboxClick($event)"
-                                  class="flex items-center gap-2.5 cursor-pointer min-w-0 w-[356px] shrink-0"
+                                  class="flex items-center gap-2.5 cursor-pointer min-w-0"
                                   data-asset-checkbox
                                 >
                                   <input

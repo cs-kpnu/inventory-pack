@@ -11,7 +11,7 @@ import {
 export const WORKSPACE_PAGE_SIZES: readonly number[] = [25, 50, 100];
 export const DEFAULT_WORKSPACE_PAGE_SIZE = 25;
 export const DEFAULT_REC_SORT_BY: InventoryReconciliationSortBy = 'status';
-export const DEFAULT_REC_SORT_DIR: InventorySortDirection = 'asc';
+export const DEFAULT_REC_SORT_DIR: InventorySortDirection = 'desc';
 export const DEFAULT_FEED_SORT_BY: InventoryScanFeedSortBy = 'scannedAt';
 export const DEFAULT_FEED_SORT_DIR: InventorySortDirection = 'desc';
 

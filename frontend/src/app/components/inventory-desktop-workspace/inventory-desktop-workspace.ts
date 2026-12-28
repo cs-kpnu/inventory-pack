@@ -551,7 +551,8 @@ export class InventoryDesktopWorkspace {
 
   toggleReconciliationSort(col: InventoryReconciliationSortBy): void {
     const cur = this.queryState();
-    const nextDir = cur.sortBy === col ? (cur.sortDir === 'asc' ? 'desc' : 'asc') : 'asc';
+    const defaultDir = col === 'status' ? 'desc' : 'asc';
+    const nextDir = cur.sortBy === col ? (cur.sortDir === 'asc' ? 'desc' : 'asc') : defaultDir;
     this.patchQuery({ sortBy: col, sortDir: nextDir, page: 1 });
   }
 

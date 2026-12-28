@@ -241,10 +241,10 @@
                         (click)="toggleCode(item.ledgerEntryId, code.codeGroupId, code.assets.length)"
                         (contextmenu)="onCodeContextMenu($event, code)"
                         [class]="hasAssets ? 'hover:bg-black/[0.04] cursor-pointer' : ''"
-                        class="flex items-center gap-4 px-2.5 py-1.5 rounded-md transition-colors"
+                        class="flex items-center gap-3 px-2.5 py-1.5 rounded-md transition-colors"
                         data-code-group-header
                       >
-                        <div class="flex items-center gap-2.5 w-[388px] shrink-0 min-w-0">
+                        <div class="flex items-center gap-2.5 min-w-0">
                           @if (hasAssets) {
                             <button
                               (click)="toggleCode(item.ledgerEntryId, code.codeGroupId, code.assets.length); $event.stopPropagation()"
@@ -308,7 +308,7 @@
                               class="flex items-center gap-4 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] transition-colors"
                               data-tag-row
                             >
-                              <div class="flex items-center gap-2.5 w-[356px] shrink-0 min-w-0">
+                              <div class="flex items-center gap-2.5 min-w-0">
                                 @if (asset.isScanned) {
                                   <span aria-hidden="true" class="text-[#15803D] text-xs font-semibold shrink-0">✓</span>
                                   <span class="font-mono text-[13px] font-medium text-[#15803D] truncate">{{ asset.payload }}</span>
