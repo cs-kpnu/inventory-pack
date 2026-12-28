@@ -23,23 +23,24 @@ import {
 import { AuthService } from '../../services/auth.service';
 import { LedgerEntryService } from '../../services/ledger-entry.service';
 import { ToastService } from '../../services/toast.service';
+import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { UploadProgressCard } from '../upload-progress-card/upload-progress-card';
 
 const REJECTED_ROWS_TOAST_DURATION_MS = 12000;
 
 @Component({
   selector: 'app-excel-import-modal',
-  imports: [LucideUpload, LucideX, UploadProgressCard],
+  imports: [BackdropDismissDirective, LucideUpload, LucideX, UploadProgressCard],
   template: `
     @if (isOpen()) {
       <div
-        (click)="requestClose()"
+        (backdropDismiss)="requestClose()"
+        appBackdropDismiss
         class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:hidden animate-fade-in"
         data-import-backdrop
       >
         <div
           #dialogEl
-          (click)="$event.stopPropagation()"
           (keydown.shift.tab)="onDialogTab($event)"
           (keydown.tab)="onDialogTab($event)"
           aria-labelledby="excel-import-title"

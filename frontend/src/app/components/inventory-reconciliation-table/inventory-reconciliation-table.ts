@@ -187,9 +187,8 @@ export class InventoryReconciliationTable {
   }
 
   onEntryContextMenu(event: MouseEvent, item: InventoryReconciliationItemDto): void {
-    const code = item.codes[0]?.code ?? null;
-    const expandable = item.registeredTagCount > 0 || this.isExpanded(item.ledgerEntryId);
-    if (!code && !expandable) {
+    const code = item.codes[0]?.code?.trim() || null;
+    if (!code) {
       return;
     }
     const pos = resolveRowContextMenuPos(event);
@@ -198,10 +197,7 @@ export class InventoryReconciliationTable {
       ...pos,
       target: {
         kind: 'ledgerEntry',
-        ledgerEntryId: item.ledgerEntryId,
         code,
-        expanded: this.isExpanded(item.ledgerEntryId),
-        expandable,
       },
     });
   }

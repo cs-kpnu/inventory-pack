@@ -15,6 +15,7 @@ import {
   InventoryReportSortBy,
   ReportsApiService,
 } from '../../services/reports-api.service';
+import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
 
 interface FormatOption {
@@ -32,6 +33,7 @@ interface SortOption {
 @Component({
   selector: 'app-inventory-export-dialog',
   imports: [
+    BackdropDismissDirective,
     SheetSwipeDismissDirective,
     LucideAlertCircle,
     LucideCheck,

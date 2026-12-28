@@ -2,7 +2,8 @@
 
 @if (activeSheet(); as sheet) {
   <div
-    (click)="closeSheet.emit()"
+    (backdropDismiss)="closeSheet.emit()"
+    appBackdropDismiss
     [class]="
       sheet === 'manual' ? 'items-start justify-center pt-16 px-3.5' : 'flex-col justify-end'
     "
@@ -12,7 +13,6 @@
     @switch (sheet) {
       @case ('scans') {
         <section
-          (click)="$event.stopPropagation()"
           (sheetDismiss)="closeSheet.emit()"
           [attr.aria-label]="scansSheetTab() === 'remaining' ? 'Залишилось знайти' : 'Стрічка сканів'"
           appSheetSwipeDismiss
@@ -105,7 +105,6 @@
       @case ('manual') {
         <!-- Upper-positioned card so opening the mobile keyboard never shifts or scrolls the page -->
         <section
-          (click)="$event.stopPropagation()"
           aria-labelledby="mobile-manual-sheet-title"
           aria-modal="true"
           class="w-full max-w-md bg-white rounded-2xl p-4 shadow-2xl animate-fade-in space-y-3.5"
@@ -197,7 +196,6 @@
 
       @case ('actions') {
         <section
-          (click)="$event.stopPropagation()"
           (sheetDismiss)="closeSheet.emit()"
           appSheetSwipeDismiss
           aria-label="Дії та деталі сесії"
@@ -385,11 +383,11 @@
 <!-- Mobile Complete Confirmation Bottom Sheet -->
 @if (confirmCompleteOpen()) {
   <div
-    (click)="cancelComplete.emit()"
+    (backdropDismiss)="cancelComplete.emit()"
+    appBackdropDismiss
     class="fixed inset-0 z-40 flex flex-col justify-end bg-black/55 animate-fade-in"
   >
     <section
-      (click)="$event.stopPropagation()"
       (sheetDismiss)="cancelComplete.emit()"
       [sheetSwipeDisabled]="completing()"
       appSheetSwipeDismiss

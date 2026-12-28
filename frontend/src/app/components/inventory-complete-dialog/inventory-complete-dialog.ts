@@ -15,6 +15,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
 import { LucideAlertCircle, LucideRotateCw, LucideX } from '@lucide/angular';
+import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { InventorySessionSummaryDto } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
 
@@ -28,7 +29,7 @@ export interface InventoryCompleteDialogSession {
 
 @Component({
   selector: 'app-inventory-complete-dialog',
-  imports: [DecimalPipe, LucideAlertCircle, LucideRotateCw, LucideX],
+  imports: [BackdropDismissDirective, DecimalPipe, LucideAlertCircle, LucideRotateCw, LucideX],
   templateUrl: './inventory-complete-dialog.html',
   host: {
     '(document:keydown.escape)': 'onEscapeKey($event)',
@@ -113,12 +114,6 @@ export class InventoryCompleteDialog {
       return;
     }
     this.closed.emit();
-  }
-
-  onBackdropClick(event: MouseEvent): void {
-    if (event.target === event.currentTarget) {
-      this.requestClose();
-    }
   }
 
   onEscapeKey(event: Event): void {

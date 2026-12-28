@@ -25,6 +25,7 @@ import {
   LucideRotateCw,
   LucideX,
 } from '@lucide/angular';
+import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import {
   LedgerEntryCodeDto,
   LedgerEntrySummaryDto,
@@ -39,6 +40,7 @@ const MAX_QUANTITY = 50;
 @Component({
   selector: 'app-asset-registration-dialog',
   imports: [
+    BackdropDismissDirective,
     DecimalPipe,
     LucideAlertCircle,
     LucideCheck,

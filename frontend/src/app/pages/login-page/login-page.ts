@@ -12,14 +12,13 @@ import {
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LucideAlertCircle } from '@lucide/angular';
 import { AuthService } from '../../services/auth.service';
 import { BrandLogo } from '../../components/brand-logo/brand-logo';
 import { resolveRootRedirect } from '../../app.routes';
 
 @Component({
   selector: 'app-login-page',
-  imports: [LucideAlertCircle, BrandLogo],
+  imports: [BrandLogo],
   templateUrl: './login-page.html',
   host: {
     class: 'flex-1 flex flex-col items-center justify-center bg-[#F8F9FB] p-4 sm:p-6 overflow-y-auto',
@@ -35,6 +34,7 @@ export class LoginPage implements OnInit {
   private readonly googleButtonHost = viewChild<ElementRef<HTMLDivElement>>('googleButtonHost');
 
   readonly loadingConfig = signal(true);
+  readonly configLoadError = signal(false);
   readonly signingIn = signal(false);
   readonly googleClientId = signal<string | null>(null);
   readonly devBypassActive = signal(false);
@@ -90,6 +90,21 @@ export class LoginPage implements OnInit {
   }
 
   ngOnInit(): void {
+    this.loadConfig();
+  }
+
+  retryLoadConfig(): void {
+    if (this.loadingConfig()) {
+      return;
+    }
+    this.loadConfig();
+  }
+
+  private loadConfig(): void {
+    this.loadingConfig.set(true);
+    this.configLoadError.set(false);
+    this.errorMessage.set(null);
+
     this.authService
       .getConfig()
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -97,15 +112,25 @@ export class LoginPage implements OnInit {
         next: (config) => {
           this.googleClientId.set(config.googleClientId);
           this.devBypassActive.set(config.devBypassActive);
+          this.configLoadError.set(false);
           this.loadingConfig.set(false);
 
           if (!config.devBypassActive) {
             void this.redirectIfAlreadyAuthenticated();
           }
         },
-        error: () => {
+        error: (error: unknown) => {
+          const isNetworkError =
+            (error as { status?: unknown } | null)?.status === 0 ||
+            (typeof navigator !== 'undefined' && navigator.onLine === false);
+
+          this.configLoadError.set(true);
           this.loadingConfig.set(false);
-          this.errorMessage.set('Не вдалося отримати конфігурацію входу із сервера.');
+          this.errorMessage.set(
+            isNetworkError
+              ? 'Немає з’єднання із сервером. Перевірте підключення до інтернету та спробуйте ще раз.'
+              : 'Не вдалося отримати конфігурацію входу із сервера.',
+          );
         },
       });
   }

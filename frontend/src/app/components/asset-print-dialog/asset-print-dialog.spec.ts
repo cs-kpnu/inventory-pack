@@ -129,8 +129,8 @@ describe('AssetPrintDialog', () => {
     const toggleBtn = findButton('Налаштування')!;
 
     expect(serviceMock.ensureSelectedDetailsLoaded).toHaveBeenCalledTimes(1);
-    expect(el.textContent).toContain('Друк QR-етикеток');
-    expect(el.textContent).toContain('2 шт');
+    expect(el.textContent).toContain('Друк QR-етикеток (2)');
+    expect(el.querySelector('[data-print-label-count]')).toBeNull();
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
     expect(el.querySelector('#print-settings-sidebar')).toBeNull();
     expect(el.querySelector('.print-workbench-dots')).not.toBeNull();
@@ -297,6 +297,34 @@ describe('AssetPrintDialog', () => {
 
     expect(serviceMock.setPrintConfirmation).toHaveBeenCalledWith(['a1'], true);
     expect(el.querySelector('[role="status"]')?.textContent).toContain('Позначку друку збережено');
+  });
+
+  it('ignores backdrop click after mousedown inside dialog and marks checklist numbers with checklist-number class', async () => {
+    const { fixture, host, el } = await setup();
+
+    const titleEl = el.querySelector<HTMLElement>('#print-dialog-title');
+    expect(titleEl?.textContent?.trim()).toBe('Друк QR-етикеток (2)');
+    expect(el.querySelector('[data-print-label-count]')).toBeNull();
+
+    const checklistNumCells = el.querySelectorAll<HTMLElement>(
+      '#checklist-print-output tbody tr td.checklist-number',
+    );
+    expect(checklistNumCells.length).toBe(2);
+    expect(checklistNumCells[0].textContent?.trim()).toBe('1');
+    expect(checklistNumCells[1].textContent?.trim()).toBe('2');
+
+    const backdrop = el.querySelector<HTMLElement>('.print-dialog-backdrop')!;
+    const dialog = el.querySelector<HTMLElement>('[role="dialog"]')!;
+
+    dialog.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    backdrop.click();
+    fixture.detectChanges();
+    expect(host.dismissCount).toBe(0);
+
+    backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    backdrop.click();
+    fixture.detectChanges();
+    expect(host.dismissCount).toBe(1);
   });
 
   it('stops immediate Escape propagation on document, traps Tab/Shift+Tab, and contains ArrowDown', async () => {

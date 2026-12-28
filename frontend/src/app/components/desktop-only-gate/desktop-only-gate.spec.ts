@@ -7,7 +7,6 @@ import { DesktopOnlyGate } from './desktop-only-gate';
   imports: [DesktopOnlyGate],
   template: `
     <app-desktop-only-gate
-      bannerText="Режим перегляду · Повна робота на ПК"
       bypassLabel="Все одно відкрити каталог"
       description="Таблиця оптимізована для комп’ютера."
       heading="Каталог краще відкрити на комп’ютері"
@@ -19,7 +18,7 @@ import { DesktopOnlyGate } from './desktop-only-gate';
 class TestHost {}
 
 describe('DesktopOnlyGate', () => {
-  it('renders mobile gate card, allows bypassing to content, and returns to gate via Back', () => {
+  it('renders mobile gate card and bypasses directly to content without showing a top banner', () => {
     TestBed.configureTestingModule({
       imports: [TestHost],
       providers: [provideRouter([])],
@@ -49,17 +48,8 @@ describe('DesktopOnlyGate', () => {
     fixture.detectChanges();
 
     expect(el.querySelector('[data-desktop-only-gate]')).toBeNull();
-    expect(el.querySelector('[data-desktop-only-bypass-banner]')).not.toBeNull();
-    expect(el.textContent).toContain('Режим перегляду · Повна робота на ПК');
-
-    const backBtn = Array.from(el.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Назад'),
-    );
-    expect(backBtn).toBeDefined();
-    backBtn!.click();
-    fixture.detectChanges();
-
-    expect(el.querySelector('[data-desktop-only-gate]')).not.toBeNull();
     expect(el.querySelector('[data-desktop-only-bypass-banner]')).toBeNull();
+    expect(el.querySelector('[data-projected-content]')?.textContent).toContain('Таблиця каталогу');
+    expect(contentWrapper?.classList.contains('hidden')).toBe(false);
   });
 });

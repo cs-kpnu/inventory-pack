@@ -30,6 +30,7 @@ import { AuthService } from './services/auth.service';
 import { MobileChromeService } from './services/mobile-chrome.service';
 import { PwaUpdateService } from './services/pwa-update.service';
 import { ToastService } from './services/toast.service';
+import { BackdropDismissDirective } from './directives/backdrop-dismiss.directive';
 import { BrandLogo } from './components/brand-logo/brand-logo';
 import { ExcelImportModal } from './components/excel-import-modal/excel-import-modal';
 import { ToastContainer } from './components/toast-container/toast-container';
@@ -37,6 +38,7 @@ import { ToastContainer } from './components/toast-container/toast-container';
 @Component({
   selector: 'app-root',
   imports: [
+    BackdropDismissDirective,
     RouterOutlet,
     RouterLink,
     BrandLogo,

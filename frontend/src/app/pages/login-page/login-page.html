@@ -8,41 +8,52 @@
   </div>
 
   @if (errorMessage(); as error) {
-    <div
-      role="alert"
-      class="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800"
-    >
-      <svg [size]="15" class="mt-0.5 shrink-0 text-red-600" lucideAlertCircle></svg>
-      <span>{{ error }}</span>
+    <div role="alert" class="mt-5 flex flex-col items-center gap-3 text-center">
+      <p class="text-xs leading-relaxed text-red-600">
+        {{ error }}
+      </p>
+      @if (configLoadError()) {
+        <button
+          (click)="retryLoadConfig()"
+          [disabled]="loadingConfig()"
+          class="inline-flex cursor-pointer items-center justify-center rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-wait disabled:opacity-50"
+          data-retry-config
+          type="button"
+        >
+          Спробувати ще раз
+        </button>
+      }
     </div>
   }
 
-  <div class="mt-5 flex flex-col items-center">
-    @if (loadingConfig()) {
-      <div class="py-3 text-xs text-zinc-500">Завантаження параметрів входу…</div>
-    } @else if (signingIn()) {
-      <div class="py-3 text-xs font-medium text-zinc-700">Перевірка облікового запису…</div>
-    } @else if (googleClientId()) {
-      <div
-        #googleButtonHost
-        class="flex min-h-[44px] w-full shrink-0 items-center justify-center"
-        style="color-scheme: light"
-      ></div>
-      @if (scriptLoadError()) {
-        <p class="mt-2 text-center text-xs text-amber-700">
-          Не вдалося завантажити кнопку Google Sign-In. Перевірте підключення до інтернету та
-          оновіть сторінку.
-        </p>
+  @if (loadingConfig() || signingIn() || googleClientId() || !configLoadError()) {
+    <div class="mt-5 flex flex-col items-center">
+      @if (loadingConfig()) {
+        <div class="py-3 text-xs text-zinc-500">Завантаження параметрів входу…</div>
+      } @else if (signingIn()) {
+        <div class="py-3 text-xs font-medium text-zinc-700">Перевірка облікового запису…</div>
+      } @else if (googleClientId()) {
+        <div
+          #googleButtonHost
+          class="flex min-h-[44px] w-full shrink-0 items-center justify-center"
+          style="color-scheme: light"
+        ></div>
+        @if (scriptLoadError()) {
+          <p class="mt-2 text-center text-xs text-amber-700">
+            Не вдалося завантажити кнопку Google Sign-In. Перевірте підключення до інтернету та
+            оновіть сторінку.
+          </p>
+        }
+      } @else if (!configLoadError()) {
+        <div
+          class="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-center text-xs text-amber-900"
+        >
+          Авторизацію через Google ще не налаштовано (<code class="font-mono">GOOGLE_CLIENT_ID</code>
+          не задано).
+        </div>
       }
-    } @else {
-      <div
-        class="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-center text-xs text-amber-900"
-      >
-        Авторизацію через Google ще не налаштовано (<code class="font-mono">GOOGLE_CLIENT_ID</code>
-        не задано).
-      </div>
-    }
-  </div>
+    </div>
+  }
 
   @if (devBypassActive()) {
     <div class="mt-5 border-t border-zinc-200 pt-4">

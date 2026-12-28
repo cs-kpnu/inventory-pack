@@ -27,6 +27,7 @@ import {
   LucideVolumeX,
   LucideX,
 } from '@lucide/angular';
+import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { RecordInventoryScanResponse } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
@@ -59,6 +60,7 @@ function isElementVisible(el: HTMLElement): boolean {
 @Component({
   selector: 'app-inventory-scan-modal',
   imports: [
+    BackdropDismissDirective,
     QrCameraScanner,
     LucideQrCode,
     LucideKeyboard,
@@ -175,10 +177,6 @@ export class InventoryScanModal {
 
   requestClose(): void {
     if (!this.submitting()) this.closed.emit();
-  }
-
-  onBackdropClick(event: MouseEvent): void {
-    if (event.target === event.currentTarget) this.requestClose();
   }
 
   onEscapeKey(event: Event): void {

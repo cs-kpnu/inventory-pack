@@ -718,11 +718,6 @@ export class InventoryDesktopWorkspace {
     });
   }
 
-  onContextToggleExpand(entryId: string): void {
-    this.closeContextMenu();
-    this.store.toggleExpand(entryId);
-  }
-
   onShowInReconciliation(target: { ledgerEntryId: string; code: string }): void {
     this.closeContextMenu();
     this.clearSearchTimer();

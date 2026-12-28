@@ -13,8 +13,6 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
-  LucideChevronsDownUp,
-  LucideChevronsUpDown,
   LucideCopy,
   LucideExternalLink,
   LucideLocateFixed,
@@ -25,10 +23,7 @@ import { getEnabledMenuItems, handleMenuNavKeydown } from '../../utils/menu-nav.
 export type InventoryContextMenuTarget =
   | {
       readonly kind: 'ledgerEntry';
-      readonly ledgerEntryId: string;
-      readonly code: string | null;
-      readonly expanded: boolean;
-      readonly expandable: boolean;
+      readonly code: string;
     }
   | {
       readonly kind: 'codeGroup';
@@ -80,8 +75,6 @@ const FALLBACK_HEIGHT = 180;
     LucideCopy,
     LucideExternalLink,
     LucideLocateFixed,
-    LucideChevronsUpDown,
-    LucideChevronsDownUp,
   ],
   host: {
     class: 'block print:hidden',
@@ -162,27 +155,6 @@ const FALLBACK_HEIGHT = 180;
           <span>Відкрити в каталозі</span>
         </a>
       }
-
-      @if (expandTarget(); as exp) {
-        @if (hasSecondaryActions()) {
-          <div class="my-1 border-t border-[#EFEFEF]" role="separator"></div>
-        }
-        <button
-          (click)="onToggleExpand(exp.ledgerEntryId)"
-          class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none cursor-pointer transition-colors"
-          data-ctx-toggle-expand
-          role="menuitem"
-          type="button"
-        >
-          @if (exp.expanded) {
-            <svg [size]="15" aria-hidden="true" class="text-[#737373] shrink-0" lucideChevronsDownUp></svg>
-            <span>Згорнути мітки</span>
-          } @else {
-            <svg [size]="15" aria-hidden="true" class="text-[#737373] shrink-0" lucideChevronsUpDown></svg>
-            <span>Розгорнути мітки</span>
-          }
-        </button>
-      }
     </div>
   `,
 })
@@ -193,7 +165,6 @@ export class InventoryDetailContextMenu {
 
   readonly copyCode = output<string>();
   readonly copyPayload = output<string>();
-  readonly toggleExpand = output<string>();
   readonly showInReconciliation = output<{ ledgerEntryId: string; code: string }>();
   readonly closed = output<void>();
 
@@ -250,11 +221,6 @@ export class InventoryDetailContextMenu {
 
   readonly catalogCode = computed(() => this.target().code?.trim() || null);
 
-  readonly expandTarget = computed(() => {
-    const t = this.target();
-    return t.kind === 'ledgerEntry' && t.expandable ? t : null;
-  });
-
   readonly hasSecondaryActions = computed(
     () => Boolean(this.codeToCopy() || this.payloadToCopy() || this.catalogCode()),
   );
@@ -300,11 +266,6 @@ export class InventoryDetailContextMenu {
   onCopyPayload(payload: string): void {
     this.focusReturnTarget();
     this.copyPayload.emit(payload);
-  }
-
-  onToggleExpand(entryId: string): void {
-    this.focusReturnTarget();
-    this.toggleExpand.emit(entryId);
   }
 
   onCatalogAuxClick(event: MouseEvent): void {

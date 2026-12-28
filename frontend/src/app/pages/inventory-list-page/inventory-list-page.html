@@ -755,7 +755,8 @@
 <!-- Create Session Modal (Multi-select on desktop + Bottom Sheet on mobile) -->
 @if (createModalOpen()) {
   <div
-    (click)="onCreateBackdropClick($event)"
+    (backdropDismiss)="closeCreateModal()"
+    appBackdropDismiss
     class="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/50 p-0 md:p-4 animate-fade-in"
   >
     <section

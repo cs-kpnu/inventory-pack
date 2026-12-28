@@ -196,14 +196,23 @@ describe('InventoryReconciliationTable', () => {
       payload: 'UA1:11111111222233334444555566667777',
     });
 
-    // Collapsed Unlabeled (0-tag) row omits expand action, while expanded Unlabeled row allows collapse
+    // Row with code emits simplified ledgerEntry target; row without code does not open an empty menu even when tags exist
     ctxSpy.mockClear();
     fixture.componentRef.setInput('items', [
       makeReconciliationItem({
-        ledgerEntryId: 'e-unlabeled',
+        ledgerEntryId: 'e-with-code',
         status: 'Unlabeled',
         registeredTagCount: 0,
         scannedTagCount: 0,
+        codes: [
+          {
+            codeGroupId: 'cg-unlabeled',
+            code: ' 10140099 ',
+            registeredTagCount: 0,
+            scannedTagCount: 0,
+            sourceRowCount: 1,
+          },
+        ],
       }),
     ]);
     fixture.componentRef.setInput('expandedIds', new Set<string>());
@@ -213,19 +222,24 @@ describe('InventoryReconciliationTable', () => {
     );
     expect(ctxSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        target: expect.objectContaining({ kind: 'ledgerEntry', expandable: false }),
+        target: { kind: 'ledgerEntry', code: '10140099' },
       }),
     );
 
-    fixture.componentRef.setInput('expandedIds', new Set(['e-unlabeled']));
+    ctxSpy.mockClear();
+    fixture.componentRef.setInput('items', [
+      makeReconciliationItem({
+        ledgerEntryId: 'e-no-code',
+        status: 'Missing',
+        registeredTagCount: 2,
+        scannedTagCount: 0,
+        codes: [],
+      }),
+    ]);
     fixture.detectChanges();
     el.querySelector<HTMLElement>('[data-reconciliation-row]')!.dispatchEvent(
       new MouseEvent('contextmenu', { clientX: 50, clientY: 50, bubbles: true, cancelable: true }),
     );
-    expect(ctxSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        target: expect.objectContaining({ kind: 'ledgerEntry', expandable: true, expanded: true }),
-      }),
-    );
+    expect(ctxSpy).not.toHaveBeenCalled();
   });
 });

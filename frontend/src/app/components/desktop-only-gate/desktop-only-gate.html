@@ -35,34 +35,6 @@
       </div>
     </div>
   </div>
-} @else {
-  <!-- Subtle Mobile Bypass Strip (< 768px when bypassed) -->
-  <div
-    [class]="
-      bannerTone() === 'amber'
-        ? 'bg-amber-50 text-amber-950'
-        : 'bg-[#F2F4F7] text-[#475467]'
-    "
-    class="md:hidden print:hidden px-3.5 py-2 flex items-center justify-between gap-2 text-[11px] shrink-0"
-    data-desktop-only-bypass-banner
-  >
-    <div class="flex items-center gap-1.5 min-w-0">
-      @if (bannerTone() === 'amber') {
-        <svg [size]="14" class="text-amber-700 shrink-0" lucideMonitor></svg>
-      } @else {
-        <svg [size]="14" class="text-[#667085] shrink-0" lucideEye></svg>
-      }
-      <span class="truncate">{{ bannerText() }}</span>
-    </div>
-
-    <button
-      (click)="returnToGate()"
-      class="font-semibold underline shrink-0 cursor-pointer"
-      type="button"
-    >
-      Назад
-    </button>
-  </div>
 }
 
 <!-- Page Content (always visible on desktop >= 768px and in print media; visible on mobile only when bypassed) -->

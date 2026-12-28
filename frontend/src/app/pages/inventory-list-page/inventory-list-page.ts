@@ -59,6 +59,7 @@ import {
   getScopeMvos,
   getScopeSubaccounts,
 } from '../../utils/inventory-scope.util';
+import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
 import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 
@@ -137,6 +138,7 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
     InventoryCompleteDialog,
     InventoryExportDialog,
     InventorySessionMenu,
+    BackdropDismissDirective,
     SheetSwipeDismissDirective,
     LucidePlus,
     LucideRotateCw,
@@ -937,12 +939,6 @@ export class InventoryListPage {
     } else if (!active || active === last || !dialog.contains(active)) {
       event.preventDefault();
       first.focus();
-    }
-  }
-
-  onCreateBackdropClick(event: MouseEvent): void {
-    if (event.target === event.currentTarget) {
-      this.closeCreateModal();
     }
   }
 
