@@ -1,14 +1,10 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
 import { vi } from 'vitest';
 import {
   InventorySessionMenu,
   InventorySessionMenuSession,
 } from './inventory-session-menu';
-
-@Component({ template: '' })
-class DummySessionRoute {}
 
 const openSession: InventorySessionMenuSession = {
   id: 'session-open',
@@ -34,7 +30,9 @@ const completedSession: InventorySessionMenuSession = {
         (closed)="onClosed()"
         (completeSession)="onComplete($event)"
         (exportReport)="onExport($event)"
+        (reopen)="onReopen($event)"
         [anchorElement]="anchor()"
+        [canReopen]="canReopen()"
         [position]="position()"
         [session]="session()"
       />
@@ -44,12 +42,14 @@ const completedSession: InventorySessionMenuSession = {
 class TestHost {
   readonly open = signal(true);
   readonly session = signal<InventorySessionMenuSession>(openSession);
+  readonly canReopen = signal(false);
   readonly position = signal<{ x: number; y: number } | null>({ x: 100, y: 120 });
   readonly anchor = signal<HTMLElement | null>(null);
 
   closedCount = 0;
   exportedSessions: InventorySessionMenuSession[] = [];
   completedSessions: InventorySessionMenuSession[] = [];
+  reopenedSessions: InventorySessionMenuSession[] = [];
 
   onClosed(): void {
     this.closedCount += 1;
@@ -63,9 +63,13 @@ class TestHost {
   onComplete(session: InventorySessionMenuSession): void {
     this.completedSessions.push(session);
   }
+
+  onReopen(session: InventorySessionMenuSession): void {
+    this.reopenedSessions.push(session);
+  }
 }
 
-describe('InventorySessionMenu', () => {
+describe('InventorySessionMenu (BUG-26)', () => {
   const originalWidth = window.innerWidth;
   const originalHeight = window.innerHeight;
 
@@ -90,6 +94,7 @@ describe('InventorySessionMenu', () => {
   function setup(options?: {
     open?: boolean;
     session?: InventorySessionMenuSession;
+    canReopen?: boolean;
     position?: { x: number; y: number } | null;
     viewport?: { width: number; height: number };
   }) {
@@ -99,12 +104,14 @@ describe('InventorySessionMenu', () => {
 
     TestBed.configureTestingModule({
       imports: [TestHost],
-      providers: [provideRouter([{ path: 'inventory/:id', component: DummySessionRoute }])],
     });
 
     const fixture = TestBed.createComponent(TestHost);
     if (options?.session) {
       fixture.componentInstance.session.set(options.session);
+    }
+    if (options?.canReopen !== undefined) {
+      fixture.componentInstance.canReopen.set(options.canReopen);
     }
     if (options?.position !== undefined) {
       fixture.componentInstance.position.set(options.position);
@@ -121,23 +128,19 @@ describe('InventorySessionMenu', () => {
     };
   }
 
-  it('renders Відкрити link, Експорт звіту…, and divider + Завершити інвентаризацію for Open sessions', () => {
-    const { el, host } = setup({ session: openSession });
+  it('removes Відкрити and shows Експорт звіту… + Завершити інвентаризацію for Open sessions', () => {
+    const { el, host } = setup({ session: openSession, canReopen: true });
     const menu = el.querySelector<HTMLElement>('[role="menu"]')!;
-    expect(menu).not.toBeNull();
-
     const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-    expect(items.length).toBe(3);
 
-    const openLink = el.querySelector<HTMLAnchorElement>('[data-menu-open-session]')!;
-    expect(openLink.tagName).toBe('A');
-    expect(openLink.getAttribute('href')).toBe('/inventory/session-open');
-    expect(openLink.textContent).toContain('Відкрити');
+    expect(items.length).toBe(2);
+    expect(el.querySelector('[data-menu-open-session]')).toBeNull();
+    expect(el.querySelector('[data-menu-reopen]')).toBeNull();
 
     const exportBtn = el.querySelector<HTMLButtonElement>('[data-menu-export]')!;
     expect(exportBtn.textContent).toContain('Експорт звіту…');
-
     expect(menu.querySelector('[role="separator"]')).not.toBeNull();
+
     const completeBtn = el.querySelector<HTMLButtonElement>('[data-menu-complete]')!;
     expect(completeBtn.textContent).toContain('Завершити інвентаризацію');
 
@@ -147,18 +150,28 @@ describe('InventorySessionMenu', () => {
     expect(host.completedSessions).toEqual([openSession]);
   });
 
-  it('omits divider and Завершити інвентаризацію for Completed sessions', () => {
-    const { el } = setup({ session: completedSession });
+  it('shows Відкрити знову only for Completed sessions when canReopen is true and emits reopen', () => {
+    const { fixture, el, host } = setup({ session: completedSession, canReopen: false });
     const menu = el.querySelector<HTMLElement>('[role="menu"]')!;
-    const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
 
-    expect(items.length).toBe(2);
-    expect(el.querySelector('[data-menu-open-session]')?.getAttribute('href')).toBe(
-      '/inventory/session-done',
-    );
+    // Non-admin: only 1 item (Експорт звіту…), no separator, no reopen
+    expect(menu.querySelectorAll('[role="menuitem"]').length).toBe(1);
+    expect(el.querySelector('[data-menu-open-session]')).toBeNull();
     expect(el.querySelector('[data-menu-export]')).not.toBeNull();
     expect(menu.querySelector('[role="separator"]')).toBeNull();
+    expect(el.querySelector('[data-menu-reopen]')).toBeNull();
     expect(el.querySelector('[data-menu-complete]')).toBeNull();
+
+    // Admin: 2 items (Експорт звіту… + divider + Відкрити знову)
+    host.canReopen.set(true);
+    fixture.detectChanges();
+    expect(menu.querySelectorAll('[role="menuitem"]').length).toBe(2);
+    expect(menu.querySelector('[role="separator"]')).not.toBeNull();
+
+    const reopenBtn = el.querySelector<HTMLButtonElement>('[data-menu-reopen]')!;
+    expect(reopenBtn.textContent).toContain('Відкрити знову');
+    reopenBtn.click();
+    expect(host.reopenedSessions).toEqual([completedSession]);
   });
 
   it('clamps pointer coordinates inside viewport boundaries', () => {
@@ -172,10 +185,9 @@ describe('InventorySessionMenu', () => {
     const top = parseFloat(menu.style.top);
     expect(left).toBeLessThanOrEqual(1000 - 240 - 8);
     expect(left).toBeGreaterThanOrEqual(8);
-    expect(top).toBeLessThanOrEqual(600 - 140 - 8);
+    expect(top).toBeLessThanOrEqual(600 - 96 - 8);
     expect(top).toBeGreaterThanOrEqual(8);
 
-    // Negative coords clamp to margin (8)
     host.position.set({ x: -20, y: -15 });
     fixture.detectChanges();
     expect(parseFloat(menu.style.left)).toBe(8);
@@ -189,7 +201,6 @@ describe('InventorySessionMenu', () => {
     });
     const trigger = el.querySelector<HTMLButtonElement>('[data-trigger]')!;
 
-    // Trigger near top-right: menu opens below and right-aligned
     vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
       left: 1120,
       top: 100,
@@ -211,7 +222,6 @@ describe('InventorySessionMenu', () => {
     expect(parseFloat(menu.style.left)).toBe(1148 - 240);
     expect(parseFloat(menu.style.top)).toBe(132);
 
-    // Trigger near bottom edge: menu flips above button
     host.open.set(false);
     fixture.detectChanges();
 
@@ -230,17 +240,16 @@ describe('InventorySessionMenu', () => {
     fixture.detectChanges();
 
     const flippedMenu = el.querySelector<HTMLElement>('[role="menu"]')!;
-    expect(parseFloat(flippedMenu.style.top)).toBe(640 - 140 - 4);
+    expect(parseFloat(flippedMenu.style.top)).toBe(640 - 96 - 4);
   });
 
-  it('focuses first menuitem, navigates with ArrowDown/ArrowUp/Home/End, and restores focus on Escape', () => {
-    const { fixture, host, el } = setup({ open: false });
+  it('supports keyboard navigation for both 2-item and 1-item menus and restores focus on Escape', () => {
+    const { fixture, host, el } = setup({ open: false, session: openSession });
     document.body.appendChild(el);
 
     try {
       const trigger = el.querySelector<HTMLButtonElement>('[data-trigger]')!;
       trigger.focus();
-      expect(document.activeElement).toBe(trigger);
 
       host.anchor.set(trigger);
       host.position.set(null);
@@ -249,23 +258,34 @@ describe('InventorySessionMenu', () => {
 
       const menu = el.querySelector<HTMLElement>('[role="menu"]')!;
       const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+      expect(items.length).toBe(2);
       expect(document.activeElement).toBe(items[0]);
 
-      // ArrowDown cycles through all 3 items and wraps
+      // ArrowDown cycles across 2 items and wraps
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       expect(document.activeElement).toBe(items[1]);
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-      expect(document.activeElement).toBe(items[2]);
-      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       expect(document.activeElement).toBe(items[0]);
 
-      // ArrowUp wraps to last, Home jumps to first, End jumps to last
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
-      expect(document.activeElement).toBe(items[2]);
+      expect(document.activeElement).toBe(items[1]);
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
       expect(document.activeElement).toBe(items[0]);
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
-      expect(document.activeElement).toBe(items[2]);
+      expect(document.activeElement).toBe(items[1]);
+
+      // 1-item completed non-admin menu keeps focus cleanly on ArrowDown/ArrowUp/Home/End
+      host.session.set(completedSession);
+      host.canReopen.set(false);
+      fixture.detectChanges();
+      const singleItems = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+      expect(singleItems.length).toBe(1);
+      expect(document.activeElement).toBe(singleItems[0]);
+
+      for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
+        menu.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        expect(document.activeElement).toBe(singleItems[0]);
+      }
 
       // Escape closes menu, calls stopImmediatePropagation, and restores focus to trigger
       const escEvent = new KeyboardEvent('keydown', {
@@ -300,31 +320,26 @@ describe('InventorySessionMenu', () => {
       host.open.set(true);
       fixture.detectChanges();
 
-      // Clicking anchor does NOT auto-close via document click (lets trigger toggle)
       trigger.click();
       fixture.detectChanges();
       expect(host.open()).toBe(true);
 
-      // Clicking outside closes
       outside.click();
       fixture.detectChanges();
       expect(host.open()).toBe(false);
 
-      // Reopen and scroll container -> closes
       host.open.set(true);
       fixture.detectChanges();
       scrollable.dispatchEvent(new Event('scroll'));
       fixture.detectChanges();
       expect(host.open()).toBe(false);
 
-      // Reopen and resize window -> closes
       host.open.set(true);
       fixture.detectChanges();
       window.dispatchEvent(new Event('resize'));
       fixture.detectChanges();
       expect(host.open()).toBe(false);
 
-      // Reopen and focusout to outside -> closes
       host.open.set(true);
       fixture.detectChanges();
       const menu = el.querySelector<HTMLElement>('[role="menu"]')!;
@@ -345,9 +360,7 @@ describe('InventorySessionMenu', () => {
     try {
       const trigger = el.querySelector<HTMLButtonElement>('[data-trigger]')!;
       trigger.focus();
-      expect(document.activeElement).toBe(trigger);
 
-      // 1) Pointer mode (anchor = null): Escape must restore focus and emit closed exactly once (F1)
       host.anchor.set(null);
       host.position.set({ x: 140, y: 160 });
       host.open.set(true);
@@ -362,7 +375,6 @@ describe('InventorySessionMenu', () => {
       expect(host.open()).toBe(false);
       expect(document.activeElement).toBe(trigger);
 
-      // 2) Tab restores focus near trigger without preventDefault and emits closed exactly once (R4 + F1)
       host.anchor.set(trigger);
       host.position.set(null);
       host.open.set(true);
@@ -386,9 +398,8 @@ describe('InventorySessionMenu', () => {
     }
   });
 
-  it('supports Відкрити click/auxclick/Space activation, internal focusout retention, Escape dialog yield, live status updates, and detached anchor fallback', async () => {
-    const { fixture, host, el } = setup({ open: false });
-    const router = TestBed.inject(Router);
+  it('retains focusout internally, yields Escape to external dialogs, handles live Open->Completed switch, and falls back when anchor is detached', () => {
+    const { fixture, host, el } = setup({ open: false, canReopen: true });
     document.body.appendChild(el);
 
     try {
@@ -399,16 +410,13 @@ describe('InventorySessionMenu', () => {
       fixture.detectChanges();
 
       const menu = el.querySelector<HTMLElement>('[role="menu"]')!;
-      const openLink = el.querySelector<HTMLAnchorElement>('[data-menu-open-session]')!;
       const exportBtn = el.querySelector<HTMLButtonElement>('[data-menu-export]')!;
 
-      // focusout staying inside menu or moving to anchorElement keeps menu open
       menu.dispatchEvent(new FocusEvent('focusout', { relatedTarget: exportBtn, bubbles: true }));
       menu.dispatchEvent(new FocusEvent('focusout', { relatedTarget: trigger, bubbles: true }));
       fixture.detectChanges();
       expect(host.open()).toBe(true);
 
-      // External [role="dialog"] blocks Escape from closing menu
       const extDialog = document.createElement('div');
       extDialog.setAttribute('role', 'dialog');
       document.body.appendChild(extDialog);
@@ -422,37 +430,14 @@ describe('InventorySessionMenu', () => {
         extDialog.remove();
       }
 
-      // Live Open -> Completed update on same instance removes divider & complete action
+      // Live Open -> Completed switch swaps Завершити інвентаризацію for Відкрити знову (when canReopen=true)
       expect(el.querySelector('[data-menu-complete]')).not.toBeNull();
       host.session.set(completedSession);
       fixture.detectChanges();
-      expect(el.querySelector('[role="separator"]')).toBeNull();
       expect(el.querySelector('[data-menu-complete]')).toBeNull();
+      expect(el.querySelector('[data-menu-reopen]')).not.toBeNull();
 
-      // Space key on Відкрити link prevents default and activates click (navigating and closing menu)
-      const clickSpy = vi.spyOn(openLink, 'click');
-      const spaceEvent = new KeyboardEvent('keydown', {
-        key: ' ',
-        bubbles: true,
-        cancelable: true,
-      });
-      openLink.dispatchEvent(spaceEvent);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      expect(spaceEvent.defaultPrevented).toBe(true);
-      expect(clickSpy).toHaveBeenCalledTimes(1);
-      expect(host.open()).toBe(false);
-      expect(router.url).toBe('/inventory/session-done');
-
-      // Middle-click (auxclick) on Відкрити also closes menu
-      host.open.set(true);
-      fixture.detectChanges();
-      const reopenedLink = el.querySelector<HTMLAnchorElement>('[data-menu-open-session]')!;
-      reopenedLink.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
-      fixture.detectChanges();
-      expect(host.open()).toBe(false);
-
-      // Detached anchorElement falls back to pointer position instead of (0,0,0,0) rect
+      // Detached anchor falls back to pointer position
       const detachedAnchor = document.createElement('button');
       host.anchor.set(detachedAnchor);
       host.position.set({ x: 180, y: 210 });

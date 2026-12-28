@@ -11,8 +11,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { LucideArrowUpRight, LucideCircleCheck, LucideDownload } from '@lucide/angular';
+import { LucideCircleCheck, LucideDownload, LucideRotateCcw } from '@lucide/angular';
 import { InventorySessionStatus } from '../../models/inventory.model';
 
 export interface InventorySessionMenuSession {
@@ -24,12 +23,12 @@ export interface InventorySessionMenuSession {
 const VIEWPORT_MARGIN = 8;
 const ANCHOR_GAP = 4;
 const FALLBACK_WIDTH = 240;
-const FALLBACK_HEIGHT_OPEN = 140;
-const FALLBACK_HEIGHT_COMPLETED = 92;
+const FALLBACK_HEIGHT_TWO_ITEMS = 96;
+const FALLBACK_HEIGHT_ONE_ITEM = 48;
 
 @Component({
   selector: 'app-inventory-session-menu',
-  imports: [RouterLink, LucideArrowUpRight, LucideDownload, LucideCircleCheck],
+  imports: [LucideDownload, LucideCircleCheck, LucideRotateCcw],
   host: {
     class: 'block',
     '(document:click)': 'onDocumentClick($event)',
@@ -50,19 +49,6 @@ const FALLBACK_HEIGHT_COMPLETED = 92;
       role="menu"
       tabindex="-1"
     >
-      <a
-        (auxclick)="onOpenLinkClick()"
-        (click)="onOpenLinkClick()"
-        (keydown.space)="onLinkSpaceKey($event)"
-        [routerLink]="['/inventory', session().id]"
-        class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none whitespace-nowrap cursor-pointer transition-colors"
-        data-menu-open-session
-        role="menuitem"
-      >
-        <svg [size]="15" class="text-[#737373] shrink-0" lucideArrowUpRight></svg>
-        <span>Відкрити</span>
-      </a>
-
       <button
         (click)="onExportClick()"
         class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none whitespace-nowrap cursor-pointer transition-colors"
@@ -86,18 +72,32 @@ const FALLBACK_HEIGHT_COMPLETED = 92;
           <svg [size]="15" class="text-[#059669] shrink-0" lucideCircleCheck></svg>
           <span>Завершити інвентаризацію</span>
         </button>
+      } @else if (canReopen()) {
+        <div class="my-1 border-t border-[#EFEFEF]" role="separator"></div>
+        <button
+          (click)="onReopenClick()"
+          class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left text-sm text-[#171717] hover:bg-[#F5F5F5] focus-visible:bg-[#F5F5F5] focus:outline-none whitespace-nowrap cursor-pointer transition-colors"
+          data-menu-reopen
+          role="menuitem"
+          type="button"
+        >
+          <svg [size]="15" class="text-[#737373] shrink-0" lucideRotateCcw></svg>
+          <span>Відкрити знову</span>
+        </button>
       }
     </div>
   `,
 })
 export class InventorySessionMenu {
   readonly session = input.required<InventorySessionMenuSession>();
+  readonly canReopen = input<boolean>(false);
   readonly position = input<{ x: number; y: number } | null>(null);
   readonly anchorElement = input<HTMLElement | null>(null);
   readonly returnFocusTo = input<HTMLElement | null>(null);
 
   readonly exportReport = output<InventorySessionMenuSession>();
   readonly completeSession = output<InventorySessionMenuSession>();
+  readonly reopen = output<InventorySessionMenuSession>();
   readonly closed = output<void>();
 
   private readonly destroyRef = inject(DestroyRef);
@@ -128,7 +128,9 @@ export class InventorySessionMenu {
     const measured = this.measuredSize();
     const width = measured.width > 0 ? measured.width : FALLBACK_WIDTH;
     const fallbackH =
-      this.session().status === 'Open' ? FALLBACK_HEIGHT_OPEN : FALLBACK_HEIGHT_COMPLETED;
+      this.session().status === 'Open' || this.canReopen()
+        ? FALLBACK_HEIGHT_TWO_ITEMS
+        : FALLBACK_HEIGHT_ONE_ITEM;
     const height = measured.height > 0 ? measured.height : fallbackH;
 
     const anchor = this.anchorElement();
@@ -175,6 +177,7 @@ export class InventorySessionMenu {
       const currentSession = this.session();
       const pos = this.position();
       const anchor = this.anchorElement();
+      const canReopen = this.canReopen();
       const menu = this.menuEl()?.nativeElement;
       if (!menu || !menu.isConnected) {
         return;
@@ -190,7 +193,7 @@ export class InventorySessionMenu {
         }
       }
 
-      const focusKey = `${currentSession.id}|${currentSession.status}|${pos ? `${pos.x},${pos.y}` : ''}|${anchor ? 'anchor' : ''}`;
+      const focusKey = `${currentSession.id}|${currentSession.status}|${canReopen}|${pos ? `${pos.x},${pos.y}` : ''}|${anchor ? 'anchor' : ''}`;
       if (focusKey !== this.lastFocusKey) {
         this.lastFocusKey = focusKey;
         const items = this.getEnabledMenuItems();
@@ -199,23 +202,16 @@ export class InventorySessionMenu {
     });
   }
 
-  onOpenLinkClick(): void {
-    this.closed.emit();
-  }
-
-  onLinkSpaceKey(event: Event): void {
-    event.preventDefault();
-    if (event.currentTarget instanceof HTMLElement) {
-      event.currentTarget.click();
-    }
-  }
-
   onExportClick(): void {
     this.exportReport.emit(this.session());
   }
 
   onCompleteClick(): void {
     this.completeSession.emit(this.session());
+  }
+
+  onReopenClick(): void {
+    this.reopen.emit(this.session());
   }
 
   onMenuKeydown(event: KeyboardEvent): void {

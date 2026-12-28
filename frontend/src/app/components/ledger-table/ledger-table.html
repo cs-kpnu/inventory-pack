@@ -337,9 +337,9 @@
                       (pointerdown)="onCodePointerDown(item, code, $event)"
                       (pointerenter)="onCodePointerEnter(item, code, $event)"
                       [attr.data-code-row]="code.id"
-                      class="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] cursor-pointer transition-colors"
+                      class="flex items-center gap-4 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] cursor-pointer transition-colors"
                     >
-                      <div class="flex items-center gap-2.5 min-w-0">
+                      <div class="flex items-center gap-2.5 min-w-0 w-[400px] shrink-0">
                         <input
                           (change)="onCodeCheck(item, code, $event)"
                           (click)="onCodeCheckboxClick($event)"
@@ -377,12 +377,12 @@
                           <span aria-hidden="true" class="w-4 shrink-0"></span>
                         }
 
-                        <span class="font-mono text-[13px] font-semibold text-[#171717]">
+                        <span [title]="code.code" class="font-mono text-[13px] font-semibold text-[#171717] truncate">
                           {{ code.code }}
                         </span>
 
                         @if (code.sourceRowCount > 1) {
-                          <span class="text-xs text-[#737373] whitespace-nowrap">
+                          <span class="text-xs text-[#737373] whitespace-nowrap shrink-0">
                             · У {{ code.sourceRowCount }} рядках
                           </span>
                         }
@@ -391,13 +391,14 @@
                       <span
                         [class]="
                           code.groupRegisteredAssetCount > 0
-                            ? 'text-[#059669] font-medium'
+                            ? 'text-[#525252] font-medium'
                             : 'text-[#737373]'
                         "
                         class="text-xs whitespace-nowrap shrink-0"
+                        data-code-registered-count
                       >
                         @if (code.groupRegisteredAssetCount > 0) {
-                          QR-об’єктів: {{ code.groupRegisteredAssetCount }}
+                          Зареєстрованих кодів: {{ code.groupRegisteredAssetCount }}
                         } @else {
                           Не зареєстровано
                         }
@@ -430,11 +431,11 @@
                                 (pointerdown)="onAssetPointerDown(item, code, asset.id, $event)"
                                 (pointerenter)="onAssetPointerEnter(item, code, asset.id, $event)"
                                 [attr.data-asset-row]="asset.id"
-                                class="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] cursor-pointer transition-colors"
+                                class="flex items-center gap-4 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] cursor-pointer transition-colors"
                               >
                                 <label
                                   (click)="onAssetCheckboxClick($event)"
-                                  class="flex items-center gap-2.5 cursor-pointer min-w-0"
+                                  class="flex items-center gap-2.5 cursor-pointer min-w-0 w-[356px] shrink-0"
                                   data-asset-checkbox
                                 >
                                   <input
@@ -466,11 +467,15 @@
                                       (confirmedAt | date: 'dd.MM.yyyy HH:mm')
                                     "
                                     class="text-xs font-medium text-[#059669] whitespace-nowrap shrink-0"
+                                    data-asset-print-status
                                   >
                                     ✓ {{ confirmedAt | date: 'dd.MM.yyyy HH:mm' }}
                                   </span>
                                 } @else {
-                                  <span class="text-xs font-medium text-[#B45309] whitespace-nowrap shrink-0">
+                                  <span
+                                    class="text-xs font-medium text-[#B45309] whitespace-nowrap shrink-0"
+                                    data-asset-print-status
+                                  >
                                     Очікує друку
                                   </span>
                                 }

@@ -1201,4 +1201,65 @@ describe('RejectedRowsPage', () => {
     });
     expect(getMvos).not.toHaveBeenCalled();
   });
+
+  it('adds reason tooltips in filter sidebar & table badges and dims non-active zero-count options (BUG-13)', async () => {
+    const { getRejectedRows } = setup();
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/rejected', RejectedRowsPage);
+    component.sidebarOpen.set(true);
+    harness.detectChanges();
+
+    const el = harness.fixture.nativeElement as HTMLElement;
+
+    // Sidebar tooltips and zero-count dimming (sampleResponse has InvalidQuantity: 1, ConflictingNamesForCode: 2, others: 0)
+    const allOpt = el.querySelector<HTMLButtonElement>('[data-reason-option="all"]')!;
+    expect(allOpt.title).toContain('Показати всі відхилені рядки');
+    expect(allOpt.classList.contains('opacity-45')).toBe(false);
+
+    const noCodesOpt = el.querySelector<HTMLButtonElement>('[data-reason-option="NoValidCodes"]')!;
+    expect(noCodesOpt.title).toContain('інвентарного коду');
+    expect(noCodesOpt.classList.contains('opacity-45')).toBe(true);
+    expect(noCodesOpt.classList.contains('hover:opacity-80')).toBe(true);
+    expect(noCodesOpt.getAttribute('data-zero-count')).toBe('true');
+
+    const invalidQtyOpt = el.querySelector<HTMLButtonElement>(
+      '[data-reason-option="InvalidQuantity"]',
+    )!;
+    expect(invalidQtyOpt.title).toContain('кількості');
+    expect(invalidQtyOpt.classList.contains('opacity-45')).toBe(false);
+    expect(invalidQtyOpt.getAttribute('data-zero-count')).toBeNull();
+
+    // Selecting a zero-count reason preserves full opacity when active
+    getRejectedRows.mockReturnValueOnce(
+      of({
+        ...sampleResponse,
+        items: [],
+        totalCount: 0,
+      }),
+    );
+    component.setReason('NoValidCodes');
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(noCodesOpt.classList.contains('opacity-45')).toBe(false);
+    expect(noCodesOpt.getAttribute('data-zero-count')).toBeNull();
+
+    // Flat table reason badges carry explanatory title tooltips
+    getRejectedRows.mockReturnValueOnce(of(sampleResponse));
+    component.setReason('all');
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    const flatBadges = Array.from(el.querySelectorAll<HTMLElement>('[data-reason-badge]'));
+    expect(flatBadges.length).toBe(2);
+    expect(flatBadges[0].title).toContain('Значення кількості порожнє');
+    expect(flatBadges[1].title).toContain('різні найменування');
+
+    // Grouped conflict view badges & pill carry tooltips
+    component.setReason('ConflictingNamesForCode');
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    const groupedBadges = Array.from(el.querySelectorAll<HTMLElement>('[data-reason-badge]'));
+    expect(groupedBadges.length).toBe(2); // header pill + secondary InvalidQuantity badge
+    expect(groupedBadges[0].title).toContain('різні найменування');
+    expect(groupedBadges[1].title).toContain('Значення кількості порожнє');
+  });
 });
