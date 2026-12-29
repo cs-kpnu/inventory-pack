@@ -257,6 +257,28 @@
                             <svg [size]="12" aria-hidden="true" lucideKeyboard></svg>
                             <span>Вручну</span>
                           </button>
+                        } @else if (scanned && isOpen() && entry.asset.scanId && canCancelTag(entry.asset)) {
+                          @if (confirmingScanId() === entry.asset.scanId) {
+                            <button
+                              (click)="onConfirmCancelTag(item.ledgerEntryId, entry.asset.scanId, $event)"
+                              [disabled]="cancelingScanId() === entry.asset.scanId"
+                              class="shrink-0 text-[11px] font-semibold text-[#DC2626] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                              data-mobile-cancel-scan-confirm
+                              type="button"
+                            >
+                              Точно?
+                            </button>
+                          } @else {
+                            <button
+                              (click)="onRequestCancelTag(entry.asset.scanId, $event)"
+                              [disabled]="cancelingScanId() !== null"
+                              class="shrink-0 text-[11px] font-medium text-[#737373] hover:text-[#DC2626] cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                              data-mobile-cancel-scan-btn
+                              type="button"
+                            >
+                              Скасувати
+                            </button>
+                          }
                         }
                       </div>
                     }

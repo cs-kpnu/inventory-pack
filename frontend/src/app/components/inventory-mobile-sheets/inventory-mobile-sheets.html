@@ -80,13 +80,22 @@
 
           @if (scansSheetTab() === 'scans') {
             <app-inventory-mobile-scan-feed
+              (cancelScan)="cancelScan.emit($event)"
+              [cancelingScanId]="cancelingScanId()"
+              [currentUserId]="currentUserId()"
+              [isAdmin]="isAdmin()"
               [refreshVersion]="remainingRefreshVersion()"
               [sessionId]="current.id"
+              [sessionStatus]="current.status"
               emptySubtitle="Наведіть камеру на QR-мітку UA1"
             />
           } @else {
             <app-inventory-mobile-remaining-list
+              (cancelScan)="cancelScan.emit($event)"
               (prefillManualPayload)="prefillManualPayload.emit($event)"
+              [cancelingScanId]="cancelingScanId()"
+              [currentUserId]="currentUserId()"
+              [isAdmin]="isAdmin()"
               [isOpen]="current.status === 'Open'"
               [refreshVersion]="remainingRefreshVersion()"
               [sessionId]="current.id"

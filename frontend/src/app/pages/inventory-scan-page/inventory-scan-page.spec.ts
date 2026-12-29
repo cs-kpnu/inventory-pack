@@ -110,6 +110,12 @@ describe('InventoryScanPage', () => {
       mockMobileViewport(false);
     }
     const isAdmin = signal(options?.isAdmin ?? false);
+    const currentUser = signal({
+      id: 'user-1',
+      email: 'u@kpnu.edu.ua',
+      displayName: 'Оператор',
+      role: (options?.isAdmin ? 'Admin' : 'Operator') as 'Admin' | 'Operator',
+    });
     const paramMap$ = new BehaviorSubject(convertToParamMap({ id: options?.session?.id ?? 'session-1' }));
     const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     const getSession = vi.fn().mockReturnValue(of(options?.session ?? baseSession));
@@ -171,7 +177,25 @@ describe('InventoryScanPage', () => {
           expectedLedgerRows: 12,
         }),
       );
+    const deleteScan = vi.fn().mockReturnValue(
+      of<InventorySessionSummaryDto>({
+        id: 'session-1',
+        title: baseSession.title,
+        scopeMvo: baseSession.scopeMvo,
+        scopeSubaccount: baseSession.scopeSubaccount,
+        status: 'Open',
+        createdByName: baseSession.createdByName,
+        startedAt: baseSession.startedAt,
+        completedAt: null,
+        totalScans: 0,
+        matchedScans: 0,
+        outOfScopeScans: 0,
+        registeredInScopeAssets: 4,
+        expectedLedgerRows: 12,
+      }),
+    );
     const showSuccess = vi.fn().mockReturnValue(1);
+    const showInfo = vi.fn().mockReturnValue(4);
     const showWarning = vi.fn().mockReturnValue(2);
     const showError = vi.fn().mockReturnValue(3);
     const dismiss = vi.fn();
@@ -186,6 +210,7 @@ describe('InventoryScanPage', () => {
           provide: AuthService,
           useValue: {
             isAdmin,
+            currentUser,
           },
         },
         {
@@ -203,6 +228,7 @@ describe('InventoryScanPage', () => {
             getSessionScans,
             getItemTags,
             recordScan,
+            deleteScan,
             completeSession,
             reopenSession,
           },
@@ -217,6 +243,7 @@ describe('InventoryScanPage', () => {
           provide: ToastService,
           useValue: {
             showSuccess,
+            showInfo,
             showWarning,
             showError,
             dismiss,
@@ -236,15 +263,19 @@ describe('InventoryScanPage', () => {
         getSession,
         getSessionItems,
         getSessionScans,
+        getItemTags,
         recordScan,
+        deleteScan,
         completeSession,
         reopenSession,
         downloadSessionReport,
         showSuccess,
+        showInfo,
         showWarning,
         showError,
         dismiss,
         isAdmin,
+        currentUser,
       },
     };
   }
@@ -1391,5 +1422,120 @@ describe('InventoryScanPage', () => {
       title: 'Не вдалося завершити сесію інвентаризації',
       detail: 'Сесію вже закрито.',
     });
+  });
+
+  it('supports undo from mobile scan toast, 2-tap cancel in mobile feed & remaining list, and 404/401 handling', () => {
+    vi.useFakeTimers();
+    const nowIso = new Date().toISOString();
+    const freshScan: InventoryScanItemDto = {
+      ...existingScan,
+      scanId: 'scan-fresh',
+      scannedByUserId: 'user-1',
+      scannedAt: nowIso,
+    };
+    const { fixture, component, spies } = setup({
+      isAdmin: false,
+      recordScanImpl: vi.fn().mockReturnValue(
+        of<RecordInventoryScanResponse>({ outcome: 'Matched', scan: freshScan }),
+      ),
+    });
+    spies.getSessionScans.mockReturnValue(
+      of(
+        makeScanFeedResponse({
+          items: [
+            {
+              scanId: 'scan-fresh',
+              assetId: 'asset-1',
+              ledgerEntryId: 'entry-1',
+              payload: freshScan.payload,
+              code: '10140001',
+              name: 'Ноутбук',
+              actualMvo: 'Іванчук М.І.',
+              subaccount: '1014',
+              outcome: 'Matched',
+              scannedByName: 'Оператор',
+              scannedAt: nowIso,
+              scannedByUserId: 'user-1',
+            },
+          ],
+        }),
+      ),
+    );
+    spies.getItemTags.mockReturnValue(
+      of(
+        makeItemTagsResponse({
+          codes: [
+            {
+              codeGroupId: 'cg-1',
+              code: '10140001',
+              sourceRowCount: 1,
+              registeredTagCount: 1,
+              scannedTagCount: 1,
+              assets: [
+                {
+                  assetId: 'asset-1',
+                  payload: freshScan.payload,
+                  isScanned: true,
+                  scannedByName: 'Оператор',
+                  scannedAt: nowIso,
+                  scanId: 'scan-fresh',
+                  scannedByUserId: 'user-1',
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    const el = fixture.nativeElement as HTMLElement;
+
+    // 1. Mobile toast undo on Matched scan
+    component.submitScanPayload(freshScan.payload, 'camera');
+    fixture.detectChanges();
+    const undoBtn = el.querySelector<HTMLButtonElement>('[data-mobile-scan-toast-undo]')!;
+    expect(undoBtn).not.toBeNull();
+    undoBtn.click();
+    fixture.detectChanges();
+    expect(spies.deleteScan).toHaveBeenCalledWith('session-1', 'scan-fresh');
+    expect(component.mobileToastVisible()).toBe(false);
+    expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Скан скасовано' });
+
+    // 2. 2-tap cancel in mobile scan feed
+    spies.deleteScan.mockClear();
+    el.querySelector<HTMLButtonElement>('[data-mobile-progress-pill]')!.click();
+    fixture.detectChanges();
+    const feedCancelBtn = el.querySelector<HTMLButtonElement>('[data-mobile-cancel-scan-btn]')!;
+    expect(feedCancelBtn).not.toBeNull();
+    feedCancelBtn.click();
+    fixture.detectChanges();
+    expect(spies.deleteScan).not.toHaveBeenCalled();
+    const feedConfirmBtn = el.querySelector<HTMLButtonElement>('[data-mobile-cancel-scan-confirm]')!;
+    expect(feedConfirmBtn.textContent).toContain('Точно?');
+    feedConfirmBtn.click();
+    fixture.detectChanges();
+    expect(spies.deleteScan).toHaveBeenCalledWith('session-1', 'scan-fresh');
+
+    // 3. 2-tap cancel in mobile remaining list expanded tag
+    spies.deleteScan.mockClear();
+    el.querySelector<HTMLButtonElement>('[data-mobile-sheet-tab="remaining"]')!.click();
+    fixture.detectChanges();
+    const remItem = el.querySelector<HTMLButtonElement>('[data-mobile-remaining-item] button')!;
+    remItem.click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-mobile-cancel-scan-btn]')!.click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-mobile-cancel-scan-confirm]')!.click();
+    fixture.detectChanges();
+    expect(spies.deleteScan).toHaveBeenCalledWith('session-1', 'scan-fresh');
+
+    // 4. 404 shows info toast, 401 suppresses error toast
+    spies.deleteScan.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    component.cancelScan('scan-gone');
+    expect(spies.showInfo).toHaveBeenCalledWith({ title: 'Скан уже скасовано' });
+
+    spies.showError.mockClear();
+    spies.deleteScan.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 401 })));
+    component.cancelScan('scan-unauth');
+    expect(spies.showError).not.toHaveBeenCalled();
   });
 });

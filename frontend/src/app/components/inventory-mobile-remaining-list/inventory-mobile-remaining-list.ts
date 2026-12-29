@@ -52,6 +52,7 @@ import {
 } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ToastService } from '../../services/toast.service';
+import { canCancelInventoryScan } from '../../utils/inventory-scan.util';
 import { MultiSelect, MultiSelectOption } from '../multi-select/multi-select';
 import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 
@@ -141,8 +142,15 @@ export class InventoryMobileRemainingList {
   readonly sessionId = input.required<string>();
   readonly isOpen = input<boolean>(true);
   readonly refreshVersion = input<number>(0);
+  readonly isAdmin = input<boolean>(false);
+  readonly currentUserId = input<string | null>(null);
+  readonly cancelingScanId = input<string | null>(null);
 
   readonly prefillManualPayload = output<string>();
+  readonly cancelScan = output<string>();
+
+  readonly nowMs = signal(Date.now());
+  readonly confirmingScanId = signal<string | null>(null);
 
   readonly searchQuery = signal<string>('');
   readonly filtersOpen = signal<boolean>(false);
@@ -205,11 +213,41 @@ export class InventoryMobileRemainingList {
   private lastRefreshVersion = 0;
   private lastDispatchedSearch: string | null = '';
   private filtersReturnFocus: HTMLElement | null = null;
+  private confirmResetTimer: ReturnType<typeof setTimeout> | null = null;
+  private undoWindowTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.cancelAllTagSubscriptions();
       this.filtersReturnFocus = null;
+      this.clearConfirmResetTimer();
+      this.stopUndoWindowTimer();
+    });
+
+    effect(() => {
+      let shouldTick = false;
+      if (!this.isAdmin() && this.isOpen() && this.currentUserId()) {
+        for (const state of this.tagsByEntryId().values()) {
+          if (!state.data) continue;
+          for (const group of state.data.codes) {
+            for (const asset of group.assets) {
+              if (this.canCancelTag(asset)) {
+                shouldTick = true;
+                break;
+              }
+            }
+            if (shouldTick) break;
+          }
+          if (shouldTick) break;
+        }
+      }
+      untracked(() => {
+        if (shouldTick) {
+          this.ensureUndoWindowTimer();
+        } else {
+          this.stopUndoWindowTimer();
+        }
+      });
     });
 
     this.searchInput$
@@ -579,6 +617,40 @@ export class InventoryMobileRemainingList {
     return asset.isScanned || asset.scannedAt != null;
   }
 
+  canCancelTag(asset: InventoryItemTagDto): boolean {
+    if (!this.isTagScanned(asset) || !asset.scanId) {
+      return false;
+    }
+    return canCancelInventoryScan({
+      sessionStatus: this.isOpen() ? 'Open' : 'Completed',
+      isAdmin: this.isAdmin(),
+      currentUserId: this.currentUserId(),
+      scannedByUserId: asset.scannedByUserId ?? null,
+      scannedAt: asset.scannedAt,
+      nowMs: this.nowMs(),
+    });
+  }
+
+  onRequestCancelTag(scanId: string, event: Event): void {
+    event.stopPropagation();
+    this.clearConfirmResetTimer();
+    this.confirmingScanId.set(scanId);
+    this.confirmResetTimer = setTimeout(() => {
+      this.confirmResetTimer = null;
+      if (this.confirmingScanId() === scanId) {
+        this.confirmingScanId.set(null);
+      }
+    }, 4000);
+  }
+
+  onConfirmCancelTag(entryId: string, scanId: string, event: Event): void {
+    event.stopPropagation();
+    this.clearConfirmResetTimer();
+    this.confirmingScanId.set(null);
+    this.tagSnapshotByEntryId.delete(entryId);
+    this.cancelScan.emit(scanId);
+  }
+
   toggleExpand(item: InventoryReconciliationItemDto): void {
     if (item.status === 'Unlabeled') {
       return;
@@ -818,6 +890,31 @@ export class InventoryMobileRemainingList {
     this.error.set(null);
     this.expandedEntryIds.set(new Set());
     this.tagsByEntryId.set(new Map());
+    this.clearConfirmResetTimer();
+    this.confirmingScanId.set(null);
+  }
+
+  private clearConfirmResetTimer(): void {
+    if (this.confirmResetTimer !== null) {
+      clearTimeout(this.confirmResetTimer);
+      this.confirmResetTimer = null;
+    }
+  }
+
+  private ensureUndoWindowTimer(): void {
+    if (this.undoWindowTimer !== null) {
+      return;
+    }
+    this.undoWindowTimer = setInterval(() => {
+      this.nowMs.set(Date.now());
+    }, 1000);
+  }
+
+  private stopUndoWindowTimer(): void {
+    if (this.undoWindowTimer !== null) {
+      clearInterval(this.undoWindowTimer);
+      this.undoWindowTimer = null;
+    }
   }
 
   private cancelTagSubscription(entryId: string): void {

@@ -21,6 +21,17 @@
               {{ current.scan.scannedAt | date: 'HH:mm:ss' }} · {{ current.scan.payload }}
             </div>
           </div>
+          @if (canUndo()) {
+            <button
+              (click)="undo.emit()"
+              [disabled]="undoing()"
+              class="shrink-0 self-center px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
+              data-mobile-scan-toast-undo
+              type="button"
+            >
+              Скасувати
+            </button>
+          }
           <button
             (click)="dismiss.emit()"
             aria-label="Закрити результат сканування"
@@ -86,6 +97,17 @@
               Чужа МВО: {{ current.scan.registeredForMvo || 'Не вказано' }} · зафіксовано
             </div>
           </div>
+          @if (canUndo()) {
+            <button
+              (click)="undo.emit()"
+              [disabled]="undoing()"
+              class="shrink-0 self-center px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
+              data-mobile-scan-toast-undo
+              type="button"
+            >
+              Скасувати
+            </button>
+          }
           <button
             (click)="dismiss.emit()"
             aria-label="Закрити результат сканування"
@@ -118,6 +140,17 @@
             </div>
             <div class="text-[11px] opacity-80 truncate">Інший субрахунок · зафіксовано</div>
           </div>
+          @if (canUndo()) {
+            <button
+              (click)="undo.emit()"
+              [disabled]="undoing()"
+              class="shrink-0 self-center px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
+              data-mobile-scan-toast-undo
+              type="button"
+            >
+              Скасувати
+            </button>
+          }
           <button
             (click)="dismiss.emit()"
             aria-label="Закрити результат сканування"

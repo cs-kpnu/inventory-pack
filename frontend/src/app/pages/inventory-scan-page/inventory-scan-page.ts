@@ -46,7 +46,11 @@ import {
   ReticleFeedbackTone,
 } from '../../components/qr-camera-scanner/qr-camera-scanner';
 import { formatHudScopeSubtitle, normalizeScopeList } from '../../utils/inventory-scope.util';
-import { MobileScanSheet, ScanFeedbackBanner } from '../../utils/inventory-scan.util';
+import {
+  canCancelInventoryScan,
+  MobileScanSheet,
+  ScanFeedbackBanner,
+} from '../../utils/inventory-scan.util';
 import { InventoryMobileScanFeed } from '../../components/inventory-mobile-scan-feed/inventory-mobile-scan-feed';
 import { InventoryMobileRemainingList } from '../../components/inventory-mobile-remaining-list/inventory-mobile-remaining-list';
 import { InventoryMobileScanToast } from '../../components/inventory-mobile-scan-toast/inventory-mobile-scan-toast';
@@ -55,6 +59,7 @@ import { InventoryDesktopWorkspace } from '../../components/inventory-desktop-wo
 
 const POLL_INTERVAL_MS = 3000;
 const MOBILE_TOAST_DURATION_MS = 5000;
+const MOBILE_UNDO_TOAST_DURATION_MS = 6500;
 const RETICLE_FLASH_DURATION_MS = 600;
 const MOBILE_MEDIA_QUERY = '(max-width: 767px)';
 const UA1_PAYLOAD_REGEX = /^UA1:[0-9A-Fa-f]{32}$/i;
@@ -119,6 +124,7 @@ export class InventoryScanPage {
   readonly confirmCompleteOpen = signal(false);
   readonly completing = signal(false);
   readonly reopenDialogOpen = signal(false);
+  readonly cancelingScanId = signal<string | null>(null);
   readonly exportSession = signal<{ id: string; title: string } | null>(null);
 
   readonly manualPayloadInput = signal('');
@@ -135,12 +141,33 @@ export class InventoryScanPage {
   readonly reticleFlash = signal<ReticleFeedbackTone>(null);
 
   private refreshInFlight = false;
+  private sessionGeneration = 0;
   private fetchSubscription: Subscription | null = null;
   private focusTimerId: ReturnType<typeof setTimeout> | null = null;
   private mobileToastTimerId: ReturnType<typeof setTimeout> | null = null;
   private reticleFlashTimerId: ReturnType<typeof setTimeout> | null = null;
 
   readonly isOpen = computed(() => this.session()?.status === 'Open');
+
+  readonly canUndoLastFeedback = computed(() => {
+    const fb = this.lastFeedback();
+    if (
+      !fb ||
+      fb.kind === 'Duplicate' ||
+      fb.kind === 'Error' ||
+      !fb.scan.scanId
+    ) {
+      return false;
+    }
+    return canCancelInventoryScan({
+      sessionStatus: this.session()?.status,
+      isAdmin: this.auth.isAdmin(),
+      currentUserId: this.auth.currentUser()?.id ?? null,
+      scannedByUserId: fb.scan.scannedByUserId ?? null,
+      scannedAt: fb.scan.scannedAt,
+      nowMs: Date.now(),
+    });
+  });
 
   readonly isMobileCameraActive = computed(() => this.isMobileViewport() && this.isOpen());
 
@@ -227,6 +254,8 @@ export class InventoryScanPage {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.cancelInFlightFetch();
       const id = params.get('id')?.trim() || null;
+      this.sessionGeneration += 1;
+      this.cancelingScanId.set(null);
       this.sessionId.set(id);
       this.session.set(null);
       this.confirmCompleteOpen.set(false);
@@ -345,6 +374,83 @@ export class InventoryScanPage {
     this.clearMobileToastTimer();
     this.mobileToastVisible.set(false);
     this.lastFeedback.set(null);
+  }
+
+  onUndoLastScan(): void {
+    const fb = this.lastFeedback();
+    if (!fb || fb.kind === 'Duplicate' || fb.kind === 'Error' || !this.canUndoLastFeedback()) {
+      return;
+    }
+    this.cancelScan(fb.scan.scanId);
+  }
+
+  cancelScan(scanId: string): void {
+    const id = this.sessionId();
+    if (!id || this.cancelingScanId() !== null) {
+      return;
+    }
+    const generation = this.sessionGeneration;
+    this.cancelingScanId.set(scanId);
+
+    this.inventoryApi
+      .deleteScan(id, scanId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (summary) => {
+          this.cancelingScanId.set(null);
+          if (this.sessionGeneration !== generation || this.sessionId() !== id) {
+            return;
+          }
+          const fb = this.lastFeedback();
+          if (fb && fb.kind !== 'Error' && fb.scan.scanId === scanId) {
+            this.dismissFeedback();
+          }
+          this.session.update((current) =>
+            current
+              ? {
+                  ...current,
+                  status: summary.status,
+                  completedAt: summary.completedAt,
+                  matchedScans: summary.matchedScans,
+                  outOfScopeScans: summary.outOfScopeScans,
+                  registeredInScopeAssets: summary.registeredInScopeAssets,
+                  expectedLedgerRows: summary.expectedLedgerRows ?? current.expectedLedgerRows,
+                  scans: current.scans.filter((s) => s.scanId !== scanId),
+                }
+              : current,
+          );
+          this.mobileRemainingRefreshVersion.update((v) => v + 1);
+          this.lastSyncedAt.set(new Date());
+          this.toast.showSuccess({ title: 'Скан скасовано' });
+          this.fetchSession(id, 'poll');
+        },
+        error: (err: unknown) => {
+          this.cancelingScanId.set(null);
+          if (this.sessionGeneration !== generation || this.sessionId() !== id) {
+            return;
+          }
+          if (err instanceof HttpErrorResponse && err.status === 401) {
+            return;
+          }
+          if (err instanceof HttpErrorResponse && err.status === 404) {
+            const fb = this.lastFeedback();
+            if (fb && fb.kind !== 'Error' && fb.scan.scanId === scanId) {
+              this.dismissFeedback();
+            }
+            this.mobileRemainingRefreshVersion.update((v) => v + 1);
+            this.fetchSession(id, 'poll');
+            this.toast.showInfo({ title: 'Скан уже скасовано' });
+            return;
+          }
+          if (err instanceof HttpErrorResponse && (err.status === 403 || err.status === 409)) {
+            this.mobileRemainingRefreshVersion.update((v) => v + 1);
+            this.fetchSession(id, 'poll');
+          }
+          this.toast.showError({
+            title: this.extractErrorMessage(err, 'Не вдалося скасувати скан.'),
+          });
+        },
+      });
   }
 
   toggleCamera(): void {
@@ -633,7 +739,9 @@ export class InventoryScanPage {
     }
 
     this.triggerReticleFlash(tone);
-    this.showMobileToast();
+    this.showMobileToast(
+      this.canUndoLastFeedback() ? MOBILE_UNDO_TOAST_DURATION_MS : MOBILE_TOAST_DURATION_MS,
+    );
   }
 
   private mapOutcomeToReticleTone(
@@ -650,13 +758,13 @@ export class InventoryScanPage {
     }
   }
 
-  private showMobileToast(): void {
+  private showMobileToast(durationMs = MOBILE_TOAST_DURATION_MS): void {
     this.clearMobileToastTimer();
     this.mobileToastVisible.set(true);
     this.mobileToastTimerId = setTimeout(() => {
       this.mobileToastTimerId = null;
       this.mobileToastVisible.set(false);
-    }, MOBILE_TOAST_DURATION_MS);
+    }, durationMs);
   }
 
   private triggerReticleFlash(tone: ReticleFeedbackTone): void {
