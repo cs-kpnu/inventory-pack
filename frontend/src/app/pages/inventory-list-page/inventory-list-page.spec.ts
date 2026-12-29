@@ -2168,21 +2168,48 @@ describe('InventoryListPage', () => {
       );
       expect(sheet.querySelector('[data-mobile-filters-reset-btn]')).not.toBeNull();
 
-      // Sort select applies order within status group and keeps [selected] synced
-      const sortSelect = sheet.querySelector<HTMLSelectElement>('[data-mobile-inventory-sort]')!;
-      expect(sortSelect.value).toBe('startedAt:desc');
-      sortSelect.value = 'title:asc';
-      sortSelect.dispatchEvent(new Event('change'));
+      // Custom D3 inline sort picker opens listbox, closes on Escape before sheet, applies order, and closes on selection
+      const sortBtn = sheet.querySelector<HTMLButtonElement>('[data-mobile-inventory-sort]')!;
+      expect(sortBtn.tagName).toBe('BUTTON');
+      expect(sortBtn.getAttribute('aria-haspopup')).toBe('listbox');
+      expect(sortBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(sortBtn.textContent?.trim()).toBe('Спочатку новіші');
+
+      sortBtn.click();
       fixture.detectChanges();
+      expect(sortBtn.getAttribute('aria-expanded')).toBe('true');
+      const sortListbox = sheet.querySelector<HTMLElement>('[data-mobile-inventory-sort-listbox]')!;
+      expect(sortListbox).not.toBeNull();
+      expect(sortListbox.className).not.toContain('border');
+
+      // Escape closes sort listbox first without closing the filters sheet
+      sortBtn.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(component.mobileSortMenuOpen()).toBe(false);
+      expect(component.mobileFiltersOpen()).toBe(true);
+      expect(document.activeElement).toBe(sortBtn);
+
+      sortBtn.click();
+      fixture.detectChanges();
+      sheet.querySelector<HTMLButtonElement>('[data-mobile-sort-option="title:asc"]')!.click();
+      fixture.detectChanges();
+      expect(component.mobileSortMenuOpen()).toBe(false);
       expect(component.sortBy()).toBe('title');
       expect(component.sortDir()).toBe('asc');
+      expect(sortBtn.textContent?.trim()).toBe('Назва (А → Я)');
       expect(component.filteredSessions().map((s) => s.id)).toEqual(['session-1', 'session-3']);
 
-      // Search inside toolbar is preserved when clicking Reset inside sheet
+      // Search inside toolbar is preserved when clicking Reset inside sheet, and sort listbox closes
+      sortBtn.click();
+      fixture.detectChanges();
+      expect(component.mobileSortMenuOpen()).toBe(true);
       component.setSearchQuery('Іванчук');
       fixture.detectChanges();
       sheet.querySelector<HTMLButtonElement>('[data-mobile-filters-reset-btn]')!.click();
       fixture.detectChanges();
+      expect(component.mobileSortMenuOpen()).toBe(false);
       expect(component.statusFilter()).toBe('all');
       expect(component.sortBy()).toBe('startedAt');
       expect(component.sortDir()).toBe('desc');

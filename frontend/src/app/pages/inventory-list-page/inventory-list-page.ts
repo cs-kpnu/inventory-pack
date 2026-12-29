@@ -16,6 +16,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
 import {
   LucideAlertCircle,
+  LucideCheck,
   LucideChevronDown,
   LucideChevronRight,
   LucideChevronsUpDown,
@@ -147,6 +148,7 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
     LucideAlertCircle,
     LucideInbox,
     LucideSearch,
+    LucideCheck,
     LucideChevronRight,
     LucideChevronUp,
     LucideChevronDown,
@@ -204,6 +206,8 @@ export class InventoryListPage {
     viewChild<ElementRef<HTMLButtonElement>>('toggleSidebarBtn');
   private readonly mobileFiltersBtn =
     viewChild<ElementRef<HTMLButtonElement>>('mobileFiltersBtn');
+  private readonly mobileSortTriggerBtn =
+    viewChild<ElementRef<HTMLButtonElement>>('mobileSortTriggerBtn');
   private readonly searchInputEl = viewChild<ElementRef<HTMLInputElement>>('searchInput');
   private readonly createDialogEl = viewChild<ElementRef<HTMLElement>>('createDialogEl');
   private readonly mobileFiltersDialogEl =
@@ -225,6 +229,7 @@ export class InventoryListPage {
 
   readonly sidebarOpen = signal(typeof window === 'undefined' || window.innerWidth >= 1024);
   readonly mobileFiltersOpen = signal(false);
+  readonly mobileSortMenuOpen = signal(false);
   readonly searchQuery = signal('');
   readonly statusFilter = signal<SessionStatusFilter>('all');
   readonly selectedMvos = signal<string[]>([]);
@@ -404,6 +409,12 @@ export class InventoryListPage {
   );
 
   readonly currentSortValue = computed(() => `${this.sortBy()}:${this.sortDir()}`);
+
+  readonly currentSortLabel = computed(
+    () =>
+      this.mobileSortOptions.find((opt) => opt.value === this.currentSortValue())?.label ??
+      'Спочатку новіші',
+  );
 
   readonly hasActiveFilters = computed(
     () => this.activeFilterCount() > 0 || this.searchQuery().trim().length > 0,
@@ -625,6 +636,7 @@ export class InventoryListPage {
     }
     this.wasLgViewport = isLg;
     if (typeof window !== 'undefined' && window.innerWidth >= 768 && this.mobileFiltersOpen()) {
+      this.mobileSortMenuOpen.set(false);
       this.mobileFiltersOpen.set(false);
       this.mobileFiltersReturnFocus = null;
     }
@@ -656,6 +668,11 @@ export class InventoryListPage {
 
     if (this.mobileFiltersOpen()) {
       event.stopImmediatePropagation();
+      if (this.mobileSortMenuOpen()) {
+        this.mobileSortMenuOpen.set(false);
+        this.mobileSortTriggerBtn()?.nativeElement.focus();
+        return;
+      }
       this.closeMobileFilters();
       return;
     }
@@ -829,6 +846,7 @@ export class InventoryListPage {
   }
 
   closeMobileFilters(): void {
+    this.mobileSortMenuOpen.set(false);
     this.mobileFiltersOpen.set(false);
     const returnTarget = this.mobileFiltersReturnFocus;
     this.mobileFiltersReturnFocus = null;
@@ -840,12 +858,23 @@ export class InventoryListPage {
   resetMobileFilters(): void {
     this.closeRowMenu();
     this.clearSearchSyncTimer();
+    this.mobileSortMenuOpen.set(false);
     this.statusFilter.set('all');
     this.selectedMvos.set([]);
     this.selectedSubaccounts.set([]);
     this.sortBy.set(DEFAULT_SORT_BY);
     this.sortDir.set(DEFAULT_SORT_DIR);
     this.syncUrl();
+  }
+
+  toggleMobileSortMenu(): void {
+    this.mobileSortMenuOpen.update((open) => !open);
+  }
+
+  selectMobileSort(value: string): void {
+    this.onSortSelectChange(value);
+    this.mobileSortMenuOpen.set(false);
+    this.mobileSortTriggerBtn()?.nativeElement.focus();
   }
 
   onSortSelectChange(value: string): void {
@@ -907,6 +936,7 @@ export class InventoryListPage {
 
   openCreateModal(): void {
     this.closeRowMenu();
+    this.mobileSortMenuOpen.set(false);
     this.mobileFiltersOpen.set(false);
     this.mobileFiltersReturnFocus = null;
     this.createModalReturnFocus =

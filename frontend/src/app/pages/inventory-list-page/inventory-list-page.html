@@ -928,33 +928,66 @@
         <div class="border-t border-[#EFEFEF]"></div>
 
         <div class="space-y-1.5">
-          <label
+          <span
             class="block text-xs font-semibold text-[#171717]"
-            for="mobile-inventory-sort"
+            id="mobile-inventory-sort-label"
           >
             Сортування
-          </label>
-          <div class="relative">
-            <select
-              (change)="onSortSelectChange($any($event.target).value)"
-              [value]="currentSortValue()"
-              class="w-full h-10 pl-3 pr-9 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-base text-[#171717] outline-none appearance-none transition-colors"
-              data-mobile-inventory-sort
-              id="mobile-inventory-sort"
-            >
-              @for (opt of mobileSortOptions; track opt.value) {
-                <option [selected]="opt.value === currentSortValue()" [value]="opt.value">
-                  {{ opt.label }}
-                </option>
-              }
-            </select>
+          </span>
+          <button
+            #mobileSortTriggerBtn
+            (click)="toggleMobileSortMenu()"
+            [attr.aria-controls]="mobileSortMenuOpen() ? 'mobile-inventory-sort-listbox' : null"
+            [attr.aria-expanded]="mobileSortMenuOpen()"
+            [class]="mobileSortMenuOpen() ? 'border-[#171717]' : 'border-[#D4D4D4]'"
+            aria-haspopup="listbox"
+            aria-labelledby="mobile-inventory-sort-label"
+            class="w-full min-h-[38px] px-3 py-1.5 rounded-md bg-white border flex items-center justify-between gap-2 text-sm text-[#171717] transition-colors cursor-pointer"
+            data-mobile-inventory-sort
+            id="mobile-inventory-sort"
+            type="button"
+          >
+            <span class="truncate">{{ currentSortLabel() }}</span>
             <span
+              [class.rotate-180]="mobileSortMenuOpen()"
               aria-hidden="true"
-              class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#737373] inline-flex"
+              class="text-[#737373] inline-flex shrink-0 transition-transform duration-150"
             >
               <svg [size]="16" lucideChevronDown></svg>
             </span>
-          </div>
+          </button>
+
+          @if (mobileSortMenuOpen()) {
+            <div
+              aria-labelledby="mobile-inventory-sort-label"
+              class="mt-1.5 rounded-md bg-[#FAFAFA] py-1 space-y-0.5"
+              data-mobile-inventory-sort-listbox
+              id="mobile-inventory-sort-listbox"
+              role="listbox"
+            >
+              @for (opt of mobileSortOptions; track opt.value) {
+                @let selected = opt.value === currentSortValue();
+                <button
+                  (click)="selectMobileSort(opt.value)"
+                  [attr.aria-selected]="selected"
+                  [attr.data-mobile-sort-option]="opt.value"
+                  [class]="
+                    selected
+                      ? 'bg-[#F0F0F0] font-semibold text-[#171717]'
+                      : 'text-[#525252] hover:bg-[#F5F5F5] hover:text-[#171717]'
+                  "
+                  class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded text-sm text-left transition-colors cursor-pointer"
+                  role="option"
+                  type="button"
+                >
+                  <span class="truncate">{{ opt.label }}</span>
+                  @if (selected) {
+                    <svg [size]="15" aria-hidden="true" class="text-[#059669] shrink-0" lucideCheck></svg>
+                  }
+                </button>
+              }
+            </div>
+          }
         </div>
       </div>
 
