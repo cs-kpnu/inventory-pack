@@ -7,7 +7,7 @@
   >
     @if (errorMessage(); as error) {
       <!-- Clean Dark Camera Error Card -->
-      <div class="absolute inset-0 z-10 flex items-center justify-center pl-4 pr-16">
+      <div class="absolute inset-0 z-10 flex items-center justify-center px-6">
         <div
           class="w-full max-w-[300px] rounded-2xl bg-[#1A1D24]/95 p-5 text-center text-white shadow-2xl"
           role="alert"
@@ -122,14 +122,11 @@
           </div>
         </div>
       }
-    }
-
-    <!-- Right-Side Borderless Controls (Camera Controls + Projected Actions) -->
-    <div
-      (click)="$event.stopPropagation()"
-      class="absolute right-3 top-1/2 -translate-y-1/2 -mt-4 z-20 flex flex-col items-end gap-2.5"
-    >
-      @if (!errorMessage()) {
+      <!-- Right-Side Borderless Controls (Camera Controls + Projected Actions) -->
+      <div
+        (click)="$event.stopPropagation()"
+        class="absolute right-3 top-1/2 -translate-y-1/2 -mt-4 z-20 flex flex-col items-end gap-2.5"
+      >
         @if (showStopButton()) {
           <button
             (click)="requestStopCamera.emit()"
@@ -243,10 +240,10 @@
             </button>
           </div>
         }
-      }
 
-      <ng-content select="[scannerRightControls]" />
-    </div>
+        <ng-content select="[scannerRightControls]" />
+      </div>
+    }
   </div>
 } @else {
   <!-- Inline Camera Scanner Card (Desktop / backward-compatible default) -->

@@ -75,9 +75,34 @@ describe('InventoryScanPage', () => {
     if (originalSecureContextDescriptor) {
       Object.defineProperty(window, 'isSecureContext', originalSecureContextDescriptor);
     }
+    try {
+      window.localStorage?.removeItem('inventorypack.mobile.autoScan');
+    } catch {
+      // Ignore storage errors in test teardown
+    }
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
+
+  function mockActiveCamera(): void {
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+    const stopTrack = vi.fn();
+    const fakeStream = {
+      getTracks: () => [{ stop: stopTrack }],
+      getVideoTracks: () => [{ stop: stopTrack, getSettings: () => ({ deviceId: 'cam-1' }) }],
+    } as unknown as MediaStream;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue(fakeStream),
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { deviceId: 'cam-1', kind: 'videoinput', label: 'Back Main' },
+        ]),
+      },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+  }
 
   function mockMobileViewport(isMobile: boolean): void {
     Object.defineProperty(window, 'matchMedia', {
@@ -539,9 +564,12 @@ describe('InventoryScanPage', () => {
     expect(el.querySelector('app-inventory-export-dialog')).toBeNull();
   });
 
-  it('auto-opens fullscreen camera on mobile Open sessions, enables dark bottom nav, and pauses camera while sheets are open', () => {
+  it('auto-opens fullscreen camera on mobile Open sessions, enables dark bottom nav, and pauses camera while sheets are open', async () => {
     mockMobileViewport(true);
+    mockActiveCamera();
     const { fixture, component } = setup();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    fixture.detectChanges();
     const mobileChrome = TestBed.inject(MobileChromeService);
     const el = fixture.nativeElement as HTMLElement;
 
@@ -549,6 +577,7 @@ describe('InventoryScanPage', () => {
     expect(mobileChrome.darkBottomNav()).toBe(true);
     expect(el.querySelector('[data-mobile-open-session]')).not.toBeNull();
     expect(el.querySelector('[data-fullscreen-camera]')).not.toBeNull();
+    expect(component.mobileScanner()?.errorMessage()).toBeNull();
     expect(el.querySelector('[data-mobile-progress-pill]')?.textContent).toContain('1/4');
     expect(el.querySelector('[data-mobile-remaining-btn]')).toBeNull();
     const fullscreenCamera = el.querySelector('[data-fullscreen-camera]') as HTMLElement;
@@ -562,12 +591,20 @@ describe('InventoryScanPage', () => {
     );
     expect(autoScanBtn).not.toBeNull();
     expect(autoScanBtn?.getAttribute('aria-pressed')).toBe('true');
+    expect(el.querySelector('[data-mobile-manual-shutter]')).toBeNull();
+
+    // Right-rail Auto toggle closes lens menu, disables autoScan, and reveals manual shutter
+    component.mobileScanner()!.lensMenuOpen.set(true);
     autoScanBtn!.click();
     fixture.detectChanges();
+    expect(component.mobileScanner()!.lensMenuOpen()).toBe(false);
     expect(autoScanBtn?.getAttribute('aria-pressed')).toBe('false');
+    expect(el.querySelector('[data-mobile-manual-shutter]')).not.toBeNull();
+
     autoScanBtn!.click();
     fixture.detectChanges();
     expect(autoScanBtn?.getAttribute('aria-pressed')).toBe('true');
+    expect(el.querySelector('[data-mobile-manual-shutter]')).toBeNull();
     expect(component.anyMobileSheetOpen()).toBe(false);
 
     // Opening sheet via top progress pill defaults to Звірка and pauses scanner
@@ -621,13 +658,16 @@ describe('InventoryScanPage', () => {
   it('submits manual UA1 from mobile bottom sheet, shows floating toast, and switches to Completed view cleanly', () => {
     vi.useFakeTimers();
     mockMobileViewport(true);
+    mockActiveCamera();
     const { fixture, component, spies } = setup();
     const mobileChrome = TestBed.inject(MobileChromeService);
     const el = fixture.nativeElement as HTMLElement;
 
-    // Open Manual UA1 sheet
+    // Right-rail manual button closes lens menu and opens Manual UA1 sheet
+    component.mobileScanner()!.lensMenuOpen.set(true);
     el.querySelector<HTMLButtonElement>('[data-mobile-manual-btn]')!.click();
     fixture.detectChanges();
+    expect(component.mobileScanner()!.lensMenuOpen()).toBe(false);
     expect(el.querySelector('[data-mobile-manual-sheet]')).not.toBeNull();
     expect(component.anyMobileSheetOpen()).toBe(true);
 
@@ -1597,7 +1637,7 @@ describe('InventoryScanPage', () => {
     expect(spies.showError).not.toHaveBeenCalled();
   });
 
-  it('keeps right-rail manual and autoscan controls accessible on camera error and offers manual input when camera is stopped', async () => {
+  it('hides right-rail controls on camera error while keeping error-card and stopped-state manual input actions', async () => {
     Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false });
     const { fixture, component } = setup();
     await fixture.whenStable();
@@ -1608,20 +1648,17 @@ describe('InventoryScanPage', () => {
     expect(fullscreenCamera).not.toBeNull();
     expect(component.mobileScanner()?.errorMessage()).not.toBeNull();
 
-    const autoBtn = fullscreenCamera.querySelector<HTMLButtonElement>(
-      '[data-mobile-autoscan-toggle]',
+    expect(fullscreenCamera.querySelector('[data-mobile-autoscan-toggle]')).toBeNull();
+    expect(fullscreenCamera.querySelector('[data-mobile-manual-btn]')).toBeNull();
+
+    const errorManualBtn = Array.from(fullscreenCamera.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('Ввести код UA1 вручну'),
     );
-    const manualBtn = fullscreenCamera.querySelector<HTMLButtonElement>('[data-mobile-manual-btn]');
-    expect(autoBtn).not.toBeNull();
-    expect(manualBtn).not.toBeNull();
-
-    autoBtn!.click();
-    fixture.detectChanges();
-    expect(component.mobileScanner()?.autoScan()).toBe(false);
-
-    manualBtn!.click();
+    expect(errorManualBtn).toBeDefined();
+    errorManualBtn!.click();
     fixture.detectChanges();
     expect(component.activeMobileSheet()).toBe('manual');
+    expect(el.querySelector('[data-mobile-manual-sheet]')).not.toBeNull();
     component.closeMobileSheet();
     fixture.detectChanges();
 

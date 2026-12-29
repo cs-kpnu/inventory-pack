@@ -54,7 +54,7 @@ export class InventoryMobileSheets {
   readonly activeSheet = input<MobileScanSheet>(null);
   readonly confirmCompleteOpen = input(false);
   readonly totalScans = input(0);
-  readonly scansSheetTab = input<'scans' | 'remaining'>('scans');
+  readonly scansSheetTab = input<'scans' | 'remaining'>('remaining');
   readonly remainingTagsCount = input<number>(0);
   readonly remainingRefreshVersion = input<number>(0);
   readonly lastSyncedAt = input<Date | null>(null);

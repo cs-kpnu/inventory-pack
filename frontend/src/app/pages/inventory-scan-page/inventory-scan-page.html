@@ -133,11 +133,11 @@
                 [attr.aria-pressed]="mobileScanner.autoScan()"
                 [class]="
                   mobileScanner.autoScan()
-                    ? 'bg-emerald-600/85 border-emerald-400/50 text-white hover:bg-emerald-500/90'
-                    : 'bg-black/55 border-white/15 text-white/85 hover:bg-black/70'
+                    ? 'bg-emerald-600/90 hover:bg-emerald-500/95 text-white'
+                    : 'bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white/85'
                 "
                 [title]="mobileScanner.autoScan() ? 'Автоскан: увімкнено' : 'Автоскан: вимкнено'"
-                class="h-10 min-w-10 px-1.5 rounded-full backdrop-blur-md border flex flex-col items-center justify-center gap-0.5 active:scale-90 transition-all cursor-pointer"
+                class="h-10 min-w-10 px-1.5 rounded-full flex flex-col items-center justify-center gap-0.5 active:scale-90 transition-all cursor-pointer"
                 data-mobile-autoscan-toggle
                 type="button"
               >
@@ -151,7 +151,7 @@
               <button
                 (click)="mobileScanner.closeLensMenu(); openMobileSheet('manual')"
                 aria-label="Ввести UA1 вручну"
-                class="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md border border-white/15 hover:bg-black/70 text-white flex items-center justify-center active:scale-90 transition-all cursor-pointer"
+                class="w-10 h-10 rounded-full bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white flex items-center justify-center active:scale-90 transition-all cursor-pointer"
                 data-mobile-manual-btn
                 title="Ввести код вручну"
                 type="button"
