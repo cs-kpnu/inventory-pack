@@ -908,11 +908,10 @@ describe('InventoryScanPage', () => {
     expect(sheet).not.toBeNull();
     expect(sheet.querySelector('app-inventory-mobile-remaining-list')).not.toBeNull();
     expect(spies.getSessionItems).toHaveBeenCalledWith('session-1', {
-      status: 'partial',
       page: 1,
-      pageSize: 100,
-      sortBy: 'name',
-      sortDir: 'asc',
+      pageSize: 50,
+      sortBy: 'status',
+      sortDir: 'desc',
     });
 
     // Switch to Скани tab and back to Залишилось
@@ -1005,11 +1004,10 @@ describe('InventoryScanPage', () => {
     expect(component.mobileCompletedTab()).toBe('remaining');
     expect(completedView.querySelector('app-inventory-mobile-remaining-list')).not.toBeNull();
     expect(spies.getSessionItems).toHaveBeenCalledWith('session-1', {
-      status: 'partial',
       page: 1,
-      pageSize: 100,
-      sortBy: 'name',
-      sortDir: 'asc',
+      pageSize: 50,
+      sortBy: 'status',
+      sortDir: 'desc',
     });
     expect(completedView.querySelectorAll('[data-mobile-remaining-manual-btn]').length).toBe(0);
   });
