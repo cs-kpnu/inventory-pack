@@ -10,6 +10,7 @@ import {
   OnInit,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -157,6 +158,9 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
   );
 
   readonly polygonColors = computed(() => {
+    if (this.polygonIsForeign()) {
+      return { stroke: '#FBBF24', fill: 'rgba(251, 191, 36, 0.14)' };
+    }
     switch (this.reticleFeedback()) {
       case 'sky':
         return { stroke: '#38BDF8', fill: 'rgba(56, 189, 248, 0.14)' };
@@ -165,11 +169,8 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       case 'red':
         return { stroke: '#F87171', fill: 'rgba(248, 113, 113, 0.16)' };
       case 'emerald':
-        return { stroke: '#34D399', fill: 'rgba(16, 185, 129, 0.14)' };
       default:
-        return this.polygonIsForeign()
-          ? { stroke: '#FBBF24', fill: 'rgba(251, 191, 36, 0.14)' }
-          : { stroke: '#34D399', fill: 'rgba(16, 185, 129, 0.14)' };
+        return { stroke: '#34D399', fill: 'rgba(16, 185, 129, 0.14)' };
     }
   });
 
@@ -199,8 +200,11 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
         this.lensMenuOpen.set(false);
         this.detectedPayload.set(null);
         this.foreignQrDetected.set(false);
+        this.clearDetectTimer();
         this.clearDetectedPolygon();
         this.resetTorchOnPause();
+      } else {
+        untracked(() => this.scheduleNextDetect());
       }
     });
 
@@ -315,10 +319,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     this.startGeneration++;
     this.torchGeneration++;
 
-    if (this.detectTimerId !== null) {
-      clearTimeout(this.detectTimerId);
-      this.detectTimerId = null;
-    }
+    this.clearDetectTimer();
 
     this.disconnectResizeObserver();
     this.clearDetectedPolygon();
@@ -546,6 +547,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
 
   private updateDetectedPolygon(quad: QrQuad | null, isForeign: boolean): void {
     if (!quad) {
+      this.clearDetectedPolygon();
       return;
     }
 
@@ -800,24 +802,33 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     this.detectorEngine.set('jsqr');
   }
 
+  private clearDetectTimer(): void {
+    if (this.detectTimerId !== null) {
+      clearTimeout(this.detectTimerId);
+      this.detectTimerId = null;
+    }
+  }
+
   private scheduleNextDetect(): void {
-    if (this.destroyed || !this.cameraActive()) {
+    if (this.destroyed || !this.cameraActive() || this.paused() || this.detectTimerId !== null) {
       return;
     }
 
     const intervalMs = this.nativeDetector ? NATIVE_DETECT_INTERVAL_MS : JSQR_DETECT_INTERVAL_MS;
     this.detectTimerId = setTimeout(() => {
+      this.detectTimerId = null;
       void this.runDetectionStep();
     }, intervalMs);
   }
 
   private async runDetectionStep(): Promise<void> {
-    if (this.destroyed || !this.cameraActive()) {
+    if (this.destroyed || !this.cameraActive() || this.paused()) {
       return;
     }
 
+    const generation = this.startGeneration;
     try {
-      if (this.paused() || (typeof document !== 'undefined' && document.hidden)) {
+      if (typeof document !== 'undefined' && document.hidden) {
         return;
       }
 
@@ -827,11 +838,16 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       }
 
       const decoded = await this.decodeFrame(video);
+      if (this.destroyed || !this.cameraActive() || this.paused() || generation !== this.startGeneration) {
+        return;
+      }
       this.handleDecodedValue(decoded?.rawValue ?? null, Date.now(), decoded?.quad ?? null);
     } catch {
       // Ignore transient frame decode errors and continue loop
     } finally {
-      this.scheduleNextDetect();
+      if (!this.destroyed && this.cameraActive() && !this.paused() && generation === this.startGeneration) {
+        this.scheduleNextDetect();
+      }
     }
   }
 
