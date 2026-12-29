@@ -23,7 +23,6 @@ import {
   LucideCircleCheck,
   LucideEllipsis,
   LucideKeyboard,
-  LucideListChecks,
   LucideQrCode,
   LucideRotateCw,
   LucideTriangleAlert,
@@ -86,7 +85,6 @@ export type { MobileScanSheet, ScanFeedbackBanner };
     LucideChevronDown,
     LucideEllipsis,
     LucideKeyboard,
-    LucideListChecks,
     LucideRotateCw,
     LucideCircleCheck,
     LucideTriangleAlert,
@@ -134,7 +132,7 @@ export class InventoryScanPage {
   readonly cameraOpen = signal(false);
 
   readonly activeMobileSheet = signal<MobileScanSheet>(null);
-  readonly mobileScansSheetTab = signal<'scans' | 'remaining'>('scans');
+  readonly mobileScansSheetTab = signal<'scans' | 'remaining'>('remaining');
   readonly mobileCompletedTab = signal<'scans' | 'remaining'>('remaining');
   readonly mobileRemainingRefreshVersion = signal<number>(0);
   readonly mobileCameraStopped = signal(false);
@@ -263,7 +261,7 @@ export class InventoryScanPage {
       this.reopenDialogOpen.set(false);
       this.exportSession.set(null);
       this.activeMobileSheet.set(null);
-      this.mobileScansSheetTab.set('scans');
+      this.mobileScansSheetTab.set('remaining');
       this.mobileCompletedTab.set('remaining');
       this.mobileCameraStopped.set(false);
       this.pollError.set(null);

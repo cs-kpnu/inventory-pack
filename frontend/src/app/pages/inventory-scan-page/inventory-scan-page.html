@@ -85,15 +85,26 @@
               <p class="mt-1.5 text-xs text-white/65 leading-relaxed">
                 Ви залишаєтесь у сесії — лічильники оновлюються автоматично кожні 3 с.
               </p>
-              <button
-                (click)="resumeMobileCamera()"
-                class="mt-4 w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-white text-[#202124] text-xs font-semibold cursor-pointer active:scale-[0.98] transition-transform"
-                data-mobile-resume-camera-btn
-                type="button"
-              >
-                <svg [size]="15" lucideCamera></svg>
-                <span>Увімкнути камеру</span>
-              </button>
+              <div class="mt-4 flex flex-col gap-2">
+                <button
+                  (click)="resumeMobileCamera()"
+                  class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-white text-[#202124] text-xs font-semibold cursor-pointer active:scale-[0.98] transition-transform"
+                  data-mobile-resume-camera-btn
+                  type="button"
+                >
+                  <svg [size]="15" lucideCamera></svg>
+                  <span>Увімкнути камеру</span>
+                </button>
+                <button
+                  (click)="openMobileSheet('manual')"
+                  class="w-full inline-flex items-center justify-center gap-2 py-2 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-medium cursor-pointer transition-colors"
+                  data-mobile-stopped-manual-btn
+                  type="button"
+                >
+                  <svg [size]="15" lucideKeyboard></svg>
+                  <span>Ввести код UA1 вручну</span>
+                </button>
+              </div>
             </div>
           </div>
         } @else {
@@ -110,7 +121,45 @@
             [showStopButton]="true"
             mode="fullscreen"
             persistAutoScanKey="inventorypack.mobile.autoScan"
-          />
+          >
+            <div class="flex flex-col items-end gap-2.5" scannerRightControls>
+              <button
+                (click)="mobileScanner.closeLensMenu(); mobileScanner.toggleAutoScan()"
+                [attr.aria-label]="
+                  mobileScanner.autoScan()
+                    ? 'Автосканування увімкнено. Натисніть для ручного режиму'
+                    : 'Автосканування вимкнено. Натисніть для авторежиму'
+                "
+                [attr.aria-pressed]="mobileScanner.autoScan()"
+                [class]="
+                  mobileScanner.autoScan()
+                    ? 'bg-emerald-600/85 border-emerald-400/50 text-white hover:bg-emerald-500/90'
+                    : 'bg-black/55 border-white/15 text-white/85 hover:bg-black/70'
+                "
+                [title]="mobileScanner.autoScan() ? 'Автоскан: увімкнено' : 'Автоскан: вимкнено'"
+                class="h-10 min-w-10 px-1.5 rounded-full backdrop-blur-md border flex flex-col items-center justify-center gap-0.5 active:scale-90 transition-all cursor-pointer"
+                data-mobile-autoscan-toggle
+                type="button"
+              >
+                <span
+                  [class]="mobileScanner.autoScan() ? 'bg-white animate-pulse' : 'bg-white/45'"
+                  class="w-1.5 h-1.5 rounded-full shrink-0"
+                ></span>
+                <span class="text-[9px] font-bold leading-none tracking-tight">Авто</span>
+              </button>
+
+              <button
+                (click)="mobileScanner.closeLensMenu(); openMobileSheet('manual')"
+                aria-label="Ввести UA1 вручну"
+                class="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md border border-white/15 hover:bg-black/70 text-white flex items-center justify-center active:scale-90 transition-all cursor-pointer"
+                data-mobile-manual-btn
+                title="Ввести код вручну"
+                type="button"
+              >
+                <svg [size]="18" lucideKeyboard></svg>
+              </button>
+            </div>
+          </app-qr-camera-scanner>
         }
 
         <!-- Top Floating Scrim HUD -->
@@ -150,11 +199,11 @@
             </button>
           </div>
 
-          <!-- Top Floating Progress Pill (ONLY entry point to Scans sheet) -->
+          <!-- Top Floating Progress Pill (opens Reconciliation / Scans sheet) -->
           <div class="mt-2.5 flex flex-col items-center gap-1.5">
             <button
-              (click)="openMobileScansTab('scans')"
-              aria-label="Відкрити стрічку сканів"
+              (click)="openMobileScansTab('remaining')"
+              aria-label="Відкрити звірку та стрічку сканів"
               class="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#14161A]/82 hover:bg-[#14161A]/92 text-white text-[11px] active:scale-95 transition-transform cursor-pointer"
               data-mobile-progress-pill
               type="button"
@@ -220,9 +269,9 @@
           </div>
         </div>
 
-        <!-- Bottom Floating Zone: Scan Toast + Manual Shutter + Clean 2-Pill Dock -->
+        <!-- Bottom Floating Zone: Scan Toast + Manual Shutter -->
         <div
-          class="pointer-events-none absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent pt-8 pb-3 px-3 space-y-2.5"
+          class="pointer-events-none absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/80 via-black/35 to-transparent pt-8 pb-3 px-3 space-y-2.5"
         >
           <!-- Non-Blocking Floating Scan Outcome Toast (auto-dismisses after 5s) -->
           @if (mobileToastVisible() && lastFeedback(); as feedback) {
@@ -263,75 +312,6 @@
               </button>
             }
           }
-
-          <!-- Clean 3-Pill Borderless Bottom Dock -->
-          <div class="pointer-events-auto flex items-center gap-1.5">
-            <button
-              (click)="openMobileScansTab('remaining')"
-              [class]="
-                remainingTagsCount() === 0 && current.registeredInScopeAssets > 0
-                  ? 'bg-emerald-950/90 hover:bg-emerald-900/95 text-emerald-100'
-                  : 'bg-[#14161A]/82 hover:bg-[#14161A]/92 text-white'
-              "
-              class="flex-1 min-w-0 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full text-xs font-semibold active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
-              data-mobile-remaining-btn
-              type="button"
-            >
-              <svg
-                [class]="
-                  remainingTagsCount() === 0 && current.registeredInScopeAssets > 0
-                    ? 'text-emerald-300'
-                    : 'text-white/80'
-                "
-                [size]="16"
-                class="shrink-0"
-                lucideListChecks
-              ></svg>
-              @if (remainingTagsCount() === 0 && current.registeredInScopeAssets > 0) {
-                <span class="truncate">Усе знайдено</span>
-              } @else {
-                <span class="truncate">Залишилось</span>
-                <span
-                  class="font-mono text-[11px] tabular-nums px-1.5 py-0.5 rounded-full bg-white/15 shrink-0"
-                >
-                  {{ remainingTagsCount() }}
-                </span>
-              }
-            </button>
-
-            <button
-              (click)="openMobileSheet('manual')"
-              aria-label="Ввести UA1 вручну"
-              class="shrink-0 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full bg-[#14161A]/82 hover:bg-[#14161A]/92 text-white text-xs font-semibold active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
-              data-mobile-manual-btn
-              title="Ввести UA1 вручну"
-              type="button"
-            >
-              <svg [size]="16" class="text-white/80 shrink-0" lucideKeyboard></svg>
-              <span>Вручну</span>
-            </button>
-
-            @if (!mobileCameraStopped() && mobileScanner(); as scanner) {
-              <button
-                (click)="scanner.toggleAutoScan()"
-                [attr.aria-pressed]="scanner.autoScan()"
-                [class]="
-                  scanner.autoScan()
-                    ? 'bg-emerald-600/95 text-white'
-                    : 'bg-white text-[#202124]'
-                "
-                class="shrink-0 flex items-center gap-1.5 py-2.5 px-3 rounded-full text-xs font-semibold active:scale-95 transition-transform cursor-pointer"
-                data-mobile-autoscan-toggle
-                type="button"
-              >
-                <span
-                  [class]="scanner.autoScan() ? 'bg-white animate-pulse' : 'bg-[#667085]'"
-                  class="w-1.5 h-1.5 rounded-full shrink-0"
-                ></span>
-                <span>{{ scanner.autoScan() ? 'Авто' : 'Ручн.' }}</span>
-              </button>
-            }
-          </div>
         </div>
       </div>
     } @else {
