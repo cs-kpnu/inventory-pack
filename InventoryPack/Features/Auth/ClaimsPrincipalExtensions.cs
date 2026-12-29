@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using InventoryPack.Data.Entities;
 
 namespace InventoryPack.Features.Auth;
 
@@ -20,4 +21,7 @@ public static class ClaimsPrincipalExtensions
         return principal.GetUserId()
             ?? throw new InvalidOperationException("Authenticated user ID claim is missing or invalid.");
     }
+
+    public static bool IsAdmin(this ClaimsPrincipal user) =>
+        user.IsInRole(nameof(UserRole.Admin));
 }

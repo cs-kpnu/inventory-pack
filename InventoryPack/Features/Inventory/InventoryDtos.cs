@@ -44,7 +44,8 @@ public record InventoryScanItemDto(
     string Outcome,
     string ScannedByName,
     DateTime ScannedAt,
-    string? Subaccount = null
+    string? Subaccount = null,
+    Guid ScannedByUserId = default
 );
 
 public record InventorySessionDetailDto(
@@ -145,7 +146,9 @@ public record InventoryItemTagDto(
     string Payload,
     bool IsScanned,
     string? ScannedByName,
-    DateTime? ScannedAt
+    DateTime? ScannedAt,
+    Guid? ScanId = null,
+    Guid? ScannedByUserId = null
 );
 
 public record InventoryItemCodeTagsDto(
@@ -173,7 +176,8 @@ public record InventoryScanFeedItemDto(
     string? Subaccount,
     string Outcome,
     string ScannedByName,
-    DateTime ScannedAt
+    DateTime ScannedAt,
+    Guid ScannedByUserId = default
 );
 
 public record InventoryScanOutcomeCountsDto(

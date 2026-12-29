@@ -61,6 +61,7 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
                 Code = scan.Asset.CodeGroup.Code,
                 scan.Asset.RegisteredForMvo,
                 scan.Asset.RegisteredFromLedgerEntryId,
+                scan.ScannedByUserId,
                 ScannedByDisplayName = scan.ScannedByUser.DisplayName,
                 ScannedByEmail = scan.ScannedByUser.Email,
                 scan.ScannedAt
@@ -120,7 +121,8 @@ public sealed class GetInventorySessionHandler(AppDbContext db)
                 outcome.ToString(),
                 InventoryScopeEvaluator.FormatUserName(scan.ScannedByDisplayName, scan.ScannedByEmail),
                 InventoryScopeEvaluator.SpecifyUtc(scan.ScannedAt),
-                subaccount));
+                subaccount,
+                scan.ScannedByUserId));
         }
 
         return new InventorySessionDetailDto(

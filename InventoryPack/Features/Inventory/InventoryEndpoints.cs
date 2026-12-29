@@ -1,6 +1,7 @@
 using InventoryPack.Features.Auth;
 using InventoryPack.Features.Inventory.Handlers;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace InventoryPack.Features.Inventory;
 
@@ -10,6 +11,7 @@ public static class InventoryEndpoints
 
     public static IServiceCollection AddInventoryFeature(this IServiceCollection services)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<CreateInventorySessionHandler>();
         services.AddScoped<GetInventorySessionsHandler>();
         services.AddScoped<GetInventorySessionHandler>();
@@ -19,6 +21,7 @@ public static class InventoryEndpoints
         services.AddScoped<CompleteInventorySessionHandler>();
         services.AddScoped<ReopenInventorySessionHandler>();
         services.AddScoped<RecordInventoryScanHandler>();
+        services.AddScoped<DeleteInventoryScanHandler>();
         return services;
     }
 
@@ -48,6 +51,9 @@ public static class InventoryEndpoints
 
         group.MapPost("/{id:guid}/scans", RecordScanAsync)
             .WithSummary("Record a QR tag scan for an open inventory session");
+
+        group.MapDelete("/{sessionId:guid}/scans/{scanId:guid}", DeleteScanAsync)
+            .WithSummary("Cancel a recorded scan in an open inventory session");
 
         group.MapPatch("/{id:guid}/complete", CompleteSessionAsync)
             .WithSummary("Mark an inventory session as completed");
@@ -290,6 +296,31 @@ public static class InventoryEndpoints
             RecordInventoryScanResult.NotFound notFound => Results.NotFound(
                 new { error = notFound.Message }),
             RecordInventoryScanResult.Conflict conflict => Results.Conflict(
+                new { error = conflict.Message }),
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
+        };
+    }
+
+    private static async Task<IResult> DeleteScanAsync(
+        Guid sessionId,
+        Guid scanId,
+        DeleteInventoryScanHandler handler,
+        HttpContext httpContext,
+        CancellationToken ct)
+    {
+        var currentUserId = httpContext.User.GetRequiredUserId();
+        var isAdmin = httpContext.User.IsAdmin();
+        var result = await handler.HandleAsync(sessionId, scanId, currentUserId, isAdmin, ct);
+
+        return result switch
+        {
+            DeleteInventoryScanResult.Deleted deleted => Results.Ok(deleted.Session),
+            DeleteInventoryScanResult.NotFound notFound => Results.NotFound(
+                new { error = notFound.Message }),
+            DeleteInventoryScanResult.Forbidden forbidden => Results.Json(
+                new { error = forbidden.Message },
+                statusCode: StatusCodes.Status403Forbidden),
+            DeleteInventoryScanResult.Conflict conflict => Results.Conflict(
                 new { error = conflict.Message }),
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
         };

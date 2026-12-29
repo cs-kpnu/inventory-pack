@@ -96,7 +96,9 @@ public sealed class GetInventoryItemTagsHandler(AppDbContext db)
                                 ScannedByName: InventoryScopeEvaluator.FormatUserName(
                                     scan.ScannedByDisplayName,
                                     scan.ScannedByEmail),
-                                ScannedAt: InventoryScopeEvaluator.SpecifyUtc(scan.ScannedAt));
+                                ScannedAt: InventoryScopeEvaluator.SpecifyUtc(scan.ScannedAt),
+                                ScanId: scan.ScanId,
+                                ScannedByUserId: scan.ScannedByUserId);
                         }
 
                         return new InventoryItemTagDto(
@@ -104,7 +106,9 @@ public sealed class GetInventoryItemTagsHandler(AppDbContext db)
                             TagPayloadFormatter.Format(asset.AssetId),
                             IsScanned: false,
                             ScannedByName: null,
-                            ScannedAt: null);
+                            ScannedAt: null,
+                            ScanId: null,
+                            ScannedByUserId: null);
                     })
                     .ToList();
 
@@ -166,7 +170,9 @@ public sealed class GetInventoryItemTagsHandler(AppDbContext db)
             .AsNoTracking()
             .Where(scan => scan.SessionId == sessionId && assetIds.Contains(scan.AssetId))
             .Select(scan => new AssetScanProjection(
+                scan.Id,
                 scan.AssetId,
+                scan.ScannedByUserId,
                 scan.ScannedByUser.DisplayName,
                 scan.ScannedByUser.Email,
                 scan.ScannedAt));
@@ -184,7 +190,9 @@ public sealed class GetInventoryItemTagsHandler(AppDbContext db)
     );
 
     internal sealed record AssetScanProjection(
+        Guid ScanId,
         Guid AssetId,
+        Guid ScannedByUserId,
         string? ScannedByDisplayName,
         string? ScannedByEmail,
         DateTime ScannedAt
