@@ -56,70 +56,58 @@
         </div>
       }
 
-      <!-- Responsive Corner-Bracket Targeting Reticle + Inline Status Chip -->
+      <!-- Dynamic QR Corner Polygon Overlay + Inline Status Chip -->
       @if (cameraActive()) {
-        <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pb-14">
-          <div
-            [class]="reticleGlowClass()"
-            class="relative w-[min(54vw,208px)] h-[min(54vw,208px)] rounded-2xl transition-colors duration-150"
+        @if (detectedPolygon(); as poly) {
+          <svg
+            [attr.viewBox]="poly.viewBox"
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-0 w-full h-full"
+            data-qr-dynamic-overlay
+            preserveAspectRatio="none"
           >
-            <span
-              [class]="reticleBorderClass()"
-              class="absolute top-0 left-0 w-7 h-7 border-t-[3px] border-l-[3px] rounded-tl-xl transition-colors"
-            ></span>
-            <span
-              [class]="reticleBorderClass()"
-              class="absolute top-0 right-0 w-7 h-7 border-t-[3px] border-r-[3px] rounded-tr-xl transition-colors"
-            ></span>
-            <span
-              [class]="reticleBorderClass()"
-              class="absolute bottom-0 left-0 w-7 h-7 border-b-[3px] border-l-[3px] rounded-bl-xl transition-colors"
-            ></span>
-            <span
-              [class]="reticleBorderClass()"
-              class="absolute bottom-0 right-0 w-7 h-7 border-b-[3px] border-r-[3px] rounded-br-xl transition-colors"
-            ></span>
+            <polygon
+              [attr.fill]="polygonColors().fill"
+              [attr.points]="poly.points"
+              [attr.stroke]="polygonColors().stroke"
+              data-qr-polygon
+              stroke-linejoin="round"
+              stroke-width="3"
+            />
+          </svg>
+        }
 
-            @if (!paused() && !starting()) {
-              <div
-                class="absolute inset-x-3 top-2 h-[2px] rounded-full bg-gradient-to-r from-transparent via-emerald-400/80 to-transparent animate-scan-sweep"
-              ></div>
-            }
-          </div>
-
-          <!-- Inline Viewfinder Status Chip -->
-          <div class="mt-3 h-7 flex items-center justify-center px-4">
-            @if (lensToast(); as lensLabel) {
-              <div
-                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#14161A]/85 text-white text-[11px] font-medium animate-fade-in"
-              >
-                <svg [size]="12" class="text-white/80 shrink-0" lucideSwitchCamera></svg>
-                <span class="truncate max-w-[240px]">{{ lensLabel }}</span>
-              </div>
-            } @else if (foreignQrDetected()) {
-              <div
-                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950/95 text-amber-100 text-[11px] font-medium animate-fade-in"
-              >
-                <svg [size]="14" class="text-amber-400 shrink-0" lucideTriangleAlert></svg>
-                <span>Сторонній QR-код (не UA1)</span>
-              </div>
-            } @else if (detectedPayload(); as payload) {
-              <div
-                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/95 text-emerald-100 font-mono text-[11px] animate-fade-in max-w-[290px]"
-              >
-                <svg [size]="14" class="text-emerald-400 shrink-0" lucideQrCode></svg>
-                <span class="truncate">{{ payload }}</span>
-              </div>
-            } @else {
-              <span class="px-3 py-1 rounded-full bg-[#14161A]/70 text-white/85 text-[11px]">
-                {{
-                  autoScan()
-                    ? 'Наведіть на QR-мітку UA1…'
-                    : 'Ручний режим · наведіть і натисніть «Зафіксувати»'
-                }}
-              </span>
-            }
-          </div>
+        <div class="pointer-events-none absolute inset-x-0 top-[62%] flex justify-center px-4">
+          @if (lensToast(); as lensLabel) {
+            <div
+              class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#14161A]/85 text-white text-[11px] font-medium animate-fade-in"
+            >
+              <svg [size]="12" class="text-white/80 shrink-0" lucideSwitchCamera></svg>
+              <span class="truncate max-w-[240px]">{{ lensLabel }}</span>
+            </div>
+          } @else if (foreignQrDetected()) {
+            <div
+              class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950/95 text-amber-100 text-[11px] font-medium animate-fade-in"
+            >
+              <svg [size]="14" class="text-amber-400 shrink-0" lucideTriangleAlert></svg>
+              <span>Сторонній QR-код (не UA1)</span>
+            </div>
+          } @else if (detectedPayload(); as payload) {
+            <div
+              class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/95 text-emerald-100 font-mono text-[11px] animate-fade-in max-w-[290px]"
+            >
+              <svg [size]="14" class="text-emerald-400 shrink-0" lucideQrCode></svg>
+              <span class="truncate">{{ payload }}</span>
+            </div>
+          } @else {
+            <span class="px-3 py-1 rounded-full bg-[#14161A]/70 text-white/85 text-[11px]">
+              {{
+                autoScan()
+                  ? 'Наведіть на QR-мітку UA1…'
+                  : 'Ручний режим · наведіть і натисніть «Зафіксувати»'
+              }}
+            </span>
+          }
         </div>
       }
       <!-- Right-Side Borderless Controls (Camera Controls + Projected Actions) -->
@@ -360,18 +348,26 @@
           </div>
         }
 
-        <!-- Viewfinder Targeting Frame -->
+        <!-- Dynamic QR Corner Polygon Overlay -->
         @if (cameraActive()) {
-          <div class="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-            <div
-              [class]="
-                detectedPayload()
-                  ? 'border-emerald-400 ring-2 ring-emerald-400/35 bg-emerald-400/5'
-                  : 'border-white/70'
-              "
-              class="w-44 h-44 sm:w-48 sm:h-48 rounded-lg border-2 transition-all duration-150"
-            ></div>
-          </div>
+          @if (detectedPolygon(); as poly) {
+            <svg
+              [attr.viewBox]="poly.viewBox"
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 w-full h-full"
+              data-qr-dynamic-overlay
+              preserveAspectRatio="none"
+            >
+              <polygon
+                [attr.fill]="polygonColors().fill"
+                [attr.points]="poly.points"
+                [attr.stroke]="polygonColors().stroke"
+                data-qr-polygon
+                stroke-linejoin="round"
+                stroke-width="3"
+              />
+            </svg>
+          }
 
           <!-- Status Chip Overlay -->
           <div class="pointer-events-none absolute bottom-2.5 inset-x-3 flex justify-center">
