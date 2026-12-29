@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using InventoryPack.Data;
 using InventoryPack.Data.Entities;
+using InventoryPack.Features.Assets.Import;
 using InventoryPack.Features.RejectedRows;
 using InventoryPack.Features.RejectedRows.Handlers;
 using Microsoft.AspNetCore.Authentication;
@@ -260,6 +261,235 @@ public sealed class GetConflictingCodeGroupsHandlerTests
         Assert.Empty(none.Groups);
         Assert.Equal(0, none.TotalGroupCount);
         Assert.Equal(0, none.TotalConflictingRowCount);
+    }
+
+    [Fact]
+    public async Task NormalizesDistinctNamesAcrossWhitespaceUnicodeAndTrailingPunctuation()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var issue = new RejectionIssue { Reason = RejectionReason.ConflictingNamesForCode, Code = "10140055" };
+        db.RejectionIssues.Add(issue);
+
+        // Visually equivalent variants differing by NBSP, narrow no-break space, multiple spaces, tab, NFD vs NFC, and trailing punctuation
+        var row1 = new RejectedRow
+        {
+            RowNumber = 1,
+            RawText = "Стіл письмовий (10140055)",
+            ParsedName = "Стіл письмовий",
+            ParsedCodeCount = 1,
+            Mvo = "Іванчук М.І.",
+            Subaccount = "1014"
+        };
+        var row2 = new RejectedRow
+        {
+            RowNumber = 2,
+            RawText = "Стіл\u00A0письмовии\u0306.,  \u202F (10140055)",
+            ParsedName = "  Стіл\u00A0\tписьмовии\u0306.,- \u202F ",
+            ParsedCodeCount = 1,
+            Mvo = "Косінов С.В.",
+            Subaccount = "1014"
+        };
+        var row3 = new RejectedRow
+        {
+            RowNumber = 3,
+            RawText = "Стіл   кутовий (10140055)",
+            ParsedName = "Стіл кутовий;",
+            ParsedCodeCount = 1,
+            Mvo = "Петренко О.В.",
+            Subaccount = "1014"
+        };
+        var row4 = new RejectedRow
+        {
+            RowNumber = 4,
+            RawText = "Стіл кутовий (10140055)",
+            ParsedName = "стіл\u00A0кутовий:",
+            ParsedCodeCount = 1,
+            Mvo = "Петренко О.В.",
+            Subaccount = "1014"
+        };
+        var row5 = new RejectedRow
+        {
+            RowNumber = 5,
+            RawText = "Стіл\nкутовий (10140055)",
+            ParsedName = "Стіл\n  кутовий",
+            ParsedCodeCount = 1,
+            Mvo = "Петренко О.В.",
+            Subaccount = "1014"
+        };
+
+        db.RejectedRows.AddRange(row1, row2, row3, row4, row5);
+        await db.SaveChangesAsync();
+
+        db.RejectedRowIssues.AddRange(
+            new RejectedRowIssue { RejectedRowId = row1.Id, RejectionIssueId = issue.Id },
+            new RejectedRowIssue { RejectedRowId = row2.Id, RejectionIssueId = issue.Id },
+            new RejectedRowIssue { RejectedRowId = row3.Id, RejectionIssueId = issue.Id },
+            new RejectedRowIssue { RejectedRowId = row4.Id, RejectionIssueId = issue.Id },
+            new RejectedRowIssue { RejectedRowId = row5.Id, RejectionIssueId = issue.Id });
+        await db.SaveChangesAsync();
+
+        var handler = new GetConflictingCodeGroupsHandler(db);
+        var response = await handler.HandleAsync(new ConflictingCodeGroupsQuery());
+
+        var group = Assert.Single(response.Groups);
+        Assert.Equal("10140055", group.Code);
+        Assert.Equal(5, group.Rows.Count);
+        Assert.Equal(2, group.DistinctNameCount);
+        Assert.Equal(["Стіл письмовий", "Стіл кутовий;"], group.DistinctNames);
+    }
+
+    [Fact]
+    public async Task PreservesPunctuationOnlyDistinctNamesWithoutDroppingThem()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var issue = new RejectionIssue { Reason = RejectionReason.ConflictingNamesForCode, Code = "10140077" };
+        db.RejectionIssues.Add(issue);
+
+        var row1 = new RejectedRow
+        {
+            RowNumber = 1,
+            RawText = "---",
+            ParsedName = "---",
+            ParsedCodeCount = 1,
+            Mvo = "Іванчук М.І.",
+            Subaccount = "1014"
+        };
+        var row2 = new RejectedRow
+        {
+            RowNumber = 2,
+            RawText = "--- ",
+            ParsedName = " --- ",
+            ParsedCodeCount = 1,
+            Mvo = "Косінов С.В.",
+            Subaccount = "1014"
+        };
+        var row3 = new RejectedRow
+        {
+            RowNumber = 3,
+            RawText = "...",
+            ParsedName = "...",
+            ParsedCodeCount = 1,
+            Mvo = "Петренко О.В.",
+            Subaccount = "1014"
+        };
+        var row4 = new RejectedRow
+        {
+            RowNumber = 4,
+            RawText = "Шафа",
+            ParsedName = "Шафа",
+            ParsedCodeCount = 1,
+            Mvo = "Петренко О.В.",
+            Subaccount = "1014"
+        };
+
+        db.RejectedRows.AddRange(row1, row2, row3, row4);
+        await db.SaveChangesAsync();
+
+        db.RejectedRowIssues.AddRange(
+            new RejectedRowIssue { RejectedRowId = row1.Id, RejectionIssueId = issue.Id },
+            new RejectedRowIssue { RejectedRowId = row2.Id, RejectionIssueId = issue.Id },
+            new RejectedRowIssue { RejectedRowId = row3.Id, RejectionIssueId = issue.Id },
+            new RejectedRowIssue { RejectedRowId = row4.Id, RejectionIssueId = issue.Id });
+        await db.SaveChangesAsync();
+
+        var handler = new GetConflictingCodeGroupsHandler(db);
+        var response = await handler.HandleAsync(new ConflictingCodeGroupsQuery());
+
+        var group = Assert.Single(response.Groups);
+        Assert.Equal(3, group.DistinctNameCount);
+        Assert.Equal(["---", "...", "Шафа"], group.DistinctNames);
+    }
+
+    [Fact]
+    public async Task NormalizesThreeRowGroupWithTwoVisuallyIdenticalNames_AndMatchesValidatorBehavior()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+        var db = fixture.Db;
+
+        var issue = new RejectionIssue { Reason = RejectionReason.ConflictingNamesForCode, Code = "10140088" };
+        db.RejectionIssues.Add(issue);
+
+        var row1 = new RejectedRow
+        {
+            RowNumber = 10,
+            RawText = "Гараж  капітальнии\u0306 (10140088)",
+            ParsedName = "Гараж\u00A0\u00A0капітальнии\u0306",
+            ParsedCodeCount = 1,
+            Mvo = "Іванчук М.І.",
+            Subaccount = "1014"
+        };
+        var row2 = new RejectedRow
+        {
+            RowNumber = 20,
+            RawText = "Гараж капітальний (10140088)",
+            ParsedName = "Гараж капітальний",
+            ParsedCodeCount = 1,
+            Mvo = "Косінов С.В.",
+            Subaccount = "1014"
+        };
+        var row3 = new RejectedRow
+        {
+            RowNumber = 30,
+            RawText = "Склад металевий (10140088)",
+            ParsedName = "Склад металевий",
+            ParsedCodeCount = 1,
+            Mvo = "Петренко О.В.",
+            Subaccount = "1014"
+        };
+
+        db.RejectedRows.AddRange(row1, row2, row3);
+        await db.SaveChangesAsync();
+
+        db.RejectedRowIssues.AddRange(
+            new RejectedRowIssue { RejectedRowId = row1.Id, RejectionIssueId = issue.Id },
+            new RejectedRowIssue { RejectedRowId = row2.Id, RejectionIssueId = issue.Id },
+            new RejectedRowIssue { RejectedRowId = row3.Id, RejectionIssueId = issue.Id });
+        await db.SaveChangesAsync();
+
+        var handler = new GetConflictingCodeGroupsHandler(db);
+        var response = await handler.HandleAsync(new ConflictingCodeGroupsQuery());
+
+        var group = Assert.Single(response.Groups);
+        Assert.Equal(2, group.DistinctNameCount);
+        Assert.Equal(2, group.DistinctNames.Count);
+        Assert.Equal("Склад металевий", group.DistinctNames[1]);
+        Assert.Equal(row1.ParsedName, group.DistinctNames[0]);
+
+        // AssetImportValidator uses the exact same normalizer:
+        // NBSP, narrow no-break space, multiple spaces, tabs, NFD vs NFC, and trailing punctuation do NOT trigger a conflict
+        var nonConflicting = AssetImportValidator.Validate([
+            new ParsedAssetRow(1, "row1", "Гараж\u00A0\u202Fкапітальнии\u0306.", ["10140088"], "Іванчук М.І.", "1014", 1m),
+            new ParsedAssetRow(2, "row2", "  Гараж\t  капітальний,- ", ["10140088"], "Косінов С.В.", "1014", 1m)
+        ]);
+        Assert.Equal(2, nonConflicting.ValidatedRows.Count);
+        Assert.Empty(nonConflicting.RejectedRows);
+
+        // Truly different names still trigger ConflictingNamesForCode
+        var conflicting = AssetImportValidator.Validate([
+            new ParsedAssetRow(1, "row1", "Гараж капітальний", ["10140088"], "Іванчук М.І.", "1014", 1m),
+            new ParsedAssetRow(2, "row2", "Склад металевий", ["10140088"], "Косінов С.В.", "1014", 1m)
+        ]);
+        Assert.Empty(conflicting.ValidatedRows);
+        Assert.Equal(2, conflicting.RejectedRows.Count);
+    }
+
+    [Fact]
+    public void AssetNameNormalizer_HandlesWhitespaceUnicodeAndTrailingPunctuation()
+    {
+        Assert.Equal(string.Empty, AssetNameNormalizer.NormalizeForComparison(null));
+        Assert.Equal(string.Empty, AssetNameNormalizer.NormalizeForComparison("   \u00A0\t "));
+
+        var expected = "стіл письмовий";
+        Assert.Equal(expected, AssetNameNormalizer.NormalizeForComparison("Стіл письмовий"));
+        Assert.Equal(expected, AssetNameNormalizer.NormalizeForComparison("  Стіл\u00A0\u202F\t  письмовий  "));
+        Assert.Equal(expected, AssetNameNormalizer.NormalizeForComparison("Стіл письмовии\u0306"));
+        Assert.Equal(expected, AssetNameNormalizer.NormalizeForComparison("Стіл письмовий.,;:- "));
+        Assert.Equal(expected, AssetNameNormalizer.NormalizeForComparison("СТІЛ\r\nписьмовии\u0306 ."));
+        Assert.Equal("стіл для їдальні", AssetNameNormalizer.NormalizeForComparison("Стіл для \u0456\u0308дальні"));
     }
 
     private static async Task SeedConflictScenarioAsync(AppDbContext db)

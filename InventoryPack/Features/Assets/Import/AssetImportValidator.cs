@@ -1,13 +1,10 @@
-using System.Text.RegularExpressions;
+using InventoryPack.Data;
 using InventoryPack.Data.Entities;
 
 namespace InventoryPack.Features.Assets.Import;
 
-public static partial class AssetImportValidator
+public static class AssetImportValidator
 {
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex WhitespaceRegex();
-
     public static ImportResult Validate(IEnumerable<ParsedAssetRow> rows)
     {
         var candidates = new List<ParsedAssetRow>();
@@ -76,12 +73,8 @@ public static partial class AssetImportValidator
         );
     }
 
-    private static string NormalizeName(string? name)
-    {
-        return string.IsNullOrWhiteSpace(name)
-            ? string.Empty
-            : WhitespaceRegex().Replace(name.Trim().ToLowerInvariant().TrimEnd('.', ',', ';', ':', '-', ' '), " ");
-    }
+    private static string NormalizeName(string? name) =>
+        AssetNameNormalizer.NormalizeForComparison(name);
 
     private static RejectedRow CreateRejected(ParsedAssetRow row)
     {
