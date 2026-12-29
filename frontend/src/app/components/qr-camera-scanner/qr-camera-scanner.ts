@@ -10,6 +10,7 @@ import {
   OnInit,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -28,11 +29,21 @@ import {
   LucideVolumeX,
 } from '@lucide/angular';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
+import {
+  extractNativeBarcodeQuad,
+  JsQrLocation,
+  mapJsQrLocationToVideo,
+  projectVideoQuadToCoverSvg,
+  QrPoint,
+  QrProjectedPolygon,
+  QrQuad,
+} from './qr-polygon.util';
 
 const UA1_PAYLOAD_REGEX = /^UA1:[0-9A-Fa-f]{32}$/i;
 const NATIVE_DETECT_INTERVAL_MS = 65; // ~15 FPS for hardware BarcodeDetector
 const JSQR_DETECT_INTERVAL_MS = 100; // ~10 FPS for jsQR center-ROI decode (leaves frame budget for 60fps UI)
 const DETECTION_HOLD_MS = 900;
+const POLYGON_HOLD_MS = 550;
 const FOREIGN_QR_HINT_MS = 1600;
 const AUTO_SCAN_COOLDOWN_MS = 1500;
 const LENS_TOAST_MS = 1600;
@@ -44,6 +55,8 @@ export type ReticleFeedbackTone = 'emerald' | 'amber' | 'sky' | 'red' | null;
 
 interface DetectedBarcode {
   rawValue?: string;
+  cornerPoints?: ReadonlyArray<QrPoint>;
+  boundingBox?: DOMRectReadOnly | { x: number; y: number; width: number; height: number } | null;
 }
 
 interface BarcodeDetectorLike {
@@ -60,7 +73,12 @@ type JsQrFunction = (
   width: number,
   height: number,
   options?: { inversionAttempts?: 'dontInvert' | 'onlyInvert' | 'attemptBoth' | 'invertFirst' },
-) => { data: string } | null;
+) => { data: string; location?: JsQrLocation } | null;
+
+interface DecodedFrameResult {
+  readonly rawValue: string;
+  readonly quad: QrQuad | null;
+}
 
 export interface CameraDeviceOption {
   deviceId: string;
@@ -89,6 +107,7 @@ export interface CameraDeviceOption {
     class: 'block w-full',
     '[class.h-full]': "mode() === 'fullscreen'",
     '(document:visibilitychange)': 'onVisibilityChange()',
+    '(window:resize)': 'reprojectLastQuad()',
   },
 })
 export class QrCameraScanner implements OnInit, AfterViewInit {
@@ -120,6 +139,8 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
   readonly autoScan = signal(false);
   readonly detectedPayload = signal<string | null>(null);
   readonly foreignQrDetected = signal(false);
+  readonly detectedPolygon = signal<QrProjectedPolygon | null>(null);
+  private readonly polygonIsForeign = signal(false);
 
   readonly lensMenuOpen = signal(false);
   readonly lensToast = signal<string | null>(null);
@@ -136,33 +157,20 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       this.detectedPayload() !== null,
   );
 
-  readonly reticleBorderClass = computed(() => {
-    switch (this.reticleFeedback()) {
-      case 'emerald':
-        return 'border-emerald-400';
-      case 'amber':
-        return 'border-amber-400';
-      case 'sky':
-        return 'border-sky-400';
-      case 'red':
-        return 'border-red-400';
-      default:
-        return this.detectedPayload() ? 'border-emerald-400' : 'border-white/85';
+  readonly polygonColors = computed(() => {
+    if (this.polygonIsForeign()) {
+      return { stroke: '#FBBF24', fill: 'rgba(251, 191, 36, 0.14)' };
     }
-  });
-
-  readonly reticleGlowClass = computed(() => {
     switch (this.reticleFeedback()) {
-      case 'emerald':
-        return 'bg-emerald-400/15 shadow-[0_0_32px_rgba(16,185,129,0.4)]';
-      case 'amber':
-        return 'bg-amber-400/15 shadow-[0_0_32px_rgba(245,158,11,0.4)]';
       case 'sky':
-        return 'bg-sky-400/15 shadow-[0_0_32px_rgba(56,189,248,0.4)]';
+        return { stroke: '#38BDF8', fill: 'rgba(56, 189, 248, 0.14)' };
+      case 'amber':
+        return { stroke: '#FBBF24', fill: 'rgba(251, 191, 36, 0.14)' };
       case 'red':
-        return 'bg-red-400/15 shadow-[0_0_32px_rgba(239,68,68,0.4)]';
+        return { stroke: '#F87171', fill: 'rgba(248, 113, 113, 0.16)' };
+      case 'emerald':
       default:
-        return this.detectedPayload() ? 'bg-emerald-400/10' : 'bg-transparent';
+        return { stroke: '#34D399', fill: 'rgba(16, 185, 129, 0.14)' };
     }
   });
 
@@ -171,7 +179,9 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
   private torchGeneration = 0;
   private activeStream: MediaStream | null = null;
   private detectTimerId: ReturnType<typeof setTimeout> | null = null;
+  private polygonClearTimerId: ReturnType<typeof setTimeout> | null = null;
   private lensToastTimerId: ReturnType<typeof setTimeout> | null = null;
+  private resizeObserver: ResizeObserver | null = null;
   private nativeDetector: BarcodeDetectorLike | null = null;
   private nativeDetectorFailed = false;
   private jsQrFn: JsQrFunction | null = null;
@@ -180,6 +190,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
 
   private lastValidSeenAt = 0;
   private lastForeignSeenAt = 0;
+  private lastVideoQuad: QrQuad | null = null;
   private jsQrFrameCount = 0;
   private readonly autoScanCooldowns = new Map<string, number>();
 
@@ -189,7 +200,11 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
         this.lensMenuOpen.set(false);
         this.detectedPayload.set(null);
         this.foreignQrDetected.set(false);
+        this.clearDetectTimer();
+        this.clearDetectedPolygon();
         this.resetTorchOnPause();
+      } else {
+        untracked(() => this.scheduleNextDetect());
       }
     });
 
@@ -286,6 +301,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       this.torchSupported.set(supportsTorch);
       this.torchEnabled.set(false);
       this.torchBusy.set(false);
+      this.observeVideoResize(video);
       this.cameraActive.set(true);
       this.starting.set(false);
       this.scheduleNextDetect();
@@ -303,10 +319,10 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     this.startGeneration++;
     this.torchGeneration++;
 
-    if (this.detectTimerId !== null) {
-      clearTimeout(this.detectTimerId);
-      this.detectTimerId = null;
-    }
+    this.clearDetectTimer();
+
+    this.disconnectResizeObserver();
+    this.clearDetectedPolygon();
 
     if (this.activeStream) {
       if (this.torchEnabled()) {
@@ -446,6 +462,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
   toggleAutoScan(): void {
     const next = !this.autoScan();
     this.detectedPayload.set(null);
+    this.clearDetectedPolygon();
     this.onAutoScanToggle(next);
   }
 
@@ -466,10 +483,31 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     this.scanned.emit(payload);
   }
 
+  reprojectLastQuad(): void {
+    if (!this.lastVideoQuad) {
+      this.detectedPolygon.set(null);
+      return;
+    }
+    const video = this.videoEl()?.nativeElement;
+    if (!video) {
+      this.detectedPolygon.set(null);
+      return;
+    }
+    this.detectedPolygon.set(
+      projectVideoQuadToCoverSvg(
+        this.lastVideoQuad,
+        video.videoWidth,
+        video.videoHeight,
+        video.clientWidth,
+        video.clientHeight,
+      ),
+    );
+  }
+
   /**
-   * Processes a single decoded QR string (exposed for deterministic unit testing).
+   * Processes a single decoded QR string and optional video-space quad (exposed for unit testing).
    */
-  handleDecodedValue(rawValue: string | null, now = Date.now()): void {
+  handleDecodedValue(rawValue: string | null, now = Date.now(), quad: QrQuad | null = null): void {
     if (this.paused()) {
       return;
     }
@@ -481,6 +519,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       this.lastValidSeenAt = now;
       this.detectedPayload.set(normalized);
       this.foreignQrDetected.set(false);
+      this.updateDetectedPolygon(quad, false);
 
       if (this.autoScan() && !this.disabled()) {
         const lastEmittedAt = this.autoScanCooldowns.get(normalized) ?? 0;
@@ -496,12 +535,60 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     if (trimmed) {
       this.lastForeignSeenAt = now;
       this.foreignQrDetected.set(true);
+      this.updateDetectedPolygon(quad, true);
     } else if (this.foreignQrDetected() && now - this.lastForeignSeenAt > FOREIGN_QR_HINT_MS) {
       this.foreignQrDetected.set(false);
     }
 
     if (this.detectedPayload() !== null && now - this.lastValidSeenAt > DETECTION_HOLD_MS) {
       this.detectedPayload.set(null);
+    }
+  }
+
+  private updateDetectedPolygon(quad: QrQuad | null, isForeign: boolean): void {
+    if (!quad) {
+      this.clearDetectedPolygon();
+      return;
+    }
+
+    this.lastVideoQuad = quad;
+    this.polygonIsForeign.set(isForeign);
+    this.reprojectLastQuad();
+
+    if (this.polygonClearTimerId !== null) {
+      clearTimeout(this.polygonClearTimerId);
+    }
+    this.polygonClearTimerId = setTimeout(() => {
+      this.polygonClearTimerId = null;
+      this.lastVideoQuad = null;
+      this.polygonIsForeign.set(false);
+      this.detectedPolygon.set(null);
+    }, POLYGON_HOLD_MS);
+  }
+
+  private clearDetectedPolygon(): void {
+    if (this.polygonClearTimerId !== null) {
+      clearTimeout(this.polygonClearTimerId);
+      this.polygonClearTimerId = null;
+    }
+    this.lastVideoQuad = null;
+    this.polygonIsForeign.set(false);
+    this.detectedPolygon.set(null);
+  }
+
+  private observeVideoResize(video: HTMLVideoElement): void {
+    this.disconnectResizeObserver();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    this.resizeObserver = new ResizeObserver(() => this.reprojectLastQuad());
+    this.resizeObserver.observe(video);
+  }
+
+  private disconnectResizeObserver(): void {
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
     }
   }
 
@@ -715,24 +802,33 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     this.detectorEngine.set('jsqr');
   }
 
+  private clearDetectTimer(): void {
+    if (this.detectTimerId !== null) {
+      clearTimeout(this.detectTimerId);
+      this.detectTimerId = null;
+    }
+  }
+
   private scheduleNextDetect(): void {
-    if (this.destroyed || !this.cameraActive()) {
+    if (this.destroyed || !this.cameraActive() || this.paused() || this.detectTimerId !== null) {
       return;
     }
 
     const intervalMs = this.nativeDetector ? NATIVE_DETECT_INTERVAL_MS : JSQR_DETECT_INTERVAL_MS;
     this.detectTimerId = setTimeout(() => {
+      this.detectTimerId = null;
       void this.runDetectionStep();
     }, intervalMs);
   }
 
   private async runDetectionStep(): Promise<void> {
-    if (this.destroyed || !this.cameraActive()) {
+    if (this.destroyed || !this.cameraActive() || this.paused()) {
       return;
     }
 
+    const generation = this.startGeneration;
     try {
-      if (this.paused() || (typeof document !== 'undefined' && document.hidden)) {
+      if (typeof document !== 'undefined' && document.hidden) {
         return;
       }
 
@@ -742,25 +838,35 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
       }
 
       const decoded = await this.decodeFrame(video);
-      this.handleDecodedValue(decoded);
+      if (this.destroyed || !this.cameraActive() || this.paused() || generation !== this.startGeneration) {
+        return;
+      }
+      this.handleDecodedValue(decoded?.rawValue ?? null, Date.now(), decoded?.quad ?? null);
     } catch {
       // Ignore transient frame decode errors and continue loop
     } finally {
-      this.scheduleNextDetect();
+      if (!this.destroyed && this.cameraActive() && !this.paused() && generation === this.startGeneration) {
+        this.scheduleNextDetect();
+      }
     }
   }
 
-  private async decodeFrame(video: HTMLVideoElement): Promise<string | null> {
+  private async decodeFrame(video: HTMLVideoElement): Promise<DecodedFrameResult | null> {
     if (this.nativeDetector) {
       try {
         const barcodes = await this.nativeDetector.detect(video);
         const validMatch = barcodes.find(
           (b) => typeof b.rawValue === 'string' && UA1_PAYLOAD_REGEX.test(b.rawValue.trim()),
         );
-        if (validMatch?.rawValue) {
-          return validMatch.rawValue;
+        const chosen =
+          validMatch ?? barcodes.find((b) => typeof b.rawValue === 'string' && b.rawValue.trim());
+        if (chosen?.rawValue) {
+          return {
+            rawValue: chosen.rawValue,
+            quad: extractNativeBarcodeQuad(chosen),
+          };
         }
-        return barcodes.find((b) => typeof b.rawValue === 'string' && b.rawValue.trim())?.rawValue ?? null;
+        return null;
       } catch {
         // If native detector fails at runtime on this platform, switch lazily to jsQR
         this.nativeDetectorFailed = true;
@@ -786,11 +892,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     const useFullFrame = this.jsQrFrameCount % FULL_FRAME_FALLBACK_EVERY_N === 0;
 
     if (!useFullFrame) {
-      const roiDecoded = this.decodeCenterRoiWithJsQr(video);
-      if (roiDecoded) {
-        return roiDecoded;
-      }
-      return null;
+      return this.decodeCenterRoiWithJsQr(video);
     }
 
     const { width, height } = this.computeDownscaledSize(video.videoWidth, video.videoHeight);
@@ -805,7 +907,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     );
   }
 
-  private decodeCenterRoiWithJsQr(video: HTMLVideoElement): string | null {
+  private decodeCenterRoiWithJsQr(video: HTMLVideoElement): DecodedFrameResult | null {
     const srcW = video.videoWidth;
     const srcH = video.videoHeight;
     const roiSize = Math.max(1, Math.round(Math.min(srcW, srcH) * ROI_CROP_RATIO));
@@ -824,7 +926,7 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     sh: number,
     dw: number,
     dh: number,
-  ): string | null {
+  ): DecodedFrameResult | null {
     if (!this.offscreenCanvas || !this.offscreenCtx || !this.jsQrFn) {
       return null;
     }
@@ -837,7 +939,14 @@ export class QrCameraScanner implements OnInit, AfterViewInit {
     this.offscreenCtx.drawImage(video, sx, sy, sw, sh, 0, 0, dw, dh);
     const imageData = this.offscreenCtx.getImageData(0, 0, dw, dh);
     const result = this.jsQrFn(imageData.data, dw, dh, { inversionAttempts: 'dontInvert' });
-    return result?.data ?? null;
+    if (!result?.data) {
+      return null;
+    }
+
+    return {
+      rawValue: result.data,
+      quad: mapJsQrLocationToVideo(result.location, { sx, sy, sw, sh, dw, dh }),
+    };
   }
 
   private computeDownscaledSize(srcWidth: number, srcHeight: number): { width: number; height: number } {

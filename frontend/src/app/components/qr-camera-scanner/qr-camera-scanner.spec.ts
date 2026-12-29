@@ -20,6 +20,7 @@ describe('QrCameraScanner', () => {
   );
 
   afterEach(() => {
+    vi.useRealTimers();
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: originalMediaDevices,
@@ -883,6 +884,568 @@ describe('QrCameraScanner', () => {
     expect(unlockSpy).toHaveBeenCalledTimes(1);
 
     host.removeEventListener('click', parentClickSpy);
+    fixture.destroy();
+  });
+
+  it('omits static reticle frames in fullscreen and inline modes and projects dynamic BarcodeDetector polygon', async () => {
+    const originalBarcodeDetector = (window as unknown as { BarcodeDetector?: unknown })
+      .BarcodeDetector;
+    const detectSpy = vi.fn().mockResolvedValue([
+      {
+        rawValue: validPayload,
+        cornerPoints: [
+          { x: 1100, y: 700 },
+          { x: 1300, y: 700 },
+          { x: 1300, y: 900 },
+          { x: 1100, y: 900 },
+        ],
+      },
+    ]);
+
+    class FakeBarcodeDetector {
+      static getSupportedFormats = vi.fn().mockResolvedValue(['qr_code']);
+      detect = detectSpy;
+    }
+    (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector = FakeBarcodeDetector;
+
+    try {
+      mockSecureContext(true);
+      mockCameraEnvironment();
+
+      TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+
+      // Fullscreen mode: no static square reticle or sweep line
+      const fixture = TestBed.createComponent(QrCameraScanner);
+      fixture.componentRef.setInput('mode', 'fullscreen');
+      fixture.detectChanges();
+      await waitForCameraReady(fixture.componentInstance);
+      fixture.detectChanges();
+
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('.animate-scan-sweep')).toBeNull();
+      expect(host.innerHTML).not.toContain('min(54vw,208px)');
+      expect(host.querySelector('[data-qr-dynamic-overlay]')).toBeNull();
+
+      const video = host.querySelector('video')!;
+      Object.defineProperty(video, 'readyState', { configurable: true, value: 2 });
+      Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1600 });
+      Object.defineProperty(video, 'videoHeight', { configurable: true, value: 1000 });
+      Object.defineProperty(video, 'clientWidth', { configurable: true, value: 400 });
+      Object.defineProperty(video, 'clientHeight', { configurable: true, value: 500 });
+
+      // object-cover: scale = max(400/1600, 500/1000) = 0.5, offsetX = (400 - 800)/2 = -200, offsetY = 0
+      // bottom-right QR [1100..1300, 700..900] -> [350..450, 350..450]
+      await (
+        fixture.componentInstance as unknown as {
+          runDetectionStep: () => Promise<void>;
+        }
+      ).runDetectionStep();
+      fixture.detectChanges();
+
+      const overlay = host.querySelector('[data-qr-dynamic-overlay]');
+      const polygon = host.querySelector('[data-qr-polygon]');
+      expect(overlay).not.toBeNull();
+      expect(overlay!.getAttribute('viewBox')).toBe('0 0 400 500');
+      expect(polygon).not.toBeNull();
+      expect(polygon!.getAttribute('points')).toBe('350,350 450,350 450,450 350,450');
+      expect(polygon!.getAttribute('stroke')).toBe('#34D399');
+
+      // Reproject on window resize
+      Object.defineProperty(video, 'clientWidth', { configurable: true, value: 800 });
+      Object.defineProperty(video, 'clientHeight', { configurable: true, value: 500 });
+      window.dispatchEvent(new Event('resize'));
+      fixture.detectChanges();
+      expect(overlay!.getAttribute('viewBox')).toBe('0 0 800 500');
+      expect(polygon!.getAttribute('points')).toBe('550,350 650,350 650,450 550,450');
+
+      // Feedback tones override stroke color
+      fixture.componentRef.setInput('reticleFeedback', 'sky');
+      fixture.detectChanges();
+      expect(polygon!.getAttribute('stroke')).toBe('#38BDF8');
+
+      fixture.componentRef.setInput('reticleFeedback', 'amber');
+      fixture.detectChanges();
+      expect(polygon!.getAttribute('stroke')).toBe('#FBBF24');
+
+      fixture.componentRef.setInput('reticleFeedback', 'red');
+      fixture.detectChanges();
+      expect(polygon!.getAttribute('stroke')).toBe('#F87171');
+
+      fixture.componentRef.setInput('reticleFeedback', 'emerald');
+      fixture.detectChanges();
+      expect(polygon!.getAttribute('stroke')).toBe('#34D399');
+
+      // Foreign QR turns polygon amber even if a valid QR was previously held
+      fixture.componentRef.setInput('reticleFeedback', null);
+      fixture.componentInstance.handleDecodedValue('https://example.com/other', Date.now(), [
+        { x: 1000, y: 600 },
+        { x: 1200, y: 600 },
+        { x: 1200, y: 800 },
+        { x: 1000, y: 800 },
+      ]);
+      fixture.detectChanges();
+      expect(polygon!.getAttribute('stroke')).toBe('#FBBF24');
+
+      // Pausing clears polygon immediately
+      fixture.componentRef.setInput('paused', true);
+      fixture.detectChanges();
+      expect(fixture.componentInstance.detectedPolygon()).toBeNull();
+      expect(host.querySelector('[data-qr-polygon]')).toBeNull();
+
+      // Resuming and re-detecting restores polygon; stopCamera clears it
+      fixture.componentRef.setInput('paused', false);
+      fixture.detectChanges();
+      fixture.componentInstance.handleDecodedValue(validPayload, Date.now(), [
+        { x: 1000, y: 600 },
+        { x: 1200, y: 600 },
+        { x: 1200, y: 800 },
+        { x: 1000, y: 800 },
+      ]);
+      fixture.detectChanges();
+      expect(host.querySelector('[data-qr-polygon]')).not.toBeNull();
+
+      fixture.componentInstance.stopCamera();
+      fixture.detectChanges();
+      expect(fixture.componentInstance.detectedPolygon()).toBeNull();
+      expect(host.querySelector('[data-qr-polygon]')).toBeNull();
+      fixture.destroy();
+
+      // Inline mode: no static square frame
+      const inlineFixture = TestBed.createComponent(QrCameraScanner);
+      inlineFixture.componentRef.setInput('mode', 'inline');
+      inlineFixture.detectChanges();
+      await waitForCameraReady(inlineFixture.componentInstance);
+      inlineFixture.detectChanges();
+
+      const inlineHost = inlineFixture.nativeElement as HTMLElement;
+      expect(inlineHost.innerHTML).not.toContain('w-44 h-44');
+      expect(inlineHost.innerHTML).not.toContain('sm:w-48 sm:h-48');
+      inlineFixture.destroy();
+    } finally {
+      if (originalBarcodeDetector === undefined) {
+        delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
+      } else {
+        (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector =
+          originalBarcodeDetector;
+      }
+    }
+  });
+
+  it('tracks jsQR ROI polygon coordinates in inline mode, keeps polygon during cooldown, and clears after timeout', async () => {
+    vi.useFakeTimers();
+    mockSecureContext(true);
+    mockCameraEnvironment();
+
+    TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+    const fixture = TestBed.createComponent(QrCameraScanner);
+    fixture.componentRef.setInput('mode', 'inline');
+    fixture.detectChanges();
+
+    // Flush async camera startup under fake timers
+    await vi.advanceTimersByTimeAsync(10);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    const host = fixture.nativeElement as HTMLElement;
+    const video = host.querySelector('video')!;
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1000 });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(video, 'clientWidth', { configurable: true, value: 500 });
+    Object.defineProperty(video, 'clientHeight', { configurable: true, value: 500 });
+
+    const jsQrSpy = vi.fn().mockReturnValue({
+      data: validPayload,
+      location: {
+        topLeftCorner: { x: 224, y: 224 },
+        topRightCorner: { x: 448, y: 224 },
+        bottomRightCorner: { x: 448, y: 448 },
+        bottomLeftCorner: { x: 224, y: 448 },
+      },
+    });
+    const fakeCtx = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn().mockReturnValue({ data: new Uint8ClampedArray(4) }),
+    };
+
+    const internals = component as unknown as {
+      nativeDetector: unknown;
+      jsQrFn: unknown;
+      offscreenCanvas: HTMLCanvasElement;
+      offscreenCtx: typeof fakeCtx;
+      jsQrFrameCount: number;
+      decodeFrame: (v: HTMLVideoElement) => Promise<{ rawValue: string; quad: unknown } | null>;
+    };
+    internals.nativeDetector = null;
+    internals.jsQrFn = jsQrSpy;
+    internals.offscreenCanvas = { width: 0, height: 0 } as HTMLCanvasElement;
+    internals.offscreenCtx = fakeCtx;
+    internals.jsQrFrameCount = 0;
+
+    // Frame 1 uses center ROI: roiSize = round(1000 * 0.68) = 680, sx = sy = 160, dw = dh = 448
+    // Bottom-right corner of ROI maps from (224..448, 224..448) -> video (500..840, 500..840)
+    // Video 1000x1000 in 500x500 container (scale 0.5) -> SVG (250..420, 250..420)
+    const decoded = await internals.decodeFrame(video);
+    expect(decoded?.rawValue).toBe(validPayload);
+
+    component.onAutoScanToggle(true);
+    const emitted: string[] = [];
+    component.scanned.subscribe((v) => emitted.push(v));
+
+    component.handleDecodedValue(
+      decoded!.rawValue,
+      10000,
+      decoded!.quad as Parameters<QrCameraScanner['handleDecodedValue']>[2],
+    );
+    fixture.detectChanges();
+
+    const polygon = host.querySelector('[data-qr-polygon]');
+    expect(polygon).not.toBeNull();
+    expect(polygon!.getAttribute('points')).toBe('250,250 420,250 420,420 250,420');
+    expect(emitted.length).toBe(1);
+
+    // Switch jsQR mock to return null so subsequent detection ticks do not refresh the hold timer
+    jsQrSpy.mockReturnValue(null);
+
+    // During auto-scan duplicate cooldown, polygon stays updated and hold timer resets
+    await vi.advanceTimersByTimeAsync(400);
+    component.handleDecodedValue(validPayload, 10400, [
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 300 },
+      { x: 100, y: 300 },
+    ]);
+    fixture.detectChanges();
+    expect(emitted.length).toBe(1);
+    expect(host.querySelector('[data-qr-polygon]')!.getAttribute('points')).toBe(
+      '50,50 150,50 150,150 50,150',
+    );
+
+    // After 550ms without another detection, polygon clears cleanly
+    await vi.advanceTimersByTimeAsync(560);
+    fixture.detectChanges();
+    expect(component.detectedPolygon()).toBeNull();
+    expect(host.querySelector('[data-qr-polygon]')).toBeNull();
+
+    fixture.destroy();
+  });
+
+  it('prefers the valid UA1 barcode quad when BarcodeDetector returns multiple QR codes in one frame', async () => {
+    const originalBarcodeDetector = (window as unknown as { BarcodeDetector?: unknown })
+      .BarcodeDetector;
+    const detectSpy = vi.fn().mockResolvedValue([
+      {
+        rawValue: 'https://example.com/foreign',
+        cornerPoints: [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 100 },
+          { x: 0, y: 100 },
+        ],
+      },
+      {
+        rawValue: validPayload,
+        cornerPoints: [
+          { x: 400, y: 200 },
+          { x: 600, y: 200 },
+          { x: 600, y: 400 },
+          { x: 400, y: 400 },
+        ],
+      },
+    ]);
+
+    class MultiBarcodeDetector {
+      static getSupportedFormats = vi.fn().mockResolvedValue(['qr_code']);
+      detect = detectSpy;
+    }
+    (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector = MultiBarcodeDetector;
+
+    try {
+      mockSecureContext(true);
+      mockCameraEnvironment();
+
+      TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+      const fixture = TestBed.createComponent(QrCameraScanner);
+      fixture.componentRef.setInput('mode', 'fullscreen');
+      fixture.detectChanges();
+      await waitForCameraReady(fixture.componentInstance);
+      fixture.detectChanges();
+
+      const host = fixture.nativeElement as HTMLElement;
+      const video = host.querySelector('video')!;
+      Object.defineProperty(video, 'readyState', { configurable: true, value: 2 });
+      Object.defineProperty(video, 'videoWidth', { configurable: true, value: 800 });
+      Object.defineProperty(video, 'videoHeight', { configurable: true, value: 600 });
+      Object.defineProperty(video, 'clientWidth', { configurable: true, value: 400 });
+      Object.defineProperty(video, 'clientHeight', { configurable: true, value: 300 });
+
+      await (
+        fixture.componentInstance as unknown as { runDetectionStep: () => Promise<void> }
+      ).runDetectionStep();
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.detectedPayload()).toBe(validPayload);
+      const polygon = host.querySelector('[data-qr-polygon]');
+      expect(polygon).not.toBeNull();
+      expect(polygon!.getAttribute('points')).toBe('200,100 300,100 300,200 200,200');
+      expect(polygon!.getAttribute('stroke')).toBe('#34D399');
+
+      fixture.destroy();
+    } finally {
+      if (originalBarcodeDetector === undefined) {
+        delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
+      } else {
+        (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector =
+          originalBarcodeDetector;
+      }
+    }
+  });
+
+  it('keeps foreign QR amber during emerald feedback and clears polygon when switching to a null quad', async () => {
+    mockSecureContext(true);
+    mockCameraEnvironment();
+
+    TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+    const fixture = TestBed.createComponent(QrCameraScanner);
+    fixture.componentRef.setInput('mode', 'inline');
+    fixture.detectChanges();
+    await waitForCameraReady(fixture.componentInstance);
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const video = host.querySelector('video')!;
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 400 });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 400 });
+    Object.defineProperty(video, 'clientWidth', { configurable: true, value: 400 });
+    Object.defineProperty(video, 'clientHeight', { configurable: true, value: 400 });
+
+    const component = fixture.componentInstance;
+    fixture.componentRef.setInput('reticleFeedback', 'emerald');
+    component.handleDecodedValue('https://example.com/not-ua1', 10000, [
+      { x: 50, y: 50 },
+      { x: 150, y: 50 },
+      { x: 150, y: 150 },
+      { x: 50, y: 150 },
+    ]);
+    fixture.detectChanges();
+
+    const polygon = host.querySelector('[data-qr-polygon]');
+    expect(polygon).not.toBeNull();
+    expect(polygon!.getAttribute('stroke')).toBe('#FBBF24');
+
+    // Valid QR with quad renders emerald
+    component.handleDecodedValue(validPayload, 10200, [
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
+      { x: 200, y: 200 },
+      { x: 100, y: 200 },
+    ]);
+    fixture.detectChanges();
+    expect(host.querySelector('[data-qr-polygon]')!.getAttribute('stroke')).toBe('#34D399');
+
+    // Transition to foreign QR with quad = null clears previous polygon immediately
+    component.handleDecodedValue('https://example.com/no-bounds', 10300, null);
+    fixture.detectChanges();
+    expect(component.detectedPolygon()).toBeNull();
+    expect(host.querySelector('[data-qr-polygon]')).toBeNull();
+
+    fixture.destroy();
+  });
+
+  it('ignores stale decodeFrame resolution after stopCamera/destroy and avoids duplicate loops on camera switch', async () => {
+    const originalBarcodeDetector = (window as unknown as { BarcodeDetector?: unknown })
+      .BarcodeDetector;
+    let resolveStaleDetect!: (val: Array<{ rawValue: string; boundingBox: { x: number; y: number; width: number; height: number } }>) => void;
+    const detectSpy = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStaleDetect = resolve;
+        }),
+    );
+
+    class DeferredBarcodeDetector {
+      static getSupportedFormats = vi.fn().mockResolvedValue(['qr_code']);
+      detect = detectSpy;
+    }
+    (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector = DeferredBarcodeDetector;
+
+    try {
+      mockSecureContext(true);
+      mockCameraEnvironment();
+
+      TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+      const fixture = TestBed.createComponent(QrCameraScanner);
+      fixture.componentRef.setInput('mode', 'fullscreen');
+      fixture.detectChanges();
+      await waitForCameraReady(fixture.componentInstance);
+      fixture.detectChanges();
+
+      const component = fixture.componentInstance;
+      const emitted: string[] = [];
+      component.scanned.subscribe((v) => emitted.push(v));
+
+      const host = fixture.nativeElement as HTMLElement;
+      const video = host.querySelector('video')!;
+      Object.defineProperty(video, 'readyState', { configurable: true, value: 2 });
+      Object.defineProperty(video, 'videoWidth', { configurable: true, value: 400 });
+      Object.defineProperty(video, 'videoHeight', { configurable: true, value: 400 });
+      Object.defineProperty(video, 'clientWidth', { configurable: true, value: 400 });
+      Object.defineProperty(video, 'clientHeight', { configurable: true, value: 400 });
+
+      const internals = component as unknown as {
+        runDetectionStep: () => Promise<void>;
+        detectTimerId: ReturnType<typeof setTimeout> | null;
+      };
+
+      // 1. Stale decode resolving after camera switch must not emit or replace the active loop timer
+      const firstStep = internals.runDetectionStep();
+      await component.startCamera('cam-wide');
+      const timerAfterSwitch = internals.detectTimerId;
+      expect(timerAfterSwitch).not.toBeNull();
+
+      resolveStaleDetect([
+        { rawValue: validPayload, boundingBox: { x: 10, y: 10, width: 100, height: 100 } },
+      ]);
+      await firstStep;
+      fixture.detectChanges();
+
+      expect(emitted).toEqual([]);
+      expect(component.detectedPolygon()).toBeNull();
+      expect(internals.detectTimerId).toBe(timerAfterSwitch);
+
+      // 2. Stale decode resolving after stopCamera() leaves no polygon and no timer
+      const secondStep = internals.runDetectionStep();
+      component.stopCamera();
+      expect(internals.detectTimerId).toBeNull();
+
+      resolveStaleDetect([
+        { rawValue: validPayload, boundingBox: { x: 20, y: 20, width: 100, height: 100 } },
+      ]);
+      await secondStep;
+      fixture.detectChanges();
+
+      expect(emitted).toEqual([]);
+      expect(component.detectedPolygon()).toBeNull();
+      expect(internals.detectTimerId).toBeNull();
+
+      fixture.destroy();
+    } finally {
+      if (originalBarcodeDetector === undefined) {
+        delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
+      } else {
+        (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector =
+          originalBarcodeDetector;
+      }
+    }
+  });
+
+  it('reprojects polygon on ResizeObserver notifications and disconnects on stopCamera and destroy', async () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    let resizeCallback: (() => void) | null = null;
+    const observeSpy = vi.fn();
+    const disconnectSpy = vi.fn();
+
+    class FakeResizeObserver {
+      constructor(cb: () => void) {
+        resizeCallback = cb;
+      }
+      observe = observeSpy;
+      disconnect = disconnectSpy;
+    }
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      mockSecureContext(true);
+      mockCameraEnvironment();
+
+      TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+      const fixture = TestBed.createComponent(QrCameraScanner);
+      fixture.componentRef.setInput('mode', 'inline');
+      fixture.detectChanges();
+      await waitForCameraReady(fixture.componentInstance);
+      fixture.detectChanges();
+
+      const host = fixture.nativeElement as HTMLElement;
+      const video = host.querySelector('video')!;
+      Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1000 });
+      Object.defineProperty(video, 'videoHeight', { configurable: true, value: 1000 });
+      Object.defineProperty(video, 'clientWidth', { configurable: true, value: 500 });
+      Object.defineProperty(video, 'clientHeight', { configurable: true, value: 500 });
+
+      expect(observeSpy).toHaveBeenCalledWith(video);
+      expect(resizeCallback).not.toBeNull();
+
+      fixture.componentInstance.handleDecodedValue(validPayload, 10000, [
+        { x: 200, y: 200 },
+        { x: 400, y: 200 },
+        { x: 400, y: 400 },
+        { x: 200, y: 400 },
+      ]);
+      fixture.detectChanges();
+      expect(host.querySelector('[data-qr-polygon]')!.getAttribute('points')).toBe(
+        '100,100 200,100 200,200 100,200',
+      );
+
+      Object.defineProperty(video, 'clientWidth', { configurable: true, value: 250 });
+      Object.defineProperty(video, 'clientHeight', { configurable: true, value: 250 });
+      resizeCallback!();
+      fixture.detectChanges();
+      expect(host.querySelector('[data-qr-polygon]')!.getAttribute('points')).toBe(
+        '50,50 100,50 100,100 50,100',
+      );
+
+      fixture.componentInstance.stopCamera();
+      expect(disconnectSpy).toHaveBeenCalledTimes(1);
+
+      await fixture.componentInstance.startCamera('cam-wide');
+      fixture.destroy();
+      expect(disconnectSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
+
+  it('shows green polygon without auto-emitting in manual mode and emits on captureDetected()', async () => {
+    mockSecureContext(true);
+    mockCameraEnvironment();
+
+    TestBed.configureTestingModule({ imports: [QrCameraScanner] });
+    const fixture = TestBed.createComponent(QrCameraScanner);
+    fixture.componentRef.setInput('mode', 'inline');
+    fixture.componentRef.setInput('defaultAutoScan', false);
+    fixture.detectChanges();
+    await waitForCameraReady(fixture.componentInstance);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    const host = fixture.nativeElement as HTMLElement;
+    const video = host.querySelector('video')!;
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 400 });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 400 });
+    Object.defineProperty(video, 'clientWidth', { configurable: true, value: 400 });
+    Object.defineProperty(video, 'clientHeight', { configurable: true, value: 400 });
+
+    const emitted: string[] = [];
+    component.scanned.subscribe((v) => emitted.push(v));
+
+    expect(component.autoScan()).toBe(false);
+    component.handleDecodedValue(validPayload, 10000, [
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 300 },
+      { x: 100, y: 300 },
+    ]);
+    fixture.detectChanges();
+
+    const polygon = host.querySelector('[data-qr-polygon]');
+    expect(polygon).not.toBeNull();
+    expect(polygon!.getAttribute('stroke')).toBe('#34D399');
+    expect(polygon!.getAttribute('points')).toBe('100,100 300,100 300,300 100,300');
+    expect(emitted).toEqual([]);
+    expect(component.canCapture()).toBe(true);
+
+    component.captureDetected();
+    expect(emitted).toEqual([validPayload]);
+
     fixture.destroy();
   });
 });
