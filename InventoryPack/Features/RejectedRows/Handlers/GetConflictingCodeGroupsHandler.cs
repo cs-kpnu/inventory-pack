@@ -194,7 +194,7 @@ public sealed class GetConflictingCodeGroupsHandler(AppDbContext db)
     private static List<string> ExtractDistinctNames(IReadOnlyList<RejectedRowDto> rows)
     {
         List<string> result = [];
-        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> seen = new(StringComparer.Ordinal);
 
         foreach (var row in rows)
         {
@@ -207,7 +207,13 @@ public sealed class GetConflictingCodeGroupsHandler(AppDbContext db)
                 continue;
             }
 
-            if (seen.Add(candidate))
+            var normalizedKey = AssetNameNormalizer.NormalizeForComparison(candidate);
+            if (normalizedKey.Length == 0)
+            {
+                normalizedKey = AssetNameNormalizer.NormalizeWhitespaceAndCase(candidate);
+            }
+
+            if (seen.Add(normalizedKey))
             {
                 result.Add(candidate);
             }
