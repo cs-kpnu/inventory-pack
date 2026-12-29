@@ -419,6 +419,7 @@
           <app-inventory-mobile-scan-feed
             [refreshVersion]="mobileRemainingRefreshVersion()"
             [sessionId]="current.id"
+            [sessionStatus]="'Completed'"
             emptySubtitle="У цій завершеній сесії не було зафіксовано жодного скану"
           />
         } @else {

@@ -370,6 +370,7 @@ export class InventoryMobileScanFeed {
         this.loading.set(false);
         this.loadingMore.set(false);
         this.error.set(null);
+        this.nowMs.set(Date.now());
 
         if (this.pendingSilentRefresh) {
           this.pendingSilentRefresh = false;

@@ -1515,18 +1515,50 @@ describe('InventoryScanPage', () => {
     fixture.detectChanges();
     expect(spies.deleteScan).toHaveBeenCalledWith('session-1', 'scan-fresh');
 
-    // 3. 2-tap cancel in mobile remaining list expanded tag
+    // 3. 2-tap cancel in mobile remaining list expanded tag re-fetches tags and restores unscanned UI
     spies.deleteScan.mockClear();
     el.querySelector<HTMLButtonElement>('[data-mobile-sheet-tab="remaining"]')!.click();
     fixture.detectChanges();
     const remItem = el.querySelector<HTMLButtonElement>('[data-mobile-remaining-item] button')!;
     remItem.click();
     fixture.detectChanges();
+    const tagCallsBeforeCancel = spies.getItemTags.mock.calls.length;
+    expect(el.querySelector('[data-mobile-remaining-tag-row]')?.getAttribute('data-tag-scanned')).toBe('true');
+
+    spies.getItemTags.mockReturnValueOnce(
+      of(
+        makeItemTagsResponse({
+          codes: [
+            {
+              codeGroupId: 'cg-1',
+              code: '10140001',
+              sourceRowCount: 1,
+              registeredTagCount: 1,
+              scannedTagCount: 0,
+              assets: [
+                {
+                  assetId: 'asset-1',
+                  payload: freshScan.payload,
+                  isScanned: false,
+                  scannedByName: null,
+                  scannedAt: null,
+                  scanId: null,
+                  scannedByUserId: null,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
     el.querySelector<HTMLButtonElement>('[data-mobile-cancel-scan-btn]')!.click();
     fixture.detectChanges();
     el.querySelector<HTMLButtonElement>('[data-mobile-cancel-scan-confirm]')!.click();
     fixture.detectChanges();
     expect(spies.deleteScan).toHaveBeenCalledWith('session-1', 'scan-fresh');
+    expect(spies.getItemTags).toHaveBeenCalledTimes(tagCallsBeforeCancel + 1);
+    expect(el.querySelector('[data-mobile-remaining-tag-row]')?.getAttribute('data-tag-scanned')).toBe('false');
+    expect(el.querySelector('[data-mobile-remaining-tag-manual-btn]')).not.toBeNull();
 
     // 4. 404 shows info toast, 401 suppresses error toast
     spies.deleteScan.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));

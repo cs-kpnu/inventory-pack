@@ -1326,13 +1326,13 @@ describe('InventoryDesktopWorkspace', () => {
     component.cancelScan('scan-missing');
     expect(spies.showInfo).toHaveBeenCalledWith({ title: 'Скан уже скасовано' });
 
-    // 403 shows error toast and refreshes
+    // 403 shows server error message when provided and refreshes
     spies.deleteScan.mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 403, error: { error: 'Заборонено' } })),
     );
     component.cancelScan('scan-forbidden');
     expect(spies.showError).toHaveBeenCalledWith({
-      title: 'У вас немає прав для виконання цієї дії.',
+      title: 'Заборонено',
     });
 
     // 409 shows server conflict error toast and refreshes

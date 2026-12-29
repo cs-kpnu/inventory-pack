@@ -39,6 +39,7 @@ import { InventoryApiService } from '../../services/inventory-api.service';
 import { MobileChromeService } from '../../services/mobile-chrome.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import { ToastService } from '../../services/toast.service';
+import { extractApiErrorMessage } from '../../utils/api-error.util';
 import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
 import { InventoryReopenDialog } from '../../components/inventory-reopen-dialog/inventory-reopen-dialog';
 import {
@@ -390,6 +391,7 @@ export class InventoryScanPage {
       return;
     }
     const generation = this.sessionGeneration;
+    this.cancelInFlightFetch();
     this.cancelingScanId.set(scanId);
 
     this.inventoryApi
@@ -397,10 +399,10 @@ export class InventoryScanPage {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (summary) => {
-          this.cancelingScanId.set(null);
           if (this.sessionGeneration !== generation || this.sessionId() !== id) {
             return;
           }
+          this.cancelingScanId.set(null);
           const fb = this.lastFeedback();
           if (fb && fb.kind !== 'Error' && fb.scan.scanId === scanId) {
             this.dismissFeedback();
@@ -425,10 +427,10 @@ export class InventoryScanPage {
           this.fetchSession(id, 'poll');
         },
         error: (err: unknown) => {
-          this.cancelingScanId.set(null);
           if (this.sessionGeneration !== generation || this.sessionId() !== id) {
             return;
           }
+          this.cancelingScanId.set(null);
           if (err instanceof HttpErrorResponse && err.status === 401) {
             return;
           }
@@ -447,7 +449,7 @@ export class InventoryScanPage {
             this.fetchSession(id, 'poll');
           }
           this.toast.showError({
-            title: this.extractErrorMessage(err, 'Не вдалося скасувати скан.'),
+            title: extractApiErrorMessage(err, 'Не вдалося скасувати скан.'),
           });
         },
       });
@@ -865,6 +867,7 @@ export class InventoryScanPage {
       this.session()?.status !== 'Open' ||
       this.refreshInFlight ||
       this.submittingScan() ||
+      this.cancelingScanId() !== null ||
       this.completing()
     ) {
       return;

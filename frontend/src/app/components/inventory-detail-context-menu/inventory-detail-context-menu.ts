@@ -288,6 +288,8 @@ export class InventoryDetailContextMenu {
     afterRenderEffect(() => {
       const t = this.target();
       const pos = this.position();
+      const isConfirming = this.confirmingCancel();
+      const confirmBtn = this.confirmCancelBtn()?.nativeElement;
       const menu = this.menuEl()?.nativeElement;
       if (!menu?.isConnected) return;
 
@@ -306,17 +308,14 @@ export class InventoryDetailContextMenu {
       if (focusKey !== this.lastFocusKey) {
         this.lastFocusKey = focusKey;
         this.pendingConfirmFocus = false;
-        if (untracked(() => this.confirmingCancel())) {
+        if (isConfirming) {
           this.confirmingCancel.set(false);
         }
         const items = getEnabledMenuItems(menu);
         (items[0] ?? menu).focus();
-      } else if (this.pendingConfirmFocus) {
-        const confirmBtn = this.confirmCancelBtn()?.nativeElement;
-        if (confirmBtn?.isConnected) {
-          this.pendingConfirmFocus = false;
-          confirmBtn.focus();
-        }
+      } else if (this.pendingConfirmFocus && isConfirming && confirmBtn?.isConnected) {
+        this.pendingConfirmFocus = false;
+        confirmBtn.focus();
       }
     });
   }

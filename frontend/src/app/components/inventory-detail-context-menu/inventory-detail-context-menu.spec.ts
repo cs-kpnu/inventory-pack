@@ -220,6 +220,7 @@ describe('InventoryDetailContextMenu', () => {
       const confirmBtn = el.querySelector<HTMLButtonElement>('[data-ctx-cancel-scan-confirm]')!;
       expect(confirmBtn).not.toBeNull();
       expect(confirmBtn.textContent).toContain('Підтвердити скасування');
+      expect(document.activeElement).toBe(confirmBtn);
 
       // Target change resets confirmation state
       fixture.componentRef.setInput('target', {

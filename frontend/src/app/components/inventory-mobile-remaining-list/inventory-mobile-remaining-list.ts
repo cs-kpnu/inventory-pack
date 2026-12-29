@@ -764,9 +764,12 @@ export class InventoryMobileRemainingList {
       }
 
       const snapshot = this.tagSnapshotByEntryId.get(entryId);
+      const state = nextTags.get(entryId);
       if (
-        snapshot &&
-        (snapshot.registeredTagCount !== item.registeredTagCount ||
+        state &&
+        !state.loading &&
+        (!snapshot ||
+          snapshot.registeredTagCount !== item.registeredTagCount ||
           snapshot.scannedTagCount !== item.scannedTagCount)
       ) {
         this.tagSnapshotByEntryId.delete(entryId);
@@ -815,6 +818,7 @@ export class InventoryMobileRemainingList {
       scannedTagCount += group.scannedTagCount;
     }
     this.tagSnapshotByEntryId.set(entryId, { registeredTagCount, scannedTagCount });
+    this.nowMs.set(Date.now());
     this.setTagState(entryId, { loading: false, error: null, data });
   }
 

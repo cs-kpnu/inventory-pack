@@ -138,7 +138,7 @@
             @if (confirmingScanId() === scan.scanId) {
               <button
                 (click)="onConfirmCancel(scan.scanId)"
-                [disabled]="cancelingScanId() === scan.scanId"
+                [disabled]="cancelingScanId() !== null"
                 class="shrink-0 text-[11px] font-semibold text-[#DC2626] cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 data-mobile-cancel-scan-confirm
                 type="button"

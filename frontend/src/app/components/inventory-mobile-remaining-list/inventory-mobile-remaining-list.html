@@ -261,7 +261,7 @@
                           @if (confirmingScanId() === entry.asset.scanId) {
                             <button
                               (click)="onConfirmCancelTag(item.ledgerEntryId, entry.asset.scanId, $event)"
-                              [disabled]="cancelingScanId() === entry.asset.scanId"
+                              [disabled]="cancelingScanId() !== null"
                               class="shrink-0 text-[11px] font-semibold text-[#DC2626] cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               data-mobile-cancel-scan-confirm
                               type="button"

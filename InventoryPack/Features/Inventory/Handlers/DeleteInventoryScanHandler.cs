@@ -69,7 +69,14 @@ public sealed class DeleteInventoryScanHandler(AppDbContext db, TimeProvider tim
         }
 
         db.InventoryScans.Remove(scan);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return new DeleteInventoryScanResult.NotFound("Скан не знайдено.");
+        }
 
         var summary = await InventorySessionSummaryHelper.BuildSummaryAsync(db, session, ct);
         return new DeleteInventoryScanResult.Deleted(summary);
