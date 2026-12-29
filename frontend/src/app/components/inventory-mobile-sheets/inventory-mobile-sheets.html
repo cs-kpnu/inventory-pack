@@ -14,62 +14,55 @@
       @case ('scans') {
         <section
           (sheetDismiss)="closeSheet.emit()"
-          [attr.aria-label]="scansSheetTab() === 'remaining' ? 'Залишилось знайти' : 'Стрічка сканів'"
+          [attr.aria-label]="scansSheetTab() === 'remaining' ? 'Звірка' : 'Стрічка'"
           appSheetSwipeDismiss
           aria-modal="true"
           class="w-full h-[80dvh] bg-white rounded-t-2xl flex flex-col overflow-hidden shadow-2xl animate-sheet-up"
           data-mobile-scans-sheet
           role="dialog"
         >
-          <div class="pt-2.5 pb-2.5 px-3.5 bg-white shrink-0 touch-none" data-sheet-drag-handle>
-            <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto mb-2.5"></div>
+          <div class="pt-2 pb-1.5 px-3.5 bg-white border-b border-[#EFEFEF] shrink-0 touch-none" data-sheet-drag-handle>
+            <div class="w-10 h-1 rounded-full bg-[#D4D4D4] mx-auto mb-2"></div>
             <div class="flex items-center justify-between gap-2">
               <div
                 aria-label="Вкладки сесії"
-                class="flex-1 min-w-0 flex items-center p-1 rounded-xl bg-[#F2F4F7] gap-1"
+                class="box-border h-9 flex-1 min-w-0 flex items-stretch p-0.5 rounded-md bg-[#F5F5F5] border border-[#E5E5E5] gap-0.5"
                 role="tablist"
               >
-                <button
-                  (click)="scansSheetTabChange.emit('scans')"
-                  [attr.aria-selected]="scansSheetTab() === 'scans'"
-                  [class]="
-                    scansSheetTab() === 'scans'
-                      ? 'bg-white text-[#20262E] shadow-xs'
-                      : 'text-[#667085] hover:text-[#20262E]'
-                  "
-                  class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                  data-mobile-sheet-tab="scans"
-                  role="tab"
-                  type="button"
-                >
-                  <span class="truncate">Скани</span>
-                  <span
-                    [class]="scansSheetTab() === 'scans' ? 'text-[#475467]' : 'text-[#7C8796]'"
-                    class="font-mono text-[11px] tabular-nums shrink-0"
-                  >
-                    {{ totalScans() }}
-                  </span>
-                </button>
-
                 <button
                   (click)="scansSheetTabChange.emit('remaining')"
                   [attr.aria-selected]="scansSheetTab() === 'remaining'"
                   [class]="
                     scansSheetTab() === 'remaining'
-                      ? 'bg-white text-[#20262E] shadow-xs'
-                      : 'text-[#667085] hover:text-[#20262E]'
+                      ? 'bg-white text-[#171717] shadow-xs'
+                      : 'text-[#737373] hover:text-[#171717]'
                   "
-                  class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  class="flex-1 min-w-0 h-full px-2 rounded text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
                   data-mobile-sheet-tab="remaining"
                   role="tab"
                   type="button"
                 >
-                  <span class="truncate">Залишилось</span>
-                  <span
-                    [class]="scansSheetTab() === 'remaining' ? 'text-[#475467]' : 'text-[#7C8796]'"
-                    class="font-mono text-[11px] tabular-nums shrink-0"
-                  >
-                    {{ remainingTagsCount() }}
+                  <span class="truncate">Звірка</span>
+                </button>
+
+                <button
+                  (click)="scansSheetTabChange.emit('scans')"
+                  [attr.aria-selected]="scansSheetTab() === 'scans'"
+                  [class]="
+                    scansSheetTab() === 'scans'
+                      ? 'bg-white text-[#171717] shadow-xs'
+                      : 'text-[#737373] hover:text-[#171717]'
+                  "
+                  class="flex-1 min-w-0 h-full px-2 rounded text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+                  data-mobile-sheet-tab="scans"
+                  role="tab"
+                  type="button"
+                >
+                  <span class="inline-flex items-baseline min-w-0 truncate">
+                    <span>Стрічка</span>&nbsp;<span
+                      [class]="scansSheetTab() === 'scans' ? 'text-[#525252]' : 'text-[#737373]'"
+                      class="text-xs font-normal tabular-nums"
+                    >({{ totalScans() }})</span>
                   </span>
                 </button>
               </div>
@@ -77,7 +70,7 @@
               <button
                 (click)="closeSheet.emit()"
                 aria-label="Закрити"
-                class="w-8 h-8 rounded-lg bg-[#F2F4F7] text-[#475467] flex items-center justify-center cursor-pointer shrink-0"
+                class="box-border w-9 h-9 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#525252] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                 type="button"
               >
                 <svg [size]="16" lucideX></svg>
@@ -87,8 +80,8 @@
 
           @if (scansSheetTab() === 'scans') {
             <app-inventory-mobile-scan-feed
-              [resetKey]="current.id"
-              [scans]="current.scans"
+              [refreshVersion]="remainingRefreshVersion()"
+              [sessionId]="current.id"
               emptySubtitle="Наведіть камеру на QR-мітку UA1"
             />
           } @else {
@@ -200,170 +193,192 @@
           appSheetSwipeDismiss
           aria-label="Дії та деталі сесії"
           aria-modal="true"
-          class="w-full max-h-[86dvh] overflow-y-auto bg-white rounded-t-2xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl animate-sheet-up space-y-3 no-scrollbar"
+          class="w-full max-h-[86dvh] bg-white rounded-t-2xl flex flex-col overflow-hidden shadow-2xl animate-sheet-up"
           data-mobile-actions-sheet
           role="dialog"
         >
-          <div class="-mx-4 -mt-4 px-4 pt-3 pb-1 touch-none" data-sheet-drag-handle>
-            <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto"></div>
+          <div class="pt-2.5 pb-1 bg-white shrink-0 touch-none" data-sheet-drag-handle>
+            <div class="w-10 h-1 rounded-full bg-[#D4D4D4] mx-auto"></div>
           </div>
 
-          <!-- Session Metadata + 3 KPIs + Full Scope Breakdown -->
-          <div class="p-3 rounded-2xl bg-[#F2F4F7] space-y-2.5">
-            <div>
-              <div class="text-xs font-bold text-[#20262E]">{{ current.title }}</div>
-              <div class="text-[11px] text-[#667085] mt-0.5">
-                Почато
-                <span class="font-mono">{{ current.startedAt | date: 'dd.MM.yyyy HH:mm' }}</span>
-                · {{ current.createdByName }}
+          <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pt-2 pb-4 space-y-3 no-scrollbar">
+            <!-- Title + Status -->
+            <div class="space-y-1">
+              <div class="text-sm font-semibold text-[#171717] leading-snug">
+                {{ current.title }}
               </div>
-              @if (current.status === 'Open' && lastSyncedAt(); as syncedAt) {
-                <div class="text-[10px] text-[#7C8796] mt-0.5">
-                  Оновлено <span class="font-mono">{{ syncedAt | date: 'HH:mm:ss' }}</span> ·
-                  авто 3 с
-                </div>
-              } @else if (current.completedAt) {
-                <div class="text-[10px] text-[#7C8796] mt-0.5">
+              @if (current.status === 'Open') {
+                <span
+                  class="inline-flex items-center gap-1.5 text-xs font-medium text-[#059669]"
+                  data-mobile-actions-status
+                >
+                  <span aria-hidden="true" class="w-1.5 h-1.5 rounded-full bg-[#10B981] session-live-dot"></span>
+                  <span>Триває</span>
+                </span>
+              } @else {
+                <span class="block text-xs font-medium text-[#737373]" data-mobile-actions-status>
                   Завершено
-                  <span class="font-mono">{{
-                    current.completedAt | date: 'dd.MM.yyyy HH:mm'
-                  }}</span>
+                </span>
+              }
+            </div>
+
+            <!-- Progress -->
+            <div class="border-t border-[#EFEFEF] pt-3 space-y-2">
+              @if (current.registeredInScopeAssets === 0) {
+                <div class="text-xs text-[#737373]" data-mobile-actions-no-tags>
+                  Без зареєстрованих QR-міток
+                </div>
+              } @else {
+                <div class="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+                  <span
+                    [class]="isFullyMatched() ? 'text-[#059669]' : 'text-[#171717]'"
+                    class="font-mono font-semibold"
+                  >
+                    {{ current.matchedScans | number }} / {{ current.registeredInScopeAssets | number }}
+                  </span>
+                  <span
+                    [class]="isFullyMatched() ? 'text-[#059669] font-medium' : 'text-[#737373]'"
+                    class="font-mono"
+                  >
+                    {{ progressPercent() }}%
+                  </span>
+                </div>
+                <div
+                  [attr.aria-valuenow]="progressPercent()"
+                  aria-valuemax="100"
+                  aria-valuemin="0"
+                  class="h-1.5 rounded-full bg-[#EFEFEF] overflow-hidden"
+                  role="progressbar"
+                >
+                  <div
+                    [class]="isFullyMatched() ? 'bg-[#059669]' : 'bg-[#171717]'"
+                    [style.width.%]="progressPercent()"
+                    class="h-full rounded-full transition-all duration-300"
+                  ></div>
                 </div>
               }
             </div>
 
-            <!-- 3 KPI Mini-Cards -->
-            <div class="grid grid-cols-3 gap-1.5">
-              <div class="px-2 py-1.5 rounded-xl bg-white">
-                <div class="text-[10px] text-[#667085]">Знайдено</div>
-                <div class="font-mono text-xs font-bold text-[#20262E]">
-                  {{ current.matchedScans | number }}
-                  <span class="text-[#98A2B3] font-normal">
-                    /{{ current.registeredInScopeAssets | number }}
+            <!-- Scope & Metadata -->
+            <div class="border-t border-[#EFEFEF] pt-3 space-y-2 text-xs">
+              <div class="flex items-start justify-between gap-3">
+                <span class="text-[#737373] shrink-0">МВО</span>
+                <span class="text-[#171717] text-right font-medium">{{ scopeMvoSummary() }}</span>
+              </div>
+              <div class="flex items-start justify-between gap-3">
+                <span class="text-[#737373] shrink-0">Рахунки</span>
+                <span class="text-[#171717] text-right font-mono">{{ scopeSubaccountSummary() }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-[#737373]">Позицій в обліку</span>
+                <span class="font-mono text-[#525252] tabular-nums">
+                  {{ current.expectedLedgerRows | number }}
+                </span>
+              </div>
+              @if (current.outOfScopeScans > 0) {
+                <div class="flex items-center justify-between gap-3" data-mobile-actions-out-of-scope>
+                  <span class="text-[#737373]">Поза межами</span>
+                  <span class="font-mono font-semibold text-[#B45309] tabular-nums">
+                    {{ current.outOfScopeScans | number }}
                   </span>
                 </div>
-              </div>
-              <div
-                [class]="current.outOfScopeScans > 0 ? 'bg-amber-50' : 'bg-white'"
-                class="px-2 py-1.5 rounded-xl"
-              >
-                <div
-                  [class]="current.outOfScopeScans > 0 ? 'text-amber-900' : 'text-[#667085]'"
-                  class="text-[10px]"
-                >
-                  Поза межами
-                </div>
-                <div
-                  [class]="current.outOfScopeScans > 0 ? 'text-amber-900' : 'text-[#20262E]'"
-                  class="font-mono text-xs font-bold"
-                >
-                  {{ current.outOfScopeScans | number }}
-                </div>
-              </div>
-              <div class="px-2 py-1.5 rounded-xl bg-white">
-                <div class="text-[10px] text-[#667085]">За обліком</div>
-                <div class="font-mono text-xs font-bold text-[#20262E]">
-                  {{ current.expectedLedgerRows | number }}
-                </div>
-              </div>
+              }
             </div>
 
-            <!-- Full MVO & Subaccount Scope Chips -->
-            <div class="space-y-1.5 text-[11px]">
-              <div class="flex items-start gap-2">
-                <span class="text-[#667085] shrink-0 w-14 pt-0.5">МВО:</span>
-                <div class="flex flex-wrap gap-1">
-                  @if (scopeMvoList().length === 0) {
-                    <span class="px-2 py-0.5 rounded-md bg-white text-[#344054] font-medium">
-                      Усі МВО
-                    </span>
-                  } @else {
-                    @for (mvo of scopeMvoList(); track mvo) {
-                      <span class="px-2 py-0.5 rounded-md bg-white text-[#20262E] font-medium">
-                        {{ mvo }}
-                      </span>
-                    }
-                  }
-                </div>
+            <!-- Audit -->
+            <div class="border-t border-[#EFEFEF] pt-3 space-y-1.5 text-xs">
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-[#737373]">Автор</span>
+                <span class="text-[#171717] text-right">{{ current.createdByName }}</span>
               </div>
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-[#737373]">Почато</span>
+                <span class="font-mono text-[#525252] tabular-nums">
+                  {{ current.startedAt | date: 'dd.MM.yyyy HH:mm' }}
+                </span>
+              </div>
+              @if (current.status === 'Completed' && current.completedAt) {
+                <div class="flex items-center justify-between gap-3" data-mobile-actions-completed-at>
+                  <span class="text-[#737373]">Завершено</span>
+                  <span class="font-mono text-[#525252] tabular-nums">
+                    {{ current.completedAt | date: 'dd.MM.yyyy HH:mm' }}
+                  </span>
+                </div>
+              }
+              @if (current.status === 'Open' && lastSyncedAt(); as syncedAt) {
+                <div class="flex items-center justify-between gap-3" data-mobile-actions-synced-at>
+                  <span class="text-[#737373]">Оновлено</span>
+                  <span class="font-mono text-[#737373] tabular-nums">
+                    {{ syncedAt | date: 'HH:mm:ss' }} · авто 3 с
+                  </span>
+                </div>
+              }
+            </div>
 
-              <div class="flex items-start gap-2">
-                <span class="text-[#667085] shrink-0 w-14 pt-0.5">Рахунки:</span>
-                <div class="flex flex-wrap gap-1">
-                  @if (scopeSubaccountList().length === 0) {
-                    <span class="px-2 py-0.5 rounded-md bg-white text-[#344054] font-medium">
-                      Усі субрахунки
-                    </span>
-                  } @else {
-                    @for (sub of scopeSubaccountList(); track sub) {
-                      <span
-                        class="px-2 py-0.5 rounded-md bg-white font-mono text-[#20262E] font-medium"
-                      >
-                        {{ sub }}
-                      </span>
-                    }
-                  }
-                </div>
-              </div>
+            <!-- Session Actions -->
+            <div class="border-t border-[#EFEFEF] pt-2 space-y-0.5">
+              <button
+                (click)="closeSheet.emit(); refreshNow.emit()"
+                [disabled]="refreshing() || loading()"
+                class="w-full flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-[#F5F5F5] text-left text-sm font-medium text-[#171717] cursor-pointer transition-colors disabled:opacity-40"
+                type="button"
+              >
+                <svg
+                  [class.animate-spin]="refreshing()"
+                  [size]="16"
+                  class="text-[#525252] shrink-0"
+                  lucideRotateCw
+                ></svg>
+                <span>Оновити дані зараз</span>
+              </button>
+
+              <button
+                (click)="openExport.emit(current)"
+                class="w-full flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-[#F5F5F5] text-left text-sm font-medium text-[#171717] cursor-pointer transition-colors"
+                data-mobile-actions-export-btn
+                type="button"
+              >
+                <svg [size]="16" class="text-[#525252] shrink-0" lucideDownload></svg>
+                <span>Експорт звіту</span>
+              </button>
+
+              @if (current.status === 'Open') {
+                <button
+                  (click)="requestComplete.emit()"
+                  [disabled]="completing()"
+                  class="w-full flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-[#F5F5F5] text-left text-sm font-medium text-[#171717] cursor-pointer transition-colors disabled:opacity-40"
+                  data-mobile-actions-complete-btn
+                  type="button"
+                >
+                  <svg [size]="16" class="text-[#059669] shrink-0" lucideCircleCheck></svg>
+                  <span>Завершити інвентаризацію</span>
+                </button>
+              } @else if (isAdmin()) {
+                <button
+                  (click)="requestReopen.emit()"
+                  [disabled]="reopening()"
+                  class="w-full flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-[#F5F5F5] text-left text-sm font-medium text-[#171717] cursor-pointer transition-colors disabled:opacity-40"
+                  data-mobile-actions-reopen-btn
+                  type="button"
+                >
+                  <svg [size]="16" class="text-[#525252] shrink-0" lucideRotateCcw></svg>
+                  <span>{{ reopening() ? 'Відкриття…' : 'Відкрити знову' }}</span>
+                </button>
+              }
             </div>
           </div>
 
-          <div class="space-y-1">
-            <button
-              (click)="closeSheet.emit(); refreshNow.emit()"
-              [disabled]="refreshing() || loading()"
-              class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[#F2F4F7] text-left text-xs font-semibold text-[#20262E] cursor-pointer disabled:opacity-40"
-              type="button"
-            >
-              <svg
-                [class.animate-spin]="refreshing()"
-                [size]="16"
-                class="text-[#475467]"
-                lucideRotateCw
-              ></svg>
-              <span>Оновити дані зараз</span>
-            </button>
-
-            <button
-              (click)="openExport.emit(current)"
-              class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[#F2F4F7] text-left text-xs font-semibold text-[#20262E] cursor-pointer"
-              type="button"
-            >
-              <svg [size]="16" class="text-[#475467]" lucideDownload></svg>
-              <span>Експорт звіту (.xlsx / .pdf / .csv)</span>
-            </button>
-
-            @if (current.status === 'Open') {
-              <button
-                (click)="requestComplete.emit()"
-                [disabled]="completing()"
-                class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-amber-50 text-left text-xs font-semibold text-amber-900 cursor-pointer disabled:opacity-40"
-                type="button"
-              >
-                <svg [size]="16" class="text-amber-600" lucideCircleCheck></svg>
-                <span>Завершити інвентаризацію</span>
-              </button>
-            } @else if (isAdmin()) {
-              <button
-                (click)="requestReopen.emit()"
-                [disabled]="reopening()"
-                class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[#F2F4F7] text-left text-xs font-semibold text-[#20262E] cursor-pointer disabled:opacity-40"
-                data-mobile-actions-reopen-btn
-                type="button"
-              >
-                <svg [size]="16" class="text-[#475467]" lucideRotateCcw></svg>
-                <span>{{ reopening() ? 'Відкриття…' : 'Відкрити знову' }}</span>
-              </button>
-            }
-          </div>
-
-          <button
-            (click)="closeSheet.emit()"
-            class="w-full py-2.5 rounded-xl bg-[#F2F4F7] text-xs font-semibold text-[#344054] cursor-pointer"
-            type="button"
+          <footer
+            class="shrink-0 border-t border-[#EFEFEF] bg-white px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))]"
           >
-            Закрити
-          </button>
+            <button
+              (click)="closeSheet.emit()"
+              class="w-full h-10 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-sm font-medium text-[#171717] cursor-pointer transition-colors"
+              type="button"
+            >
+              Закрити
+            </button>
+          </footer>
         </section>
       }
     }

@@ -20,6 +20,7 @@ import {
   LucideX,
 } from '@lucide/angular';
 import { InventorySessionDetailDto } from '../../models/inventory.model';
+import { formatScopeFullList } from '../../utils/inventory-scope.util';
 import { MobileScanSheet } from '../../utils/inventory-scan.util';
 import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
@@ -99,6 +100,27 @@ export class InventoryMobileSheets {
     const max = this.remainingTagsCount() > 0 ? 99 : 100;
     return Math.min(max, Math.round((current.matchedScans / current.registeredInScopeAssets) * 100));
   });
+
+  readonly isFullyMatched = computed(() => {
+    const current = this.session();
+    return (
+      current.registeredInScopeAssets > 0 &&
+      current.matchedScans >= current.registeredInScopeAssets
+    );
+  });
+
+  readonly progressPercent = computed(() => {
+    const current = this.session();
+    return current.registeredInScopeAssets > 0
+      ? Math.min(100, Math.round((current.matchedScans / current.registeredInScopeAssets) * 100))
+      : 0;
+  });
+
+  readonly scopeMvoSummary = computed(() => formatScopeFullList(this.scopeMvoList(), 'Усі МВО'));
+
+  readonly scopeSubaccountSummary = computed(() =>
+    formatScopeFullList(this.scopeSubaccountList(), 'Усі рахунки'),
+  );
 
   constructor() {
     effect(() => {

@@ -1,270 +1,495 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, Subject, throwError } from 'rxjs';
+import { vi } from 'vitest';
 import { InventoryMobileScanFeed } from './inventory-mobile-scan-feed';
-import { InventoryScanItemDto } from '../../models/inventory.model';
+import { InventoryApiService } from '../../services/inventory-api.service';
+import { ToastService } from '../../services/toast.service';
+import {
+  makeScanFeedItem,
+  makeScanFeedResponse,
+} from '../../testing/inventory-workspace.fixtures';
+import { InventoryScanFeedResponse } from '../../models/inventory.model';
 
 describe('InventoryMobileScanFeed', () => {
-  const matchedScan: InventoryScanItemDto = {
+  const matchedScan = makeScanFeedItem({
     scanId: 'scan-1',
-    assetId: 'asset-1',
-    payload: 'UA1:00000000000000000000000000000001',
     code: '1113001',
     name: 'Стілець офісний',
-    registeredForMvo: 'Іванчук М.І.',
+    payload: 'UA1:00000000000000000000000000000001',
     outcome: 'Matched',
+    actualMvo: 'Іванчук М.І.',
+    subaccount: '1113',
     scannedByName: 'Оператор',
     scannedAt: '2026-12-13T10:05:12Z',
-  };
+  });
 
-  const outOfScopeMvoScan: InventoryScanItemDto = {
+  const outOfScopeMvoScan = makeScanFeedItem({
     scanId: 'scan-2',
-    assetId: 'asset-2',
-    payload: 'UA1:ABCDEF0123456789ABCDEF0123456789',
     code: '1014999',
     name: 'Проєктор Epson',
-    registeredForMvo: 'Свідрук О.О.',
+    payload: 'UA1:ABCDEF0123456789ABCDEF0123456789',
     outcome: 'OutOfScopeMvo',
-    scannedByName: 'Оператор',
+    actualMvo: 'Свідрук О.О.',
+    subaccount: '1014',
+    scannedByName: 'Адміністратор',
     scannedAt: '2026-12-13T10:07:00Z',
-  };
+  });
 
-  const outOfScopeSubaccountScan: InventoryScanItemDto = {
+  const outOfScopeSubaccountScan = makeScanFeedItem({
     scanId: 'scan-3',
-    assetId: 'asset-3',
-    payload: 'UA1:99999999888877776666555544443333',
     code: '1016007',
     name: 'Комутатор Cisco',
-    registeredForMvo: null,
+    payload: 'UA1:99999999888877776666555544443333',
     outcome: 'OutOfScopeSubaccount',
+    actualMvo: null,
+    subaccount: '1016',
     scannedByName: 'Оператор',
     scannedAt: '2026-12-13T10:08:00Z',
-  };
+  });
 
-  const allScans: readonly InventoryScanItemDto[] = [
-    matchedScan,
-    outOfScopeMvoScan,
-    outOfScopeSubaccountScan,
-  ];
+  const defaultScans = [matchedScan, outOfScopeMvoScan, outOfScopeSubaccountScan];
 
-  function createComponent(
-    scans: readonly InventoryScanItemDto[] = allScans,
-    resetKey: string | null = 'session-1',
-  ): {
-    fixture: ComponentFixture<InventoryMobileScanFeed>;
-    component: InventoryMobileScanFeed;
-    el: HTMLElement;
-  } {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function setup(options?: {
+    sessionId?: string;
+    response?: InventoryScanFeedResponse;
+    getSessionScansImpl?: ReturnType<typeof vi.fn>;
+  }) {
+    const response =
+      options?.response ??
+      makeScanFeedResponse({
+        items: defaultScans,
+        totalCount: 3,
+        outcomeCounts: { all: 3, matched: 1, outOfScope: 2 },
+        facets: {
+          scanners: [
+            { value: 'Адміністратор', count: 1 },
+            { value: 'Оператор', count: 2 },
+          ],
+          mvos: [
+            { value: 'Іванчук М.І.', count: 1 },
+            { value: 'Свідрук О.О.', count: 1 },
+          ],
+          subaccounts: [
+            { value: '1014', count: 1 },
+            { value: '1016', count: 1 },
+            { value: '1113', count: 1 },
+          ],
+        },
+      });
+
+    const getSessionScans = options?.getSessionScansImpl ?? vi.fn().mockReturnValue(of(response));
+
     TestBed.configureTestingModule({
       imports: [InventoryMobileScanFeed],
+      providers: [
+        {
+          provide: InventoryApiService,
+          useValue: { getSessionScans },
+        },
+      ],
     });
 
     const fixture = TestBed.createComponent(InventoryMobileScanFeed);
-    fixture.componentRef.setInput('scans', scans);
-    fixture.componentRef.setInput('resetKey', resetKey);
+    fixture.componentRef.setInput('sessionId', options?.sessionId ?? 'session-1');
     fixture.detectChanges();
 
     return {
       fixture,
       component: fixture.componentInstance,
       el: fixture.nativeElement as HTMLElement,
+      spies: { getSessionScans },
     };
   }
 
-  function typeSearch(fixture: ComponentFixture<InventoryMobileScanFeed>, value: string): void {
-    const input = fixture.nativeElement.querySelector(
-      '[data-mobile-scan-search]',
-    ) as HTMLInputElement;
-    input.value = value;
-    input.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-  }
+  it('fetches scans from PC getSessionScans API and renders flat plain-text D3 cards with break-all payloads', () => {
+    const { el, spies } = setup();
 
-  function clickPill(
-    fixture: ComponentFixture<InventoryMobileScanFeed>,
-    value: 'all' | 'matched' | 'outofscope',
-  ): void {
-    const btn = fixture.nativeElement.querySelector(
-      `[data-mobile-scan-filter="${value}"]`,
-    ) as HTMLButtonElement;
-    btn.click();
-    fixture.detectChanges();
-  }
+    expect(spies.getSessionScans).toHaveBeenCalledTimes(1);
+    expect(spies.getSessionScans).toHaveBeenCalledWith('session-1', {
+      page: 1,
+      pageSize: 50,
+      sortBy: 'scannedAt',
+      sortDir: 'desc',
+    });
 
-  function getListText(el: HTMLElement): string {
-    return el.querySelector('[data-mobile-scan-list]')?.textContent ?? '';
-  }
+    // Compact h-8 search (16px on mobile to avoid iOS zoom) + icon-only filter trigger
+    const searchInput = el.querySelector<HTMLInputElement>('[data-mobile-scan-search]')!;
+    expect(searchInput.placeholder).toBe('Пошук…');
+    expect(searchInput.className).toContain('h-8');
+    expect(searchInput.className).toContain('text-base');
+    expect(searchInput.className).toContain('md:text-sm');
+    expect(searchInput.className).toContain('placeholder:text-sm');
+    const filterBtn = el.querySelector<HTMLButtonElement>('[data-mobile-scan-filters-btn]')!;
+    expect(filterBtn.className).toContain('w-8');
+    expect(filterBtn.textContent?.trim()).toBe('');
 
-  function getPillText(el: HTMLElement, value: 'all' | 'matched' | 'outofscope'): string {
-    return (
-      el.querySelector(`[data-mobile-scan-filter="${value}"]`)?.textContent?.replace(/\s+/g, ' ').trim() ??
-      ''
+    const cards = Array.from(el.querySelectorAll<HTMLElement>('[data-mobile-scan-item]'));
+    expect(cards.length).toBe(3);
+
+    // Plain-text outcomes (no colored pill background, no left border stripe)
+    const outcomes = cards.map((c) => c.querySelector<HTMLElement>('[data-mobile-scan-outcome]')!);
+    expect(outcomes[0].textContent?.trim()).toBe('Збіг');
+    expect(outcomes[0].className).toContain('text-[#15803D]');
+    expect(outcomes[0].className).not.toContain('bg-');
+    expect(outcomes[1].textContent?.trim()).toBe('Поза межами МВО');
+    expect(outcomes[1].className).toContain('text-[#B45309]');
+    expect(outcomes[2].textContent?.trim()).toBe('Поза межами рахунку');
+    expect(outcomes[2].className).toContain('text-[#B45309]');
+
+    // OutOfScopeMvo shows actualMvo subtly alongside code and scanner
+    expect(cards[0].querySelector('[data-mobile-scan-actual-mvo]')).toBeNull();
+    expect(cards[1].querySelector('[data-mobile-scan-actual-mvo]')?.textContent?.trim()).toBe('Свідрук О.О.');
+    expect(cards[2].querySelector('[data-mobile-scan-actual-mvo]')).toBeNull();
+
+    // Borderless mono code chip + full break-all payload
+    expect(cards[0].querySelector('[data-mobile-scan-code-chip]')?.className).toContain('bg-[#F5F5F5]');
+    const payload = cards[0].querySelector<HTMLElement>('[data-mobile-scan-payload]')!;
+    expect(payload.textContent?.trim()).toBe('UA1:00000000000000000000000000000001');
+    expect(payload.className).toContain('break-all');
+  });
+
+  it('supports outcome, scanner, MVO, and subaccount filters in the in-panel drawer with Escape precedence and session reset', async () => {
+    const { fixture, component, el, spies } = setup();
+    document.body.appendChild(el);
+
+    try {
+      const filtersBtn = el.querySelector<HTMLButtonElement>('[data-mobile-scan-filters-btn]')!;
+      filtersBtn.focus();
+      filtersBtn.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const panel = el.querySelector<HTMLElement>('[data-mobile-scan-filters-panel]')!;
+      expect(panel).not.toBeNull();
+      expect(document.activeElement).toBe(panel);
+      expect(panel.querySelector('[data-mobile-scan-outcome-filter="all"]')?.textContent).toContain('Усі події');
+      expect(panel.querySelector('[data-mobile-scan-outcome-filter="all"]')?.textContent).toContain('3');
+      expect(panel.querySelector('[data-mobile-scan-outcome-filter="matched"]')?.textContent).toContain('Збіг');
+      expect(panel.querySelector('[data-mobile-scan-outcome-filter="outofscope"]')?.textContent).toContain('Поза межами');
+      expect(panel.querySelector('[data-mobile-scan-filters-apply]')?.textContent?.trim()).toBe('Показати (3)');
+
+      spies.getSessionScans.mockClear();
+      panel.querySelector<HTMLButtonElement>('[data-mobile-scan-outcome-filter="outofscope"]')!.click();
+      fixture.detectChanges();
+      expect(spies.getSessionScans).toHaveBeenCalledWith('session-1', {
+        outcome: 'outofscope',
+        page: 1,
+        pageSize: 50,
+        sortBy: 'scannedAt',
+        sortDir: 'desc',
+      });
+      expect(filtersBtn.textContent?.trim()).toBe('1');
+      expect(filtersBtn.className).toContain('bg-[#171717]');
+
+      spies.getSessionScans.mockClear();
+      component.setScannerFilter(['Оператор']);
+      component.setMvoFilter(['Свідрук О.О.']);
+      component.setSubaccountFilter(['1014']);
+      fixture.detectChanges();
+      expect(spies.getSessionScans).toHaveBeenLastCalledWith('session-1', {
+        outcome: 'outofscope',
+        scanner: ['Оператор'],
+        mvo: ['Свідрук О.О.'],
+        subaccount: ['1014'],
+        page: 1,
+        pageSize: 50,
+        sortBy: 'scannedAt',
+        sortDir: 'desc',
+      });
+      expect(filtersBtn.textContent?.trim()).toBe('4');
+
+      // Escape inside open MultiSelect closes only dropdown; second Escape closes panel and restores focus
+      const scannerInput = panel.querySelector<HTMLInputElement>(
+        '[data-mobile-scan-filter-scanner] input[type="text"]',
+      )!;
+      scannerInput.focus();
+      fixture.detectChanges();
+      expect(panel.querySelector('[data-mobile-scan-filter-scanner] [data-ms-panel]')).not.toBeNull();
+      scannerInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(panel.querySelector('[data-mobile-scan-filter-scanner] [data-ms-panel]')).toBeNull();
+      expect(component.filtersOpen()).toBe(true);
+
+      const docSpy = vi.fn();
+      document.addEventListener('keydown', docSpy);
+      try {
+        scannerInput.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        );
+        fixture.detectChanges();
+        expect(docSpy).not.toHaveBeenCalled();
+      } finally {
+        document.removeEventListener('keydown', docSpy);
+      }
+      expect(component.filtersOpen()).toBe(false);
+      expect(document.activeElement).toBe(filtersBtn);
+
+      // Silent refreshVersion preserves active filters (uses pageSize: 100)
+      spies.getSessionScans.mockClear();
+      fixture.componentRef.setInput('refreshVersion', 1);
+      fixture.detectChanges();
+      expect(spies.getSessionScans).toHaveBeenCalledWith('session-1', {
+        outcome: 'outofscope',
+        scanner: ['Оператор'],
+        mvo: ['Свідрук О.О.'],
+        subaccount: ['1014'],
+        page: 1,
+        pageSize: 100,
+        sortBy: 'scannedAt',
+        sortDir: 'desc',
+      });
+
+      // Reset clears all filters
+      component.openFilters();
+      fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[data-mobile-scan-filters-reset]')!.click();
+      fixture.detectChanges();
+      expect(component.activeFilterCount()).toBe(0);
+      expect(component.outcomeFilter()).toBe('all');
+
+      // Changing sessionId resets filters and closes panel
+      component.setOutcomeFilter('matched');
+      fixture.componentRef.setInput('sessionId', 'session-2');
+      fixture.detectChanges();
+      expect(component.filtersOpen()).toBe(false);
+      expect(component.outcomeFilter()).toBe('all');
+      expect(component.selectedScanners()).toEqual([]);
+      expect(component.selectedMvos()).toEqual([]);
+      expect(component.selectedSubaccounts()).toEqual([]);
+    } finally {
+      el.remove();
+    }
+  });
+
+  it('appends page 2 with Завантажити ще, queues silent refresh during append, clamps currentPage on shrink, and refreshes multi-page sequentially with pageSize 100', () => {
+    const appendPage2$ = new Subject<InventoryScanFeedResponse>();
+    const silentPage1$ = new Subject<InventoryScanFeedResponse>();
+    const seqPage1$ = new Subject<InventoryScanFeedResponse>();
+    const seqPage2$ = new Subject<InventoryScanFeedResponse>();
+
+    const makeScans = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        makeScanFeedItem({
+          scanId: `${prefix}-${i + 1}`,
+          name: `${prefix} ${i + 1}`,
+        }),
+      );
+
+    const getSessionScans = vi.fn().mockReturnValue(
+      of(
+        makeScanFeedResponse({
+          items: makeScans('p1', 50),
+          page: 1,
+          pageSize: 50,
+          totalCount: 120,
+          outcomeCounts: { all: 120, matched: 120, outOfScope: 0 },
+        }),
+      ),
     );
-  }
 
-  it('renders all scans with accurate counts and hides filter bar when scans is empty', () => {
-    const empty = createComponent([]);
-    expect(empty.el.querySelector('[data-mobile-scan-search]')).toBeNull();
-    expect(empty.el.querySelector('[data-mobile-scan-filter="all"]')).toBeNull();
-    expect(empty.el.textContent).toContain('Сканів ще немає');
+    const { fixture, component, el } = setup({ getSessionScansImpl: getSessionScans });
+    expect(component.currentPage()).toBe(1);
+
+    // 1. Trigger silent refresh while append is in flight -> append is NOT cancelled
+    getSessionScans.mockReset();
+    getSessionScans.mockReturnValueOnce(appendPage2$).mockReturnValueOnce(silentPage1$);
+
+    el.querySelector<HTMLButtonElement>('[data-mobile-scan-load-more]')!.click();
+    fixture.detectChanges();
+    expect(getSessionScans).toHaveBeenCalledTimes(1);
+
+    fixture.componentRef.setInput('refreshVersion', 1);
+    fixture.detectChanges();
+    expect(appendPage2$.observed).toBe(true);
+    expect(getSessionScans).toHaveBeenCalledTimes(1);
+
+    appendPage2$.next(
+      makeScanFeedResponse({
+        items: makeScans('p2', 50),
+        page: 2,
+        pageSize: 50,
+        totalCount: 120,
+      }),
+    );
+    appendPage2$.complete();
+    fixture.detectChanges();
+
+    expect(getSessionScans).toHaveBeenCalledTimes(2);
+    expect(getSessionScans).toHaveBeenLastCalledWith('session-1', {
+      page: 1,
+      pageSize: 100,
+      sortBy: 'scannedAt',
+      sortDir: 'desc',
+    });
+
+    silentPage1$.next(
+      makeScanFeedResponse({
+        items: makeScans('s1', 100),
+        page: 1,
+        pageSize: 100,
+        totalCount: 120,
+      }),
+    );
+    silentPage1$.complete();
+    fixture.detectChanges();
+    expect(component.currentPage()).toBe(2);
+
+    // 2. Append page 3 -> multi-page silent refresh runs sequentially at pageSize: 100 and clamps currentPage when totalCount shrinks
+    getSessionScans.mockReset();
+    getSessionScans.mockReturnValueOnce(
+      of(
+        makeScanFeedResponse({
+          items: makeScans('p3', 20),
+          page: 3,
+          pageSize: 50,
+          totalCount: 120,
+        }),
+      ),
+    );
+    el.querySelector<HTMLButtonElement>('[data-mobile-scan-load-more]')!.click();
+    fixture.detectChanges();
+    expect(component.currentPage()).toBe(3);
+
+    getSessionScans.mockReset();
+    getSessionScans.mockReturnValueOnce(seqPage1$).mockReturnValueOnce(seqPage2$);
+    fixture.componentRef.setInput('refreshVersion', 2);
+    fixture.detectChanges();
+    expect(getSessionScans).toHaveBeenCalledTimes(1);
+
+    seqPage1$.next(
+      makeScanFeedResponse({
+        items: makeScans('shrunk', 40),
+        page: 1,
+        pageSize: 100,
+        totalCount: 40,
+      }),
+    );
+    seqPage1$.complete();
+    fixture.detectChanges();
+    expect(getSessionScans).toHaveBeenCalledTimes(2);
+    expect(getSessionScans).toHaveBeenLastCalledWith('session-1', {
+      page: 2,
+      pageSize: 100,
+      sortBy: 'scannedAt',
+      sortDir: 'desc',
+    });
+
+    seqPage2$.next(
+      makeScanFeedResponse({
+        items: [],
+        page: 2,
+        pageSize: 100,
+        totalCount: 40,
+      }),
+    );
+    seqPage2$.complete();
+    fixture.detectChanges();
+    expect(component.currentPage()).toBe(1);
+    expect(component.items().length).toBe(40);
+  });
+
+  it('debounces search, handles empty states, shows error toast on failed search, and suppresses silent/401 toasts', () => {
+    vi.useFakeTimers();
+    const { fixture, el, spies } = setup();
+
+    const searchInput = el.querySelector<HTMLInputElement>('[data-mobile-scan-search]')!;
+    searchInput.value = '  epson  ';
+    searchInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(spies.getSessionScans).toHaveBeenCalledTimes(1);
+
+    spies.getSessionScans.mockReturnValue(
+      of(
+        makeScanFeedResponse({
+          items: [],
+          totalCount: 0,
+          outcomeCounts: { all: 0, matched: 0, outOfScope: 0 },
+        }),
+      ),
+    );
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    expect(spies.getSessionScans).toHaveBeenCalledWith('session-1', {
+      search: 'epson',
+      page: 1,
+      pageSize: 50,
+      sortBy: 'scannedAt',
+      sortDir: 'desc',
+    });
+    expect(el.querySelector('[data-mobile-scan-empty-search]')).not.toBeNull();
+
+    spies.getSessionScans.mockClear();
+    el.querySelector<HTMLButtonElement>('[data-mobile-scan-reset-search]')!.click();
+    fixture.detectChanges();
+    expect(spies.getSessionScans).toHaveBeenCalledWith('session-1', {
+      page: 1,
+      pageSize: 50,
+      sortBy: 'scannedAt',
+      sortDir: 'desc',
+    });
+
+    spies.getSessionScans.mockReturnValue(
+      of(makeScanFeedResponse({ items: [matchedScan], totalCount: 1 })),
+    );
+    searchInput.value = 'chair';
+    searchInput.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+
+    const toast = TestBed.inject(ToastService);
+    toast.clearAll();
+    spies.getSessionScans.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    searchInput.value = 'fail';
+    searchInput.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    expect(toast.toasts()[0]).toMatchObject({
+      kind: 'error',
+      title: 'Не вдалося оновити стрічку',
+      actionLabel: 'Повторити',
+    });
+
+    toast.clearAll();
+    fixture.componentRef.setInput('refreshVersion', 1);
+    fixture.detectChanges();
+    expect(toast.toasts().length).toBe(0);
+
+    spies.getSessionScans.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 401 })));
+    fixture.componentInstance.retryLoad();
+    fixture.detectChanges();
+    expect(toast.toasts().length).toBe(0);
+  });
+
+  it('shows empty state and error card with retry on initial failure', () => {
+    const empty = setup({
+      response: makeScanFeedResponse({
+        items: [],
+        totalCount: 0,
+        outcomeCounts: { all: 0, matched: 0, outOfScope: 0 },
+      }),
+    });
+    expect(empty.el.querySelector('[data-mobile-scan-empty-all]')?.textContent).toContain(
+      'Сканів ще немає',
+    );
 
     TestBed.resetTestingModule();
-
-    const populated = createComponent(allScans);
-    expect(populated.el.querySelector('[data-mobile-scan-search]')).not.toBeNull();
-    expect(populated.el.querySelector('[data-mobile-scan-filtered-count]')).toBeNull();
-    expect(getPillText(populated.el, 'all')).toBe('Усі 3');
-    expect(getPillText(populated.el, 'matched')).toBe('Знайдено 1');
-    expect(getPillText(populated.el, 'outofscope')).toBe('Поза межами 2');
-    expect(getListText(populated.el)).toContain('Стілець офісний');
-    expect(getListText(populated.el)).toContain('Проєктор Epson');
-    expect(getListText(populated.el)).toContain('Комутатор Cisco');
-  });
-
-  it('filters client-side case-insensitively by name, code, payload, and registeredForMvo', () => {
-    const { fixture, el } = createComponent(allScans);
-
-    // By name (mixed case + surrounding whitespace)
-    typeSearch(fixture, '  пРоЄкТоР  ');
-    expect(getListText(el)).toContain('Проєктор Epson');
-    expect(getListText(el)).not.toContain('Стілець офісний');
-    expect(getListText(el)).not.toContain('Комутатор Cisco');
-
-    // By code
-    typeSearch(fixture, '1016007');
-    expect(getListText(el)).toContain('Комутатор Cisco');
-    expect(getListText(el)).not.toContain('Проєктор Epson');
-
-    // By payload (lowercase)
-    typeSearch(fixture, 'abcdef012345');
-    expect(getListText(el)).toContain('Проєктор Epson');
-    expect(getListText(el)).not.toContain('Комутатор Cisco');
-
-    // By registeredForMvo (scan with null registeredForMvo does not match or throw)
-    typeSearch(fixture, 'іванчук');
-    expect(getListText(el)).toContain('Стілець офісний');
-    expect(getListText(el)).not.toContain('Комутатор Cisco');
-    expect(getListText(el)).not.toContain('Проєктор Epson');
-  });
-
-  it('filters by outcome pills, updates aria-pressed, and updates counts dynamically with active search', () => {
-    const { fixture, el } = createComponent(allScans);
-
-    const allBtn = el.querySelector('[data-mobile-scan-filter="all"]') as HTMLButtonElement;
-    const matchedBtn = el.querySelector('[data-mobile-scan-filter="matched"]') as HTMLButtonElement;
-    const outBtn = el.querySelector('[data-mobile-scan-filter="outofscope"]') as HTMLButtonElement;
-
-    expect(allBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(matchedBtn.getAttribute('aria-pressed')).toBe('false');
-    expect(outBtn.getAttribute('aria-pressed')).toBe('false');
-
-    // Out of scope covers both OutOfScopeMvo and OutOfScopeSubaccount
-    clickPill(fixture, 'outofscope');
-    expect(outBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(allBtn.getAttribute('aria-pressed')).toBe('false');
-    expect(getListText(el)).not.toContain('Стілець офісний');
-    expect(getListText(el)).toContain('Проєктор Epson');
-    expect(getListText(el)).toContain('Комутатор Cisco');
-
-    // Matched
-    clickPill(fixture, 'matched');
-    expect(matchedBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(getListText(el)).toContain('Стілець офісний');
-    expect(getListText(el)).not.toContain('Проєктор Epson');
-
-    // Active search updates pill counts dynamically
-    clickPill(fixture, 'all');
-    typeSearch(fixture, 'epson');
-    expect(getPillText(el, 'all')).toBe('Усі 1');
-    expect(getPillText(el, 'matched')).toBe('Знайдено 0');
-    expect(getPillText(el, 'outofscope')).toBe('Поза межами 1');
-  });
-
-  it('shows filtered count summary and clears search with the X button', () => {
-    const { fixture, el } = createComponent(allScans);
-
-    expect(el.querySelector('[data-mobile-scan-search-clear]')).toBeNull();
-
-    typeSearch(fixture, 'cisco');
-    expect(el.querySelector('[data-mobile-scan-filtered-count]')?.textContent).toContain(
-      'Показано 1 із 3',
-    );
-
-    const clearBtn = el.querySelector('[data-mobile-scan-search-clear]') as HTMLButtonElement;
-    expect(clearBtn).not.toBeNull();
-    clearBtn.click();
-    fixture.detectChanges();
-
-    expect((el.querySelector('[data-mobile-scan-search]') as HTMLInputElement).value).toBe('');
-    expect(el.querySelector('[data-mobile-scan-search-clear]')).toBeNull();
-    expect(el.querySelector('[data-mobile-scan-filtered-count]')).toBeNull();
-    expect(getListText(el)).toContain('Стілець офісний');
-    expect(getListText(el)).toContain('Комутатор Cisco');
-  });
-
-  it('shows filtered empty state and resets filters via both CTA and inline buttons', () => {
-    const { fixture, el, component } = createComponent(allScans);
-
-    typeSearch(fixture, 'cisco');
-    clickPill(fixture, 'matched');
-
-    const emptyFiltered = el.querySelector('[data-mobile-scan-empty-filtered]') as HTMLElement;
-    expect(emptyFiltered).not.toBeNull();
-    expect(emptyFiltered.textContent).toContain('За обраними фільтрами сканів не знайдено');
-    expect(el.querySelector('[data-mobile-scan-filtered-count]')?.textContent).toContain(
-      'Показано 0 із 3',
-    );
-
-    // Reset via empty-state CTA button
-    (el.querySelector('[data-mobile-scan-reset-filters]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    expect(component.searchQuery()).toBe('');
-    expect(component.outcomeFilter()).toBe('all');
-    expect(el.querySelector('[data-mobile-scan-empty-filtered]')).toBeNull();
-    expect(getListText(el)).toContain('Стілець офісний');
-
-    // Reset via inline summary button
-    typeSearch(fixture, 'epson');
-    clickPill(fixture, 'outofscope');
-    (el.querySelector('[data-mobile-scan-reset-inline]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    expect(component.searchQuery()).toBe('');
-    expect(component.outcomeFilter()).toBe('all');
-    expect(getListText(el)).toContain('Комутатор Cisco');
-  });
-
-  it('preserves active filters on polling updates and resets them when resetKey changes', () => {
-    const { fixture, component, el } = createComponent(allScans, 'session-1');
-
-    typeSearch(fixture, 'проєктор');
-    clickPill(fixture, 'outofscope');
-
-    // Simulated 3s polling update with same resetKey
-    const newScan: InventoryScanItemDto = {
-      scanId: 'scan-4',
-      assetId: 'asset-4',
-      payload: 'UA1:12345678123456781234567812345678',
-      code: '1014888',
-      name: 'Проєктор BenQ',
-      registeredForMvo: 'Петренко П.П.',
-      outcome: 'OutOfScopeMvo',
-      scannedByName: 'Оператор',
-      scannedAt: '2026-12-13T10:09:00Z',
-    };
-    fixture.componentRef.setInput('scans', [newScan, ...allScans]);
-    fixture.detectChanges();
-
-    expect(component.searchQuery()).toBe('проєктор');
-    expect(component.outcomeFilter()).toBe('outofscope');
-    expect(getListText(el)).toContain('Проєктор Epson');
-    expect(getListText(el)).toContain('Проєктор BenQ');
-    expect(getListText(el)).not.toContain('Стілець офісний');
-
-    // Switching to another session resets filters
-    fixture.componentRef.setInput('resetKey', 'session-2');
-    fixture.detectChanges();
-
-    expect(component.searchQuery()).toBe('');
-    expect(component.outcomeFilter()).toBe('all');
-    expect(getListText(el)).toContain('Стілець офісний');
-    expect(getListText(el)).toContain('Комутатор Cisco');
+    const getSessionScans = vi
+      .fn()
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+      .mockReturnValueOnce(of(makeScanFeedResponse({ items: [matchedScan], totalCount: 1 })));
+    const failed = setup({ getSessionScansImpl: getSessionScans });
+    expect(failed.el.querySelector('[data-mobile-scan-error]')).not.toBeNull();
+    failed.el.querySelector<HTMLButtonElement>('[data-mobile-scan-retry]')!.click();
+    failed.fixture.detectChanges();
+    expect(failed.el.querySelector('[data-mobile-scan-error]')).toBeNull();
+    expect(failed.el.querySelectorAll('[data-mobile-scan-item]').length).toBe(1);
   });
 });

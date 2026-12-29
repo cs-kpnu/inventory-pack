@@ -1,21 +1,26 @@
 import {
+  afterNextRender,
   Component,
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   output,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   catchError,
+  concatMap,
   EMPTY,
-  forkJoin,
+  from,
   map,
   of,
   Subject,
@@ -23,11 +28,13 @@ import {
   switchMap,
   takeUntil,
   timer,
+  toArray,
 } from 'rxjs';
 import {
+  LucideArrowLeft,
   LucideChevronDown,
   LucideChevronUp,
-  LucideCircleCheck,
+  LucideFilter,
   LucideKeyboard,
   LucideRefreshCw,
   LucideSearch,
@@ -38,15 +45,29 @@ import {
   InventoryItemTagsResponse,
   InventoryItemTagsState,
   InventoryReconciliationItemDto,
+  InventoryReconciliationListResponse,
+  InventoryReconciliationStatusCountsDto,
+  InventoryReconciliationStatusFilter,
   InventorySessionItemsQuery,
 } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ToastService } from '../../services/toast.service';
+import { MultiSelect, MultiSelectOption } from '../multi-select/multi-select';
+import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 50;
+const SILENT_REFRESH_PAGE_SIZE = 100;
 const SEARCH_DEBOUNCE_MS = 250;
 
-export interface UnscannedItemTagEntry {
+const EMPTY_STATUS_COUNTS: InventoryReconciliationStatusCountsDto = {
+  all: 0,
+  missing: 0,
+  partial: 0,
+  found: 0,
+  unlabeled: 0,
+};
+
+export interface ItemTagEntry {
   code: string;
   asset: InventoryItemTagDto;
 }
@@ -59,7 +80,11 @@ interface TagCountSnapshot {
 interface LoadRequest {
   sessionId: string;
   search: string;
-  silent: boolean;
+  status: InventoryReconciliationStatusFilter;
+  mvos: readonly string[];
+  subaccounts: readonly string[];
+  page: number;
+  mode: 'replace' | 'append' | 'silent';
 }
 
 interface SearchEvent {
@@ -67,13 +92,32 @@ interface SearchEvent {
   immediate: boolean;
 }
 
+function normalizeFilterValues(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  return result;
+}
+
 @Component({
   selector: 'app-inventory-mobile-remaining-list',
   imports: [
     CommonModule,
+    MultiSelect,
+    LucideArrowLeft,
     LucideChevronDown,
     LucideChevronUp,
-    LucideCircleCheck,
+    LucideFilter,
     LucideKeyboard,
     LucideRefreshCw,
     LucideSearch,
@@ -81,13 +125,18 @@ interface SearchEvent {
   ],
   templateUrl: './inventory-mobile-remaining-list.html',
   host: {
-    class: 'flex flex-col flex-1 min-h-0 overflow-hidden bg-white',
+    class: 'relative flex flex-col flex-1 min-h-0 overflow-hidden bg-white',
   },
 })
 export class InventoryMobileRemainingList {
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly toastService = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  private readonly filtersBtn = viewChild<ElementRef<HTMLButtonElement>>('filtersBtn');
+  private readonly filtersDrawerEl = viewChild<ElementRef<HTMLElement>>('filtersDrawerEl');
 
   readonly sessionId = input.required<string>();
   readonly isOpen = input<boolean>(true);
@@ -96,10 +145,20 @@ export class InventoryMobileRemainingList {
   readonly prefillManualPayload = output<string>();
 
   readonly searchQuery = signal<string>('');
+  readonly filtersOpen = signal<boolean>(false);
+  readonly statusFilter = signal<InventoryReconciliationStatusFilter>('all');
+  readonly selectedMvos = signal<string[]>([]);
+  readonly selectedSubaccounts = signal<string[]>([]);
+
   readonly items = signal<readonly InventoryReconciliationItemDto[]>([]);
-  readonly totalRemainingItems = signal<number>(0);
-  readonly unlabeledCount = signal<number>(0);
+  readonly totalCount = signal<number>(0);
+  readonly currentPage = signal<number>(1);
+  readonly statusCounts = signal<InventoryReconciliationStatusCountsDto>(EMPTY_STATUS_COUNTS);
+  private readonly rawMvoFacets = signal<readonly MultiSelectOption[]>([]);
+  private readonly rawSubaccountFacets = signal<readonly MultiSelectOption[]>([]);
+
   readonly loading = signal<boolean>(false);
+  readonly loadingMore = signal<boolean>(false);
   readonly hasLoadedOnce = signal<boolean>(false);
   readonly error = signal<string | null>(null);
 
@@ -107,9 +166,30 @@ export class InventoryMobileRemainingList {
   readonly tagsByEntryId = signal<ReadonlyMap<string, InventoryItemTagsState>>(new Map());
 
   readonly normalizedQuery = computed(() => this.searchQuery().trim());
-  readonly hasTruncatedItems = computed(() => this.items().length < this.totalRemainingItems());
-  readonly showStatusStrip = computed(
-    () => this.hasLoadedOnce() && (this.unlabeledCount() > 0 || this.hasTruncatedItems()),
+  readonly hasMore = computed(() => this.items().length < this.totalCount());
+  readonly activeFilterCount = computed(
+    () =>
+      (this.statusFilter() !== 'all' ? 1 : 0) +
+      this.selectedMvos().length +
+      this.selectedSubaccounts().length,
+  );
+  readonly statusFilterOptions = computed<
+    ReadonlyArray<{ value: InventoryReconciliationStatusFilter; label: string; count: number }>
+  >(() => {
+    const counts = this.statusCounts();
+    return [
+      { value: 'all', label: 'Усі позиції', count: counts.all },
+      { value: 'missing', label: 'Не знайдено', count: counts.missing },
+      { value: 'partial', label: 'Частково', count: counts.partial },
+      { value: 'found', label: 'Знайдено', count: counts.found },
+      { value: 'unlabeled', label: 'Без QR-міток', count: counts.unlabeled },
+    ];
+  });
+  readonly mvoOptions = computed<MultiSelectOption[]>(() =>
+    mergeSelectedFacetOptions(this.rawMvoFacets(), this.selectedMvos(), 'alpha'),
+  );
+  readonly subaccountOptions = computed<MultiSelectOption[]>(() =>
+    mergeSelectedFacetOptions(this.rawSubaccountFacets(), this.selectedSubaccounts(), 'numeric'),
   );
 
   private readonly loadTrigger$ = new Subject<LoadRequest>();
@@ -120,12 +200,16 @@ export class InventoryMobileRemainingList {
   private readonly activeTagSubscriptions = new Map<string, Subscription>();
 
   private activeSessionId: string | null = null;
+  private activeRequestMode: 'replace' | 'append' | 'silent' | null = null;
+  private pendingSilentRefresh = false;
   private lastRefreshVersion = 0;
   private lastDispatchedSearch: string | null = '';
+  private filtersReturnFocus: HTMLElement | null = null;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.cancelAllTagSubscriptions();
+      this.filtersReturnFocus = null;
     });
 
     this.searchInput$
@@ -145,39 +229,59 @@ export class InventoryMobileRemainingList {
         if (trimmed === this.lastDispatchedSearch) {
           return;
         }
-        this.triggerLoad(false, trimmed);
+        this.triggerLoad('replace', trimmed, 1);
       });
 
     this.loadTrigger$
       .pipe(
-        switchMap(({ sessionId, search, silent }) => {
-          if (!silent) {
+        switchMap(({ sessionId, search, status, mvos, subaccounts, page, mode }) => {
+          if (mode === 'replace') {
             this.loading.set(true);
+            this.loadingMore.set(false);
             this.error.set(null);
+          } else if (mode === 'append') {
+            this.loadingMore.set(true);
           }
 
           const baseQuery: InventorySessionItemsQuery = {
-            page: 1,
             pageSize: PAGE_SIZE,
-            sortBy: 'name',
-            sortDir: 'asc',
+            sortBy: 'status',
+            sortDir: 'desc',
+            ...(status !== 'all' ? { status } : {}),
             ...(search ? { search } : {}),
+            ...(mvos.length > 0 ? { mvo: mvos } : {}),
+            ...(subaccounts.length > 0 ? { subaccount: subaccounts } : {}),
           };
 
-          return forkJoin({
-            partial: this.inventoryApi.getSessionItems(sessionId, {
-              ...baseQuery,
-              status: 'partial',
-            }),
-            missing: this.inventoryApi.getSessionItems(sessionId, {
-              ...baseQuery,
-              status: 'missing',
-            }),
-          }).pipe(
+          const silentPages =
+            mode === 'silent'
+              ? Math.max(1, Math.ceil((page * PAGE_SIZE) / SILENT_REFRESH_PAGE_SIZE))
+              : 1;
+
+          const request$ =
+            mode === 'silent'
+              ? from(Array.from({ length: silentPages }, (_, idx) => idx + 1)).pipe(
+                  concatMap((silentPage) =>
+                    this.inventoryApi.getSessionItems(sessionId, {
+                      ...baseQuery,
+                      page: silentPage,
+                      pageSize: SILENT_REFRESH_PAGE_SIZE,
+                    }),
+                  ),
+                  toArray(),
+                )
+              : this.inventoryApi
+                  .getSessionItems(sessionId, { ...baseQuery, page })
+                  .pipe(map((res) => [res]));
+
+          return request$.pipe(
             catchError((err: unknown) => {
               if (this.sessionId() === sessionId) {
+                this.activeRequestMode = null;
+                this.pendingSilentRefresh = false;
+                this.loading.set(false);
+                this.loadingMore.set(false);
                 if (err instanceof HttpErrorResponse && err.status === 401) {
-                  this.loading.set(false);
                   return EMPTY;
                 }
                 const message = this.extractErrorMessage(
@@ -185,52 +289,75 @@ export class InventoryMobileRemainingList {
                   'Не вдалося завантажити список позицій.',
                 );
                 if (this.items().length > 0) {
-                  if (!silent) {
+                  if (mode !== 'silent') {
                     this.toastService.showError({
-                      title: 'Не вдалося оновити залишок',
+                      title: 'Не вдалося оновити звірку',
                       detail: message,
                       actionLabel: 'Повторити',
-                      onAction: () => this.retryLoad(),
+                      onAction: () =>
+                        mode === 'append' ? this.loadMore() : this.retryLoad(),
                     });
                   }
                 } else {
                   this.error.set(message);
                 }
-                if (!silent) {
+                if (mode === 'replace') {
                   this.lastDispatchedSearch = null;
                 }
-                this.loading.set(false);
               }
               return EMPTY;
             }),
-            map((response) => ({ sessionId, response })),
+            map((responses) => ({ sessionId, responses, page, mode })),
           );
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(({ sessionId, response }) => {
-        if (this.sessionId() !== sessionId) {
+      .subscribe(({ sessionId, responses, page, mode }) => {
+        if (this.sessionId() !== sessionId || responses.length === 0) {
           return;
         }
 
-        const seen = new Set(response.partial.items.map((item) => item.ledgerEntryId));
-        const uniqueMissing = response.missing.items.filter(
-          (item) => !seen.has(item.ledgerEntryId),
+        this.activeRequestMode = null;
+
+        const primary: InventoryReconciliationListResponse = responses[0];
+        const rawFetchedItems = responses.flatMap((res) => res.items);
+        const fetchedItems =
+          mode === 'silent' ? rawFetchedItems.slice(0, page * PAGE_SIZE) : rawFetchedItems;
+        const mergedItems =
+          mode === 'append'
+            ? this.deduplicateItems([...this.items(), ...fetchedItems])
+            : this.deduplicateItems(fetchedItems);
+
+        const maxPage = Math.max(1, Math.ceil(primary.totalCount / PAGE_SIZE));
+        const nextPage =
+          mode === 'append' && fetchedItems.length === 0
+            ? Math.min(maxPage, Math.max(1, Math.ceil(mergedItems.length / PAGE_SIZE)))
+            : Math.min(page, maxPage);
+
+        this.items.set(mergedItems);
+        this.totalCount.set(primary.totalCount);
+        this.currentPage.set(nextPage);
+        this.statusCounts.set(primary.statusCounts);
+        this.rawMvoFacets.set(
+          primary.facets.mvos.map((f) => ({ value: f.value, label: f.value, count: f.count })),
         );
-        const duplicateCount = response.missing.items.length - uniqueMissing.length;
-        const combined = [...response.partial.items, ...uniqueMissing];
-        this.items.set(combined);
-        this.totalRemainingItems.set(
-          Math.max(
-            combined.length,
-            response.partial.totalCount + response.missing.totalCount - duplicateCount,
-          ),
+        this.rawSubaccountFacets.set(
+          primary.facets.subaccounts.map((f) => ({
+            value: f.value,
+            label: f.value,
+            count: f.count,
+          })),
         );
-        this.unlabeledCount.set(response.missing.statusCounts.unlabeled);
         this.hasLoadedOnce.set(true);
         this.loading.set(false);
+        this.loadingMore.set(false);
         this.error.set(null);
-        this.syncTagsCache(sessionId, combined);
+        this.syncTagsCache(sessionId, mergedItems);
+
+        if (this.pendingSilentRefresh) {
+          this.pendingSilentRefresh = false;
+          this.triggerLoad('silent', this.searchQuery().trim(), this.currentPage());
+        }
       });
 
     effect(() => {
@@ -240,7 +367,7 @@ export class InventoryMobileRemainingList {
         untracked(() => {
           this.resetForSession();
           this.lastRefreshVersion = this.refreshVersion();
-          this.triggerLoad(false, '');
+          this.triggerLoad('replace', '', 1);
         });
       }
     });
@@ -251,7 +378,7 @@ export class InventoryMobileRemainingList {
         this.lastRefreshVersion = version;
         untracked(() => {
           if (this.activeSessionId) {
-            this.triggerLoad(true, this.searchQuery().trim());
+            this.triggerLoad('silent', this.searchQuery().trim(), this.currentPage());
           }
         });
       }
@@ -269,8 +396,161 @@ export class InventoryMobileRemainingList {
     this.searchInput$.next({ query: '', immediate: true });
   }
 
+  loadMore(): void {
+    if (this.loadingMore() || !this.hasMore()) {
+      return;
+    }
+    this.triggerLoad('append', this.searchQuery().trim(), this.currentPage() + 1);
+  }
+
+  openFilters(): void {
+    this.filtersReturnFocus =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : (this.filtersBtn()?.nativeElement ?? null);
+    this.filtersOpen.set(true);
+
+    afterNextRender(
+      () => {
+        this.filtersDrawerEl()?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  closeFilters(): void {
+    this.filtersOpen.set(false);
+    const target = this.filtersReturnFocus;
+    this.filtersReturnFocus = null;
+    if (target && target.isConnected) {
+      target.focus();
+    }
+  }
+
+  setStatusFilter(status: InventoryReconciliationStatusFilter): void {
+    if (this.statusFilter() === status) {
+      return;
+    }
+    this.statusFilter.set(status);
+    this.cancelPendingSearch$.next();
+    this.triggerLoad('replace', this.searchQuery().trim(), 1);
+  }
+
+  onStatusRadioKeydown(event: KeyboardEvent, index: number): void {
+    const options = this.statusFilterOptions();
+    const count = options.length;
+    if (count === 0) {
+      return;
+    }
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % count;
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + count) % count;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = count - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const nextOption = options[nextIndex];
+    this.setStatusFilter(nextOption.value);
+    this.hostEl.nativeElement
+      .querySelector<HTMLButtonElement>(`[data-mobile-remaining-status="${nextOption.value}"]`)
+      ?.focus();
+  }
+
+  setMvoFilter(values: string[]): void {
+    this.selectedMvos.set(normalizeFilterValues(values));
+    this.cancelPendingSearch$.next();
+    this.triggerLoad('replace', this.searchQuery().trim(), 1);
+  }
+
+  setSubaccountFilter(values: string[]): void {
+    this.selectedSubaccounts.set(normalizeFilterValues(values));
+    this.cancelPendingSearch$.next();
+    this.triggerLoad('replace', this.searchQuery().trim(), 1);
+  }
+
+  resetFilters(): void {
+    this.statusFilter.set('all');
+    this.selectedMvos.set([]);
+    this.selectedSubaccounts.set([]);
+    this.cancelPendingSearch$.next();
+    this.triggerLoad('replace', this.searchQuery().trim(), 1);
+  }
+
+  resetFiltersAndSearch(): void {
+    this.searchQuery.set('');
+    this.statusFilter.set('all');
+    this.selectedMvos.set([]);
+    this.selectedSubaccounts.set([]);
+    this.cancelPendingSearch$.next();
+    this.triggerLoad('replace', '', 1);
+  }
+
+  onFiltersDrawerKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeFilters();
+      return;
+    }
+    event.stopPropagation();
+    if (event.key !== 'Tab') {
+      return;
+    }
+    const dialog = this.filtersDrawerEl()?.nativeElement;
+    if (!dialog) {
+      return;
+    }
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button, input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      ),
+    )
+      .filter(
+        (el) => !(el as HTMLButtonElement | HTMLInputElement).disabled && !el.closest('[inert]'),
+      )
+      .sort((a, b) =>
+        a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      );
+    if (focusable.length === 0) {
+      event.preventDefault();
+      dialog.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (event.shiftKey) {
+      if (!active || active === first || active === dialog || !dialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !dialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  onFiltersBodyFocusIn(event: FocusEvent): void {
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      target.matches('input, select, textarea') &&
+      typeof target.scrollIntoView === 'function'
+    ) {
+      target.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
   retryLoad(): void {
-    this.triggerLoad(false, this.searchQuery().trim());
+    this.triggerLoad('replace', this.searchQuery().trim(), 1);
   }
 
   isExpanded(entryId: string): boolean {
@@ -281,19 +561,28 @@ export class InventoryMobileRemainingList {
     return this.tagsByEntryId().get(entryId) ?? null;
   }
 
-  remainingCountFor(item: InventoryReconciliationItemDto): number {
-    return Math.max(0, item.registeredTagCount - item.scannedTagCount);
-  }
-
-  unscannedTagsFor(entryId: string): readonly UnscannedItemTagEntry[] {
+  tagsFor(entryId: string): readonly ItemTagEntry[] {
     const data = this.tagsByEntryId().get(entryId)?.data;
     if (!data) {
       return [];
     }
-    return this.extractUnscannedTags(data);
+    const result: ItemTagEntry[] = [];
+    for (const group of data.codes) {
+      for (const asset of group.assets) {
+        result.push({ code: group.code, asset });
+      }
+    }
+    return result;
+  }
+
+  isTagScanned(asset: InventoryItemTagDto): boolean {
+    return asset.isScanned || asset.scannedAt != null;
   }
 
   toggleExpand(item: InventoryReconciliationItemDto): void {
+    if (item.status === 'Unlabeled') {
+      return;
+    }
     const entryId = item.ledgerEntryId;
     const next = new Set(this.expandedEntryIds());
     if (next.has(entryId)) {
@@ -323,13 +612,15 @@ export class InventoryMobileRemainingList {
     this.prefillManualPayload.emit(payload);
   }
 
-  private extractUnscannedTags(data: InventoryItemTagsResponse): UnscannedItemTagEntry[] {
-    const result: UnscannedItemTagEntry[] = [];
-    for (const group of data.codes) {
-      for (const asset of group.assets) {
-        if (!asset.isScanned) {
-          result.push({ code: group.code, asset });
-        }
+  private deduplicateItems(
+    list: readonly InventoryReconciliationItemDto[],
+  ): InventoryReconciliationItemDto[] {
+    const seen = new Set<string>();
+    const result: InventoryReconciliationItemDto[] = [];
+    for (const item of list) {
+      if (!seen.has(item.ledgerEntryId)) {
+        seen.add(item.ledgerEntryId);
+        result.push(item);
       }
     }
     return result;
@@ -470,24 +761,59 @@ export class InventoryMobileRemainingList {
     this.tagsByEntryId.set(next);
   }
 
-  private triggerLoad(silent: boolean, search: string): void {
+  private triggerLoad(
+    mode: 'replace' | 'append' | 'silent',
+    search: string,
+    page: number,
+  ): void {
     const id = this.sessionId();
     if (!id) {
       return;
     }
+    if (
+      mode === 'silent' &&
+      (this.activeRequestMode === 'replace' || this.activeRequestMode === 'append')
+    ) {
+      this.pendingSilentRefresh = true;
+      return;
+    }
+    if (mode === 'replace') {
+      this.currentPage.set(1);
+      this.pendingSilentRefresh = false;
+    }
     this.lastDispatchedSearch = search;
-    this.loadTrigger$.next({ sessionId: id, search, silent });
+    this.activeRequestMode = mode;
+    this.loadTrigger$.next({
+      sessionId: id,
+      search,
+      status: this.statusFilter(),
+      mvos: this.selectedMvos(),
+      subaccounts: this.selectedSubaccounts(),
+      page: mode === 'replace' ? 1 : page,
+      mode,
+    });
   }
 
   private resetForSession(): void {
     this.cancelPendingSearch$.next();
     this.cancelAllTagSubscriptions();
     this.tagSnapshotByEntryId.clear();
+    this.activeRequestMode = null;
+    this.pendingSilentRefresh = false;
     this.searchQuery.set('');
+    this.filtersOpen.set(false);
+    this.filtersReturnFocus = null;
+    this.statusFilter.set('all');
+    this.selectedMvos.set([]);
+    this.selectedSubaccounts.set([]);
+    this.rawMvoFacets.set([]);
+    this.rawSubaccountFacets.set([]);
+    this.statusCounts.set(EMPTY_STATUS_COUNTS);
     this.lastDispatchedSearch = '';
     this.items.set([]);
-    this.totalRemainingItems.set(0);
-    this.unlabeledCount.set(0);
+    this.totalCount.set(0);
+    this.currentPage.set(1);
+    this.loadingMore.set(false);
     this.hasLoadedOnce.set(false);
     this.error.set(null);
     this.expandedEntryIds.set(new Set());

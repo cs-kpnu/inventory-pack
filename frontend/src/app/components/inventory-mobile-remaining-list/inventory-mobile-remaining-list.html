@@ -1,75 +1,84 @@
-<div class="shrink-0 px-3.5 pt-2 pb-2.5 bg-white border-b border-[#F0F2F5] space-y-2">
-  <div class="relative">
-    <svg
-      [size]="16"
-      aria-hidden="true"
-      class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#7C8796]"
-      lucideSearch
-    ></svg>
-    <input
-      (input)="onSearchInput($any($event.target).value)"
-      [value]="searchQuery()"
-      aria-label="Пошук у списку залишку"
-      autocomplete="off"
-      class="w-full text-base bg-[#F2F4F7] focus:bg-[#E9EDF2]/60 text-[#20262E] placeholder-[#7C8796] rounded-xl pl-9 pr-9 py-2 outline-none transition-colors"
-      data-mobile-remaining-search
-      inputmode="search"
-      placeholder="Пошук за назвою, кодом, МВО…"
-      spellcheck="false"
-      type="text"
-    />
-    @if (searchQuery().length > 0) {
-      <button
-        (click)="clearSearch()"
-        aria-label="Очистити пошук"
-        class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-[#667085] hover:bg-black/5 flex items-center justify-center cursor-pointer"
-        data-mobile-remaining-search-clear
-        type="button"
-      >
-        <svg [size]="15" lucideX></svg>
-      </button>
-    }
-  </div>
-
-  @if (showStatusStrip()) {
-    <div
-      class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#667085]"
-      data-mobile-remaining-status-strip
-    >
-      @if (hasTruncatedItems()) {
-        <span>Показано {{ items().length }} із {{ totalRemainingItems() }} — уточніть пошуком</span>
-      }
-      @if (unlabeledCount() > 0) {
-        <span>Ще {{ unlabeledCount() }} позицій без QR-міток</span>
+<div class="shrink-0 px-3.5 py-2 bg-white border-b border-[#EFEFEF]">
+  <div class="flex items-center gap-1.5">
+    <div class="relative flex-1 min-w-0">
+      <svg
+        [size]="14"
+        aria-hidden="true"
+        class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#737373]"
+        lucideSearch
+      ></svg>
+      <input
+        (input)="onSearchInput($any($event.target).value)"
+        [value]="searchQuery()"
+        aria-label="Пошук у звірці"
+        autocomplete="off"
+        class="w-full h-8 text-base md:text-sm placeholder:text-sm bg-white border border-[#D4D4D4] focus:border-[#171717] text-[#171717] placeholder-[#737373] rounded-md pl-8 pr-7 outline-none transition-colors"
+        data-mobile-remaining-search
+        inputmode="search"
+        placeholder="Пошук…"
+        spellcheck="false"
+        type="text"
+      />
+      @if (searchQuery().length > 0) {
+        <button
+          (click)="clearSearch()"
+          aria-label="Очистити пошук"
+          class="absolute right-2 top-1/2 -translate-y-1/2 text-[#737373] hover:text-[#171717] inline-flex items-center justify-center cursor-pointer"
+          data-mobile-remaining-search-clear
+          type="button"
+        >
+          <svg [size]="13" lucideX></svg>
+        </button>
       }
     </div>
-  }
+
+    <button
+      #filtersBtn
+      (click)="openFilters()"
+      [attr.aria-controls]="filtersOpen() ? 'mobile-remaining-filters-panel' : null"
+      [attr.aria-expanded]="filtersOpen()"
+      [attr.aria-label]="activeFilterCount() > 0 ? 'Фільтри (' + activeFilterCount() + ')' : 'Фільтри'"
+      [class]="
+        (activeFilterCount() > 0 ? 'px-2 gap-1 ' : 'w-8 ') +
+        (activeFilterCount() > 0 || filtersOpen()
+          ? 'bg-[#171717] text-white border border-[#171717]'
+          : 'bg-white text-[#525252] border border-[#D4D4D4] hover:bg-[#F5F5F5]')
+      "
+      class="box-border h-8 rounded-md text-xs font-semibold tabular-nums inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+      data-mobile-remaining-filters-btn
+      type="button"
+    >
+      <svg [size]="14" lucideFilter></svg>
+      @if (activeFilterCount() > 0) {
+        <span>{{ activeFilterCount() }}</span>
+      }
+    </button>
+  </div>
 </div>
 
 <div
-  class="flex-1 min-h-0 overflow-y-auto divide-y divide-[#F0F2F5] no-scrollbar"
+  class="flex-1 min-h-0 overflow-y-auto divide-y divide-[#EFEFEF] no-scrollbar"
   data-mobile-remaining-list
 >
   @if (loading() && items().length === 0) {
     <div class="p-3.5 space-y-2.5" data-mobile-remaining-loading>
       @for (row of [1, 2, 3, 4]; track row) {
-        <div class="rounded-xl bg-[#F2F4F7] p-3 animate-pulse space-y-2">
+        <div class="rounded-md bg-[#F5F5F5] p-3 animate-pulse space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <div class="h-4 w-20 rounded bg-[#E4E7EC]"></div>
-            <div class="h-4 w-16 rounded bg-[#E4E7EC]"></div>
+            <div class="h-3.5 w-3/4 rounded bg-[#E5E5E5]"></div>
+            <div class="h-3.5 w-10 rounded bg-[#E5E5E5]"></div>
           </div>
-          <div class="h-3.5 w-3/4 rounded bg-[#E4E7EC]"></div>
-          <div class="h-3 w-1/2 rounded bg-[#E4E7EC]"></div>
+          <div class="h-3 w-1/2 rounded bg-[#E5E5E5]"></div>
         </div>
       }
     </div>
   } @else if (error() && items().length === 0) {
     <div class="py-12 px-4 text-center" data-mobile-remaining-error>
-      <div class="text-xs font-semibold text-[#20262E]">Не вдалося завантажити залишок</div>
-      <p class="mt-1 text-[11px] text-[#667085] leading-relaxed">{{ error() }}</p>
+      <div class="text-xs font-semibold text-[#171717]">Не вдалося завантажити звірку</div>
+      <p class="mt-1 text-[11px] text-[#737373] leading-relaxed">{{ error() }}</p>
       <button
         (click)="retryLoad()"
-        class="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#202124] hover:bg-[#303134] text-white text-xs font-semibold cursor-pointer transition-colors"
+        class="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-xs font-semibold cursor-pointer transition-colors"
         data-mobile-remaining-retry
         type="button"
       >
@@ -79,149 +88,204 @@
     </div>
   } @else {
     @for (item of items(); track item.ledgerEntryId) {
-      @let expanded = isExpanded(item.ledgerEntryId);
+      @let isUnlabeled = item.status === 'Unlabeled';
+      @let isFound = item.status === 'Found';
+      @let isCompletedMissing = item.status === 'Missing' && !isOpen();
+      @let expanded = !isUnlabeled && isExpanded(item.ledgerEntryId);
       @let tagsState = getTagsState(item.ledgerEntryId);
 
-      <article class="bg-white" data-mobile-remaining-item>
-        <div class="px-3.5 py-2.5 flex items-start gap-2">
-          <button
-            (click)="toggleExpand(item)"
-            [attr.aria-expanded]="expanded"
-            class="flex-1 min-w-0 text-left cursor-pointer"
-            type="button"
-          >
-            <div class="flex flex-wrap items-center gap-1.5">
-              @if (item.status === 'Partial') {
+      <article
+        [attr.data-item-status]="item.status"
+        class="bg-white"
+        data-mobile-remaining-item
+      >
+        @if (isUnlabeled) {
+          <div class="px-3.5 py-2.5" data-mobile-remaining-unlabeled>
+            <div class="flex items-start justify-between gap-2">
+              <div class="text-[13px] font-medium text-[#A3A3A3] leading-snug min-w-0 flex-1">
+                {{ item.name }}
+              </div>
+              <span class="font-mono text-xs text-[#A3A3A3] shrink-0 pt-0.5">—</span>
+            </div>
+
+            <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-[#A3A3A3]">
+              @for (code of item.codes; track code.codeGroupId) {
                 <span
-                  class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 text-[10px] font-semibold"
+                  class="px-1.5 py-0.5 rounded bg-[#F5F5F5] font-mono text-[11px] text-[#A3A3A3]"
+                  data-mobile-remaining-code-chip
                 >
-                  Частково
-                </span>
-              } @else {
-                <span
-                  class="inline-flex items-center px-1.5 py-0.5 rounded bg-[#F2F4F7] text-[#344054] text-[10px] font-semibold"
-                >
-                  Не знайдено
+                  {{ code.code }}
                 </span>
               }
-              <span class="font-mono text-[10px] font-semibold text-[#344054] tabular-nums">
-                {{ item.scannedTagCount }}/{{ item.registeredTagCount }}
-              </span>
-              <span class="text-[10px] text-[#667085]">
-                залишилось {{ remainingCountFor(item) }}
-              </span>
-            </div>
-
-            <div class="mt-1 text-[13px] font-semibold text-[#171717] leading-snug">
-              {{ item.name }}
-            </div>
-
-            @if (item.codes.length > 0) {
-              <div class="mt-1 flex flex-wrap gap-1">
-                @for (code of item.codes; track code.codeGroupId) {
-                  <span
-                    class="px-1.5 py-0.5 rounded bg-[#F2F4F7] font-mono text-[10px] text-[#344054]"
-                  >
-                    {{ code.code }}
-                  </span>
-                }
-              </div>
-            }
-
-            <div class="mt-1 flex items-center gap-1.5 text-[11px] text-[#667085] min-w-0">
               <span class="truncate">{{ item.mvo || 'Без МВО' }}</span>
-              <span class="text-[#C8D0D9] shrink-0">·</span>
-              <span class="font-mono text-[#344054] shrink-0">{{ item.subaccount }}</span>
+              <span class="text-[#D4D4D4] shrink-0">·</span>
+              <span class="font-mono shrink-0">{{ item.subaccount }}</span>
             </div>
-          </button>
-
+          </div>
+        } @else {
           <button
             (click)="toggleExpand(item)"
             [attr.aria-expanded]="expanded"
-            [attr.aria-label]="expanded ? 'Згорнути QR-мітки' : 'Показати QR-мітки'"
-            class="shrink-0 w-7 h-7 rounded-md bg-[#F5F5F5] text-[#525252] flex items-center justify-center self-center cursor-pointer transition-colors hover:bg-[#EBEBEB]"
+            class="w-full px-3.5 py-2.5 text-left cursor-pointer hover:bg-[#FAFAFA] transition-colors"
             type="button"
           >
-            @if (expanded) {
-              <svg [size]="14" lucideChevronUp></svg>
-            } @else {
-              <svg [size]="14" lucideChevronDown></svg>
-            }
-          </button>
-        </div>
-
-        @if (expanded) {
-          <div
-            class="pl-7 pr-3.5 py-1 bg-[#FAFAFA] border-t border-[#EFEFEF]"
-            data-mobile-remaining-tags
-          >
-            @if (tagsState?.loading) {
-              <div class="py-2 inline-flex items-center gap-2 text-[11px] text-[#737373]">
-                <svg [size]="13" class="animate-spin" lucideRefreshCw></svg>
-                <span>Завантаження міток…</span>
+            <div class="flex items-start justify-between gap-2">
+              <div
+                [class]="isFound ? 'text-[#15803D]' : 'text-[#171717]'"
+                class="text-[13px] font-semibold leading-snug min-w-0 flex-1"
+              >
+                {{ item.name }}
               </div>
-            } @else if (tagsState?.error; as tagError) {
-              <div class="py-2 flex items-center justify-between gap-2 text-[11px] text-red-700">
-                <span class="min-w-0 truncate">{{ tagError }}</span>
-                <button
-                  (click)="retryItemTags(item, $event)"
-                  class="shrink-0 px-2 py-1 rounded-md border border-[#D4D4D4] bg-white text-[#171717] font-medium cursor-pointer hover:bg-[#F5F5F5]"
-                  type="button"
+              <span class="shrink-0 inline-flex items-center gap-1 pt-0.5">
+                <span
+                  [class]="
+                    isFound
+                      ? 'text-[#15803D]'
+                      : isCompletedMissing
+                        ? 'text-[#DC2626]'
+                        : 'text-[#171717]'
+                  "
+                  class="font-mono text-xs font-semibold tabular-nums"
+                  data-mobile-remaining-progress
                 >
-                  Повторити
-                </button>
-              </div>
-            } @else {
-              @let unscanned = unscannedTagsFor(item.ledgerEntryId);
-              @if (unscanned.length === 0) {
-                <div class="py-2 text-[11px] text-[#059669] font-medium">
-                  Усі мітки цієї позиції вже відскановано
+                  {{ item.scannedTagCount }}/{{ item.registeredTagCount }}
+                </span>
+                <span class="text-[#737373] inline-flex" aria-hidden="true">
+                  @if (expanded) {
+                    <svg [size]="15" lucideChevronUp></svg>
+                  } @else {
+                    <svg [size]="15" lucideChevronDown></svg>
+                  }
+                </span>
+              </span>
+            </div>
+
+            <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
+              @for (code of item.codes; track code.codeGroupId) {
+                <span
+                  [class]="isFound ? 'text-[#15803D]' : 'text-[#404040]'"
+                  class="px-1.5 py-0.5 rounded bg-[#F5F5F5] font-mono text-[11px]"
+                  data-mobile-remaining-code-chip
+                >
+                  {{ code.code }}
+                </span>
+              }
+              <span [class]="isFound ? 'text-[#166534]' : 'text-[#737373]'" class="truncate">
+                {{ item.mvo || 'Без МВО' }}
+              </span>
+              <span [class]="isFound ? 'text-[#15803D]/50' : 'text-[#D4D4D4]'" class="shrink-0">
+                ·
+              </span>
+              <span
+                [class]="isFound ? 'text-[#166534]' : 'text-[#525252]'"
+                class="font-mono shrink-0"
+              >
+                {{ item.subaccount }}
+              </span>
+            </div>
+          </button>
+
+          @if (expanded) {
+            <div
+              class="pl-6 pr-3.5 py-1 bg-[#FAFAFA] border-t border-[#EFEFEF]"
+              data-mobile-remaining-tags
+            >
+              @if (tagsState?.loading) {
+                <div class="py-2 inline-flex items-center gap-2 text-[11px] text-[#737373]">
+                  <svg [size]="13" class="animate-spin" lucideRefreshCw></svg>
+                  <span>Завантаження міток…</span>
+                </div>
+              } @else if (tagsState?.error; as tagError) {
+                <div class="py-2 flex items-center justify-between gap-2 text-[11px] text-[#DC2626]">
+                  <span class="min-w-0 truncate">{{ tagError }}</span>
+                  <button
+                    (click)="retryItemTags(item, $event)"
+                    class="shrink-0 px-2 py-1 rounded-md border border-[#D4D4D4] bg-white text-[#171717] font-medium cursor-pointer hover:bg-[#F5F5F5]"
+                    type="button"
+                  >
+                    Повторити
+                  </button>
                 </div>
               } @else {
-                <div class="divide-y divide-[#EFEFEF]">
-                  @for (entry of unscanned; track entry.asset.assetId) {
-                    <div
-                      class="py-1.5 flex items-center justify-between gap-2.5"
-                      data-mobile-remaining-tag-row
-                    >
-                      <div class="min-w-0 flex-1">
-                        <div class="text-[10px] font-mono text-[#737373] leading-tight truncate">
-                          {{ entry.code }}
+                @let allTags = tagsFor(item.ledgerEntryId);
+                @if (allTags.length === 0) {
+                  <div class="py-2 text-[11px] text-[#737373]">
+                    Немає зареєстрованих QR-міток
+                  </div>
+                } @else {
+                  <div class="divide-y divide-[#EFEFEF]">
+                    @for (entry of allTags; track entry.asset.assetId) {
+                      @let scanned = isTagScanned(entry.asset);
+                      <div
+                        [attr.data-tag-scanned]="scanned ? 'true' : 'false'"
+                        class="py-1.5 flex items-center justify-between gap-2.5"
+                        data-mobile-remaining-tag-row
+                      >
+                        <div class="flex items-start gap-2 min-w-0 flex-1">
+                          @if (scanned) {
+                            <span
+                              aria-hidden="true"
+                              class="text-xs font-semibold text-[#15803D] leading-4 shrink-0"
+                            >✓</span>
+                          } @else {
+                            <span
+                              aria-hidden="true"
+                              class="text-xs text-[#A3A3A3] leading-4 shrink-0"
+                            >○</span>
+                          }
+                          <div class="min-w-0 flex-1">
+                            <div
+                              [class]="scanned ? 'text-[#15803D]' : 'text-[#404040]'"
+                              class="font-mono text-[11px] leading-tight break-all select-all"
+                              data-mobile-remaining-tag-payload
+                            >
+                              {{ entry.asset.payload }}
+                            </div>
+                            <div class="mt-0.5 text-[10px] text-[#737373] leading-tight truncate">
+                              <span class="font-mono">{{ entry.code }}</span>@if (scanned && entry.asset.scannedByName) { · {{ entry.asset.scannedByName }}}
+                            </div>
+                          </div>
                         </div>
-                        <div
-                          class="mt-0.5 font-mono text-[11px] text-[#404040] leading-tight break-all select-all"
-                          data-mobile-remaining-tag-payload
-                        >
-                          {{ entry.asset.payload }}
-                        </div>
-                      </div>
 
-                      @if (isOpen()) {
-                        <button
-                          (click)="onTagManualPrefill(entry.asset.payload, $event)"
-                          class="shrink-0 h-7 px-2 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#171717] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
-                          data-mobile-remaining-tag-manual-btn
-                          type="button"
-                        >
-                          <svg [size]="12" aria-hidden="true" lucideKeyboard></svg>
-                          <span>Вручну</span>
-                        </button>
-                      }
-                    </div>
-                  }
-                </div>
+                        @if (!scanned && isOpen()) {
+                          <button
+                            (click)="onTagManualPrefill(entry.asset.payload, $event)"
+                            class="shrink-0 h-7 px-2 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#171717] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                            data-mobile-remaining-tag-manual-btn
+                            type="button"
+                          >
+                            <svg [size]="12" aria-hidden="true" lucideKeyboard></svg>
+                            <span>Вручну</span>
+                          </button>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
               }
-            }
-          </div>
+            </div>
+          }
         }
       </article>
     } @empty {
-      @if (normalizedQuery().length > 0) {
-        <div class="py-12 px-4 text-center text-[#667085]" data-mobile-remaining-empty-search>
-          <div class="text-xs font-semibold text-[#20262E]">За запитом нічого не знайдено</div>
+      @if (activeFilterCount() > 0) {
+        <div class="py-12 px-4 text-center text-[#737373]" data-mobile-remaining-empty-filtered>
+          <div class="text-xs font-semibold text-[#171717]">За обраними фільтрами нічого не знайдено</div>
+          <button
+            (click)="resetFiltersAndSearch()"
+            class="mt-3 px-3.5 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-xs font-semibold cursor-pointer transition-colors"
+            data-mobile-remaining-reset-filters
+            type="button"
+          >
+            Скинути фільтри
+          </button>
+        </div>
+      } @else if (normalizedQuery().length > 0) {
+        <div class="py-12 px-4 text-center text-[#737373]" data-mobile-remaining-empty-search>
+          <div class="text-xs font-semibold text-[#171717]">За запитом нічого не знайдено</div>
           <button
             (click)="clearSearch()"
-            class="mt-3 px-3.5 py-2 rounded-xl bg-[#202124] hover:bg-[#303134] text-white text-xs font-semibold cursor-pointer transition-colors"
+            class="mt-3 px-3.5 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-xs font-semibold cursor-pointer transition-colors"
             data-mobile-remaining-reset-search
             type="button"
           >
@@ -229,16 +293,163 @@
           </button>
         </div>
       } @else if (hasLoadedOnce()) {
-        <div class="py-12 px-4 text-center text-[#667085]" data-mobile-remaining-empty-all>
-          <div class="inline-flex p-2.5 rounded-2xl bg-emerald-50 text-emerald-600 mb-2.5">
-            <svg [size]="22" lucideCircleCheck></svg>
-          </div>
-          <div class="text-xs font-semibold text-[#20262E]">Усі мітки знайдено!</div>
-          <div class="text-[11px] mt-0.5">
-            Усі зареєстровані позиції цієї сесії вже відскановано
-          </div>
+        <div class="py-12 px-4 text-center text-[#737373]" data-mobile-remaining-empty-all>
+          <div class="text-xs font-semibold text-[#171717]">Позицій у цій сесії немає</div>
         </div>
       }
     }
+
+    @if (hasMore()) {
+      <div class="px-3.5 py-3 bg-white">
+        <button
+          (click)="loadMore()"
+          [disabled]="loadingMore()"
+          class="w-full h-9 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-xs font-semibold text-[#171717] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+          data-mobile-remaining-load-more
+          type="button"
+        >
+          @if (loadingMore()) {
+            <svg [size]="13" class="animate-spin" lucideRefreshCw></svg>
+            <span>Завантаження…</span>
+          } @else {
+            <span>Завантажити ще</span>
+          }
+        </button>
+      </div>
+    }
   }
 </div>
+
+@if (filtersOpen()) {
+  <section
+    #filtersDrawerEl
+    (keydown)="onFiltersDrawerKeydown($event)"
+    aria-labelledby="mobile-remaining-filters-title"
+    aria-modal="true"
+    class="absolute inset-0 z-30 bg-white flex flex-col animate-fade-in outline-none"
+    data-mobile-remaining-filters-panel
+    id="mobile-remaining-filters-panel"
+    role="dialog"
+    tabindex="-1"
+  >
+    <header
+      class="shrink-0 px-3.5 py-2.5 bg-white border-b border-[#EFEFEF] flex items-center justify-between gap-2"
+    >
+      <div class="flex items-center gap-2 min-w-0">
+        <button
+          (click)="closeFilters()"
+          aria-label="Назад до списку"
+          class="w-8 h-8 -ml-1 rounded-md text-[#525252] hover:bg-[#F5F5F5] hover:text-[#171717] inline-flex items-center justify-center cursor-pointer transition-colors"
+          data-mobile-remaining-filters-back
+          type="button"
+        >
+          <svg [size]="18" lucideArrowLeft></svg>
+        </button>
+        <h2
+          class="text-sm font-semibold text-[#171717] truncate"
+          id="mobile-remaining-filters-title"
+        >
+          Фільтри
+        </h2>
+      </div>
+
+      @if (activeFilterCount() > 0) {
+        <button
+          (click)="resetFilters()"
+          class="text-xs text-[#737373] hover:text-[#171717] underline cursor-pointer whitespace-nowrap"
+          data-mobile-remaining-filters-reset
+          type="button"
+        >
+          Скинути все
+        </button>
+      }
+    </header>
+
+    <div
+      (focusin)="onFiltersBodyFocusIn($event)"
+      class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-5 bg-white"
+    >
+      <div class="space-y-2">
+        <div class="text-xs font-semibold text-[#171717]">Статус</div>
+        <div class="space-y-1" role="radiogroup" aria-label="Статус позицій">
+          @for (opt of statusFilterOptions(); track opt.value) {
+            @let active = statusFilter() === opt.value;
+            <button
+              (click)="setStatusFilter(opt.value)"
+              (keydown)="onStatusRadioKeydown($event, $index)"
+              [attr.aria-checked]="active"
+              [attr.data-mobile-remaining-status]="opt.value"
+              [tabindex]="active ? 0 : -1"
+              class="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded text-sm cursor-pointer hover:bg-black/[0.03] transition-colors"
+              role="radio"
+              type="button"
+            >
+              <span class="flex items-center gap-2.5 min-w-0">
+                <span
+                  [class]="
+                    active
+                      ? 'border-[5px] border-[#059669] bg-white'
+                      : 'border border-[#A3A3A3] bg-white'
+                  "
+                  class="w-4 h-4 rounded-full shrink-0"
+                ></span>
+                <span
+                  [class]="active ? 'text-[#171717] font-semibold' : 'text-[#525252]'"
+                  class="truncate"
+                >
+                  {{ opt.label }}
+                </span>
+              </span>
+              <span
+                [class]="active ? 'text-[#171717] font-semibold' : 'text-[#737373]'"
+                class="font-mono text-[13px] tabular-nums shrink-0"
+              >
+                {{ opt.count }}
+              </span>
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="border-t border-[#EFEFEF]"></div>
+
+      <app-multi-select
+        (selectedChange)="setMvoFilter($event)"
+        [options]="mvoOptions()"
+        [selected]="selectedMvos()"
+        class="[&_[data-ms-panel]]:static [&_[data-ms-panel]]:shadow-none [&_[data-ms-panel]]:mt-1.5"
+        data-mobile-remaining-filter-mvo
+        emptyText="МВО не знайдено"
+        label="МВО"
+        labelVariant="form"
+        placeholder="Усі МВО"
+      />
+
+      <app-multi-select
+        (selectedChange)="setSubaccountFilter($event)"
+        [mono]="true"
+        [options]="subaccountOptions()"
+        [selected]="selectedSubaccounts()"
+        class="[&_[data-ms-panel]]:static [&_[data-ms-panel]]:shadow-none [&_[data-ms-panel]]:mt-1.5"
+        data-mobile-remaining-filter-subaccount
+        emptyText="Рахунків не знайдено"
+        label="Рахунок"
+        labelVariant="form"
+        placeholder="Усі рахунки"
+      />
+    </div>
+
+    <footer
+      class="shrink-0 border-t border-[#EFEFEF] bg-[#FAFAFA] px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))]"
+    >
+      <button
+        (click)="closeFilters()"
+        class="w-full h-10 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer transition-colors"
+        data-mobile-remaining-filters-apply
+        type="button"
+      >
+        Показати ({{ totalCount() }})
+      </button>
+    </footer>
+  </section>
+}

@@ -21,18 +21,15 @@ import {
   LucideCameraOff,
   LucideChevronDown,
   LucideCircleCheck,
-  LucideDownload,
   LucideEllipsis,
   LucideKeyboard,
   LucideListChecks,
   LucideQrCode,
-  LucideRotateCcw,
   LucideRotateCw,
   LucideTriangleAlert,
   LucideWifiOff,
 } from '@lucide/angular';
 import {
-  InventoryScanItemDto,
   InventorySessionDetailDto,
   RecordInventoryScanResponse,
 } from '../../models/inventory.model';
@@ -48,12 +45,7 @@ import {
   ReticleFeedbackTone,
 } from '../../components/qr-camera-scanner/qr-camera-scanner';
 import { formatHudScopeSubtitle, normalizeScopeList } from '../../utils/inventory-scope.util';
-import {
-  getScanOutcomeLabel,
-  isOutOfScopeScan,
-  MobileScanSheet,
-  ScanFeedbackBanner,
-} from '../../utils/inventory-scan.util';
+import { MobileScanSheet, ScanFeedbackBanner } from '../../utils/inventory-scan.util';
 import { InventoryMobileScanFeed } from '../../components/inventory-mobile-scan-feed/inventory-mobile-scan-feed';
 import { InventoryMobileRemainingList } from '../../components/inventory-mobile-remaining-list/inventory-mobile-remaining-list';
 import { InventoryMobileScanToast } from '../../components/inventory-mobile-scan-toast/inventory-mobile-scan-toast';
@@ -87,10 +79,8 @@ export type { MobileScanSheet, ScanFeedbackBanner };
     LucideEllipsis,
     LucideKeyboard,
     LucideListChecks,
-    LucideRotateCcw,
     LucideRotateCw,
     LucideCircleCheck,
-    LucideDownload,
     LucideTriangleAlert,
     LucideAlertCircle,
     LucideQrCode,
@@ -136,7 +126,7 @@ export class InventoryScanPage {
 
   readonly activeMobileSheet = signal<MobileScanSheet>(null);
   readonly mobileScansSheetTab = signal<'scans' | 'remaining'>('scans');
-  readonly mobileCompletedTab = signal<'scans' | 'remaining'>('scans');
+  readonly mobileCompletedTab = signal<'scans' | 'remaining'>('remaining');
   readonly mobileRemainingRefreshVersion = signal<number>(0);
   readonly mobileCameraStopped = signal(false);
   readonly mobileToastVisible = signal(false);
@@ -196,6 +186,17 @@ export class InventoryScanPage {
     return current ? formatHudScopeSubtitle(current) : '';
   });
 
+  readonly completedHeaderSubtitle = computed(() => {
+    const current = this.session();
+    if (!current) {
+      return '';
+    }
+    if (current.registeredInScopeAssets > 0) {
+      return `Завершено · ${current.matchedScans}/${current.registeredInScopeAssets} (${this.progressPercent()}%)`;
+    }
+    return 'Завершено · Без міток';
+  });
+
   readonly scopeMvoList = computed(() => {
     const current = this.session();
     return current ? normalizeScopeList(current.scopeMvo, current.scopeMvos) : [];
@@ -232,7 +233,7 @@ export class InventoryScanPage {
       this.exportSession.set(null);
       this.activeMobileSheet.set(null);
       this.mobileScansSheetTab.set('scans');
-      this.mobileCompletedTab.set('scans');
+      this.mobileCompletedTab.set('remaining');
       this.mobileCameraStopped.set(false);
       this.reopening.set(false);
       this.pollError.set(null);
@@ -526,7 +527,7 @@ export class InventoryScanPage {
           this.activeMobileSheet.set(null);
           this.confirmCompleteOpen.set(false);
           this.mobileCameraStopped.set(false);
-          this.mobileCompletedTab.set('scans');
+          this.mobileCompletedTab.set('remaining');
           this.pollError.set(null);
           this.reopening.set(false);
           this.lastSyncedAt.set(new Date());
@@ -613,14 +614,6 @@ export class InventoryScanPage {
           );
         },
       });
-  }
-
-  getOutcomeLabel(scan: InventoryScanItemDto): string {
-    return getScanOutcomeLabel(scan);
-  }
-
-  isOutOfScope(scan: InventoryScanItemDto): boolean {
-    return isOutOfScopeScan(scan);
   }
 
   private setupViewportWatcher(): void {
@@ -730,7 +723,7 @@ export class InventoryScanPage {
       const isMatched = response.outcome === 'Matched';
       const isForeign =
         response.outcome === 'OutOfScopeMvo' || response.outcome === 'OutOfScopeSubaccount';
-      matchedIncremented = isMatched;
+      matchedIncremented = isMatched || isForeign;
 
       return {
         ...current,
@@ -835,6 +828,7 @@ export class InventoryScanPage {
             previous &&
             previous.id === detail.id &&
             (previous.matchedScans !== detail.matchedScans ||
+              previous.outOfScopeScans !== detail.outOfScopeScans ||
               previous.registeredInScopeAssets !== detail.registeredInScopeAssets ||
               previous.scans.length !== detail.scans.length)
           ) {
