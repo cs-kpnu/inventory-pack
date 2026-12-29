@@ -640,6 +640,41 @@ export class RejectedRowsPage {
     return group.matchedRowIds.includes(rowId);
   }
 
+  shouldShowRawText(row: RejectedRowDto, groupCode: string): boolean {
+    const normalizedRaw = normalizeTextForComparison(row.rawText);
+    if (normalizedRaw.length === 0) {
+      return false;
+    }
+
+    const displayName = row.parsedName?.trim() || row.rawText.trim();
+    const normalizedDisplayName = normalizeTextForComparison(displayName);
+    if (normalizedRaw === normalizedDisplayName) {
+      return false;
+    }
+
+    const normalizedCode = normalizeTextForComparison(groupCode).toLowerCase();
+    if (normalizedCode.length > 0 && normalizedDisplayName.length > 0) {
+      if (normalizedRaw.startsWith(normalizedDisplayName) && normalizedRaw.endsWith(')')) {
+        const suffix = normalizedRaw.slice(normalizedDisplayName.length);
+        const openParenIdx = suffix.startsWith(' (') ? 1 : suffix.startsWith('(') ? 0 : -1;
+        if (openParenIdx !== -1) {
+          const innerCode = suffix.slice(openParenIdx + 1, -1);
+          if (innerCode.toLowerCase() === normalizedCode) {
+            return false;
+          }
+        }
+      }
+    }
+
+    return true;
+  }
+
+  groupHasSecondaryIssues(group: ConflictingCodeGroupDto): boolean {
+    return group.rows.some(
+      (row) => this.secondaryIssuesForConflictGroup(row, group.code).length > 0,
+    );
+  }
+
   secondaryIssuesForConflictGroup(
     row: RejectedRowDto,
     groupCode: string,
@@ -938,6 +973,10 @@ export class RejectedRowsPage {
       this.searchTimer = null;
     }
   }
+}
+
+function normalizeTextForComparison(value: string): string {
+  return value.normalize('NFC').replace(/\s+/g, ' ').trim();
 }
 
 function extractLoadErrorMessage(error: unknown): string {

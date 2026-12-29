@@ -1262,4 +1262,232 @@ describe('RejectedRowsPage', () => {
     expect(groupedBadges[0].title).toContain('різні найменування');
     expect(groupedBadges[1].title).toContain('Значення кількості порожнє');
   });
+
+  it('hides duplicate rawText matching displayName or single group code and omits empty secondary issues column', async () => {
+    const conflictsResponse: ConflictingCodeGroupListResponse = {
+      groups: [
+        {
+          code: '101315394',
+          distinctNameCount: 2,
+          distinctNames: ['Назва', 'Касовий апарат'],
+          matchedRowIds: ['r1', 'r2', 'r3', 'r4', 'r5'],
+          rows: [
+            {
+              id: 'r1',
+              rowNumber: 1,
+              rawText: 'Назва (101315394)',
+              quantity: 1,
+              unit: 'шт',
+              mvo: 'Іванчук М.І.',
+              subaccount: '1013',
+              parsedName: 'Назва',
+              parsedCodeCount: 1,
+              issues: [
+                {
+                  id: 'i1',
+                  reason: 'ConflictingNamesForCode',
+                  code: '101315394',
+                  relatedRowNumbers: [1, 2],
+                },
+              ],
+            },
+            {
+              id: 'r2',
+              rowNumber: 2,
+              rawText: 'Назва\u00A0  (101315394)',
+              quantity: 1,
+              unit: 'шт',
+              mvo: 'Косінов С.В.',
+              subaccount: '1013',
+              parsedName: 'Назва',
+              parsedCodeCount: 1,
+              issues: [
+                {
+                  id: 'i1',
+                  reason: 'ConflictingNamesForCode',
+                  code: '101315394',
+                  relatedRowNumbers: [1, 2],
+                },
+              ],
+            },
+            {
+              id: 'r3',
+              rowNumber: 3,
+              rawText: 'Касовий апарат (101400023, 101400001)',
+              quantity: 2,
+              unit: 'шт',
+              mvo: 'Петренко О.В.',
+              subaccount: '1014',
+              parsedName: 'Касовий апарат',
+              parsedCodeCount: 2,
+              issues: [
+                {
+                  id: 'i1',
+                  reason: 'ConflictingNamesForCode',
+                  code: '101315394',
+                  relatedRowNumbers: [1, 3],
+                },
+              ],
+            },
+            {
+              id: 'r4',
+              rowNumber: 4,
+              rawText: 'Назва (101315394) додатковий текст',
+              quantity: 1,
+              unit: 'шт',
+              mvo: 'Петренко О.В.',
+              subaccount: '1013',
+              parsedName: 'Назва',
+              parsedCodeCount: 1,
+              issues: [
+                {
+                  id: 'i1',
+                  reason: 'ConflictingNamesForCode',
+                  code: '101315394',
+                  relatedRowNumbers: [1, 4],
+                },
+              ],
+            },
+            {
+              id: 'r5',
+              rowNumber: 5,
+              rawText: 'Стіл письмовии\u0306 (AB-1)',
+              quantity: 1,
+              unit: 'шт',
+              mvo: 'Петренко О.В.',
+              subaccount: '1013',
+              parsedName: 'Стіл письмовий',
+              parsedCodeCount: 1,
+              issues: [
+                {
+                  id: 'i1',
+                  reason: 'ConflictingNamesForCode',
+                  code: '101315394',
+                  relatedRowNumbers: [1, 5],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          code: 'AB-2',
+          distinctNameCount: 2,
+          distinctNames: ['Прилад А', 'Прилад Б'],
+          matchedRowIds: ['s1', 's2'],
+          rows: [
+            {
+              id: 's1',
+              rowNumber: 10,
+              rawText: 'Прилад А(ab-2)',
+              quantity: 1,
+              unit: 'шт',
+              mvo: 'Іванчук М.І.',
+              subaccount: '1014',
+              parsedName: 'Прилад А',
+              parsedCodeCount: 1,
+              issues: [
+                {
+                  id: 'i2',
+                  reason: 'ConflictingNamesForCode',
+                  code: 'AB-2',
+                  relatedRowNumbers: [10, 11],
+                },
+                {
+                  id: 'i3',
+                  reason: 'InvalidQuantity',
+                  code: null,
+                  relatedRowNumbers: [10],
+                },
+              ],
+            },
+            {
+              id: 's2',
+              rowNumber: 11,
+              rawText: 'Прилад Б (AB-2)',
+              quantity: 1,
+              unit: 'шт',
+              mvo: 'Косінов С.В.',
+              subaccount: '1014',
+              parsedName: 'Прилад Б',
+              parsedCodeCount: 1,
+              issues: [
+                {
+                  id: 'i2',
+                  reason: 'ConflictingNamesForCode',
+                  code: 'AB-2',
+                  relatedRowNumbers: [10, 11],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      page: 1,
+      pageSize: 25,
+      totalGroupCount: 2,
+      totalConflictingRowCount: 7,
+      totalRejectedCount: 7,
+      totalReasonCounts: { ConflictingNamesForCode: 7, InvalidQuantity: 1 },
+      matchingWithoutReasonCount: 7,
+      reasonCounts: { ConflictingNamesForCode: 7, InvalidQuantity: 1 },
+    };
+
+    setup({ conflictsResponse });
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl(
+      '/rejected?reason=ConflictingNamesForCode',
+      RejectedRowsPage,
+    );
+    harness.detectChanges();
+
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const groups = Array.from(el.querySelectorAll<HTMLElement>('[data-conflict-group]'));
+    expect(groups.length).toBe(2);
+
+    // Group 1 (no secondary issues): omits "Інші причини" th and td cells completely
+    const g1Headers = Array.from(groups[0].querySelectorAll('th')).map((th) =>
+      th.textContent?.trim(),
+    );
+    expect(g1Headers).not.toContain('Інші причини');
+    expect(g1Headers.length).toBe(5);
+    const g1Rows = Array.from(groups[0].querySelectorAll('tbody tr'));
+    expect(g1Rows.every((tr) => tr.querySelectorAll('td').length === 5)).toBe(true);
+
+    // Group 1 rawText visibility: duplicate single-code rawText hidden, multi-code & extra text visible
+    const g1RawTexts = Array.from(
+      groups[0].querySelectorAll<HTMLElement>('[data-conflict-raw-text]'),
+    ).map((node) => node.textContent?.trim());
+    expect(g1RawTexts).toEqual([
+      'Касовий апарат (101400023, 101400001)',
+      'Назва (101315394) додатковий текст',
+      'Стіл письмовии\u0306 (AB-1)', // code differs from groupCode 101315394 -> stays visible
+    ]);
+
+    // Direct helper check for case-insensitive code match with NFD/NFC & NBSP
+    expect(component.shouldShowRawText(conflictsResponse.groups[0].rows[4], 'ab-1')).toBe(false);
+    expect(component.shouldShowRawText(conflictsResponse.groups[0].rows[0], '101315394')).toBe(
+      false,
+    );
+    expect(component.shouldShowRawText(conflictsResponse.groups[0].rows[1], '101315394')).toBe(
+      false,
+    );
+    expect(component.shouldShowRawText(conflictsResponse.groups[0].rows[2], '101400023')).toBe(
+      true,
+    );
+
+    // Group 2 (has secondary issue): renders "Інші причини" th, td cells, and tooltip badge; hides duplicate rawText with case-insensitive code & no space before '('
+    const g2Headers = Array.from(groups[1].querySelectorAll('th')).map((th) =>
+      th.textContent?.trim(),
+    );
+    expect(g2Headers).toContain('Інші причини');
+    expect(g2Headers.length).toBe(6);
+    const g2Rows = Array.from(groups[1].querySelectorAll('tbody tr'));
+    expect(g2Rows.every((tr) => tr.querySelectorAll('td').length === 6)).toBe(true);
+    expect(groups[1].querySelectorAll('[data-conflict-raw-text]').length).toBe(0);
+
+    const g2SecondaryBadge = groups[1].querySelector<HTMLElement>('tbody [data-reason-badge]');
+    expect(g2SecondaryBadge).not.toBeNull();
+    expect(g2SecondaryBadge?.textContent?.trim()).toBe('Некоректна кількість');
+    expect(g2SecondaryBadge?.title).toContain('Значення кількості порожнє');
+  });
 });
