@@ -356,13 +356,12 @@
               } @else if (isAdmin()) {
                 <button
                   (click)="requestReopen.emit()"
-                  [disabled]="reopening()"
-                  class="w-full flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-[#F5F5F5] text-left text-sm font-medium text-[#171717] cursor-pointer transition-colors disabled:opacity-40"
+                  class="w-full flex items-center gap-3 px-2 py-2.5 rounded-md hover:bg-[#F5F5F5] text-left text-sm font-medium text-[#171717] cursor-pointer transition-colors"
                   data-mobile-actions-reopen-btn
                   type="button"
                 >
                   <svg [size]="16" class="text-[#525252] shrink-0" lucideRotateCcw></svg>
-                  <span>{{ reopening() ? 'Відкриття…' : 'Відкрити знову' }}</span>
+                  <span>Відкрити знову</span>
                 </button>
               }
             </div>

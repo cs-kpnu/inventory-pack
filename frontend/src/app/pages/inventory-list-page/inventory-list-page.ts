@@ -46,6 +46,7 @@ import { AuthService } from '../../services/auth.service';
 import { AssetImportService } from '../../services/asset-import.service';
 import { InventoryCompleteDialog } from '../../components/inventory-complete-dialog/inventory-complete-dialog';
 import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
+import { InventoryReopenDialog } from '../../components/inventory-reopen-dialog/inventory-reopen-dialog';
 import { InventorySessionMenu } from '../../components/inventory-session-menu/inventory-session-menu';
 import { FilterSidebar } from '../../components/filter-sidebar/filter-sidebar';
 import {
@@ -63,7 +64,6 @@ import {
 import { BackdropDismissDirective } from '../../directives/backdrop-dismiss.directive';
 import { SheetSwipeDismissDirective } from '../../directives/sheet-swipe-dismiss.directive';
 import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
-import { extractApiErrorMessage } from '../../utils/api-error.util';
 
 export type SessionStatusFilter = 'all' | 'Open' | 'Completed';
 
@@ -139,6 +139,7 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
     TableErrorState,
     InventoryCompleteDialog,
     InventoryExportDialog,
+    InventoryReopenDialog,
     InventorySessionMenu,
     BackdropDismissDirective,
     SheetSwipeDismissDirective,
@@ -240,6 +241,7 @@ export class InventoryListPage {
   readonly createModalOpen = signal(false);
   readonly exportSession = signal<{ id: string; title: string } | null>(null);
   readonly completeSession = signal<InventorySessionSummaryDto | null>(null);
+  readonly reopenDialogSession = signal<InventorySessionSummaryDto | null>(null);
   readonly activeRowMenu = signal<ActiveRowMenu | null>(null);
   readonly titleInput = signal('');
   readonly modalSelectedMvos = signal<string[]>([]);
@@ -263,8 +265,8 @@ export class InventoryListPage {
   private createModalReturnFocus: HTMLElement | null = null;
   private mobileFiltersReturnFocus: HTMLElement | null = null;
   private exportReturnFocus: HTMLElement | null = null;
-  private readonly reopeningIds = new Set<string>();
   readonly completeReturnFocus = signal<HTMLElement | null>(null);
+  readonly reopenReturnFocus = signal<HTMLElement | null>(null);
 
   readonly resolvedRowMenu = computed(() => {
     const menu = this.activeRowMenu();
@@ -535,6 +537,7 @@ export class InventoryListPage {
       this.mobileFiltersReturnFocus = null;
       this.exportReturnFocus = null;
       this.completeReturnFocus.set(null);
+      this.reopenReturnFocus.set(null);
     });
 
     this.assetImportService?.imported$
@@ -652,6 +655,7 @@ export class InventoryListPage {
     if (
       this.exportSession() !== null ||
       this.completeSession() !== null ||
+      this.reopenDialogSession() !== null ||
       this.resolvedRowMenu() !== null ||
       this.hasExternalDialogOpen(activeOwnDialog)
     ) {
@@ -1309,48 +1313,63 @@ export class InventoryListPage {
   onMenuReopenSession(session: InventorySessionSummaryDto): void {
     const returnFocus = this.resolvedRowMenu()?.returnFocus ?? null;
     this.activeRowMenu.set(null);
-    if (returnFocus?.isConnected) {
-      returnFocus.focus();
-    }
-    if (
-      !this.auth.isAdmin() ||
-      session.status !== 'Completed' ||
-      this.reopeningIds.has(session.id)
-    ) {
+    if (!this.auth.isAdmin() || session.status !== 'Completed') {
       return;
     }
+    this.reopenReturnFocus.set(
+      returnFocus ??
+        (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null),
+    );
+    this.reopenDialogSession.set(session);
+  }
 
-    this.reopeningIds.add(session.id);
-    this.inventoryApi
-      .reopenSession(session.id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (updated) => {
-          this.reopeningIds.delete(session.id);
-          this.sessions.update((list) =>
-            list.map((item) =>
-              item.id === updated.id
-                ? {
-                    ...item,
-                    ...updated,
-                    expectedLedgerRows: updated.expectedLedgerRows ?? item.expectedLedgerRows,
-                  }
-                : item,
-            ),
-          );
-          this.toastService.showSuccess({ title: 'Сесію відкрито знову' });
-          this.loadSessions();
-        },
-        error: (err: unknown) => {
-          this.reopeningIds.delete(session.id);
-          if (err instanceof HttpErrorResponse && err.status === 401) {
-            return;
+  closeReopenDialog(): void {
+    const returnTarget = this.reopenReturnFocus();
+    this.reopenDialogSession.set(null);
+    this.reopenReturnFocus.set(null);
+    if (returnTarget && returnTarget.isConnected) {
+      returnTarget.focus();
+    }
+    if (returnTarget) {
+      afterNextRender(
+        () => {
+          if (
+            !returnTarget.isConnected &&
+            typeof document !== 'undefined' &&
+            (!document.activeElement || document.activeElement === document.body)
+          ) {
+            const fallback =
+              this.hostEl.nativeElement.querySelector<HTMLElement>(
+                'tr[data-inventory-row] [data-row-menu-btn]',
+              ) ??
+              this.hostEl.nativeElement.querySelector<HTMLElement>('[data-reset-filters-empty]') ??
+              this.searchInputEl()?.nativeElement ??
+              null;
+            fallback?.focus();
           }
-          this.toastService.showError({
-            title: extractApiErrorMessage(err, 'Не вдалося відкрити сесію знову.'),
-          });
         },
-      });
+        { injector: this.injector },
+      );
+    }
+  }
+
+  onSessionReopened(updated: InventorySessionSummaryDto): void {
+    this.sessions.update((list) =>
+      list.map((item) =>
+        item.id === updated.id
+          ? {
+              ...item,
+              ...updated,
+              expectedLedgerRows: updated.expectedLedgerRows ?? item.expectedLedgerRows,
+            }
+          : item,
+      ),
+    );
+    this.closeReopenDialog();
+    this.toastService.showSuccess({ title: 'Сесію відкрито знову' });
+    this.loadSessions();
   }
 
   closeCompleteDialog(): void {

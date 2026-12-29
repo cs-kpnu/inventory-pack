@@ -1108,7 +1108,7 @@ describe('InventoryScanPage', () => {
     expect(el.querySelector('[data-mobile-actions-reopen-btn]')).toBeNull();
   });
 
-  it('reopens a Completed mobile session for Admin, transitions back to Open, and resumes 3s polling', () => {
+  it('opens root-level reopen confirmation dialog for Admin on mobile, cancels without API call, confirms to transition to Open, and resumes 3s polling', () => {
     vi.useFakeTimers();
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
 
@@ -1135,14 +1135,37 @@ describe('InventoryScanPage', () => {
     const reopenBtn = el.querySelector<HTMLButtonElement>('[data-mobile-actions-reopen-btn]');
     expect(reopenBtn).not.toBeNull();
 
-    spies.getSession.mockReturnValue(of({ ...baseSession, status: 'Open', completedAt: null }));
+    // Clicking actions sheet button closes sheet and opens root-level dialog WITHOUT calling API
     reopenBtn!.click();
     fixture.detectChanges();
+    expect(spies.reopenSession).not.toHaveBeenCalled();
+    expect(component.activeMobileSheet()).toBeNull();
+    const dialog = el.querySelector<HTMLElement>('[data-reopen-dialog]')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.closest('app-inventory-mobile-sheets')).toBeNull();
 
+    // Cancel closes dialog without calling API
+    el.querySelector<HTMLButtonElement>('[data-reopen-cancel-btn]')!.click();
+    fixture.detectChanges();
+    expect(spies.reopenSession).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
+
+    // Reopen dialog again and confirm
+    el.querySelector<HTMLButtonElement>('[data-mobile-actions-btn]')!.click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-mobile-actions-reopen-btn]')!.click();
+    fixture.detectChanges();
+
+    spies.getSession.mockReturnValue(of({ ...baseSession, status: 'Open', completedAt: null }));
+    el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!.click();
+    fixture.detectChanges();
+
+    expect(spies.reopenSession).toHaveBeenCalledTimes(1);
     expect(spies.reopenSession).toHaveBeenCalledWith('session-1');
+    expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
     expect(component.session()?.status).toBe('Open');
     expect(component.session()?.completedAt).toBeNull();
-    expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Сесію відкрито повторно' });
+    expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Сесію відкрито знову' });
     expect(el.querySelector('[data-mobile-open-session]')).not.toBeNull();
 
     // Immediate sync poll after reopen + scheduled 3s poll resume
@@ -1151,7 +1174,7 @@ describe('InventoryScanPage', () => {
     expect(spies.getSession).toHaveBeenCalledTimes(3);
   });
 
-  it('reopens a Completed mobile session via actions sheet and surfaces reopen error cleanly', () => {
+  it('surfaces reopen error cleanly inside mobile dialog and allows retry', () => {
     const reopenSession = vi
       .fn()
       .mockReturnValueOnce(
@@ -1192,7 +1215,7 @@ describe('InventoryScanPage', () => {
     });
     const el = fixture.nativeElement as HTMLElement;
 
-    // First attempt via actions sheet fails -> error toast shown (no inline banner, 5xx uses fallback)
+    // First attempt via actions sheet -> dialog fails -> error toast shown (no inline banner, 5xx uses fallback)
     component.openMobileSheet('actions');
     fixture.detectChanges();
     expect(el.querySelector('[data-mobile-actions-status]')?.textContent?.trim()).toBe('Завершено');
@@ -1201,26 +1224,30 @@ describe('InventoryScanPage', () => {
 
     el.querySelector<HTMLButtonElement>('[data-mobile-actions-reopen-btn]')!.click();
     fixture.detectChanges();
+    const confirmBtn = el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!;
+    confirmBtn.click();
+    fixture.detectChanges();
 
     expect(el.querySelector('[data-mobile-reopen-error]')).toBeNull();
     expect(spies.showError).toHaveBeenLastCalledWith({
-      title: 'Не вдалося відкрити сесію повторно.',
+      title: 'Не вдалося відкрити сесію знову.',
     });
-    expect(component.reopening()).toBe(false);
+    expect(confirmBtn.disabled).toBe(false);
     expect(el.querySelector('[data-mobile-actions-reopen-error]')).toBeNull();
 
-    // Retry from actions sheet succeeds
+    // Retry from dialog succeeds
     spies.getSession.mockReturnValue(of({ ...baseSession, status: 'Open', completedAt: null }));
-    el.querySelector<HTMLButtonElement>('[data-mobile-actions-reopen-btn]')!.click();
+    confirmBtn.click();
     fixture.detectChanges();
 
     expect(spies.reopenSession).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
     expect(component.session()?.status).toBe('Open');
     expect(component.activeMobileSheet()).toBeNull();
-    expect(spies.showSuccess).toHaveBeenLastCalledWith({ title: 'Сесію відкрито повторно' });
+    expect(spies.showSuccess).toHaveBeenLastCalledWith({ title: 'Сесію відкрито знову' });
   });
 
-  it('cancels in-flight mobile reopenSession on A -> B -> A session switch and ignores stale response', () => {
+  it('closes mobile reopen dialog and cancels in-flight reopenSession on A -> B -> A session switch', () => {
     const reopenA$ = new Subject<InventorySessionSummaryDto>();
     const reopenSession = vi.fn().mockReturnValueOnce(reopenA$);
     const { fixture, component, paramMap$, spies } = setup({
@@ -1239,7 +1266,10 @@ describe('InventoryScanPage', () => {
     fixture.detectChanges();
     el.querySelector<HTMLButtonElement>('[data-mobile-actions-reopen-btn]')!.click();
     fixture.detectChanges();
-    expect(component.reopening()).toBe(true);
+    el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!.click();
+    fixture.detectChanges();
+    expect(component.reopenDialogOpen()).toBe(true);
+    expect(reopenA$.observed).toBe(true);
 
     // Switch A -> B -> A while reopenA$ is in flight
     spies.getSession.mockReturnValue(
@@ -1247,7 +1277,8 @@ describe('InventoryScanPage', () => {
     );
     paramMap$.next(convertToParamMap({ id: 'session-b' }));
     fixture.detectChanges();
-    expect(component.reopening()).toBe(false);
+    expect(component.reopenDialogOpen()).toBe(false);
+    expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
 
     spies.getSession.mockReturnValue(
       of({ ...baseSession, id: 'session-a', status: 'Completed', completedAt: '2026-12-13T11:00:00Z' }),
@@ -1276,7 +1307,7 @@ describe('InventoryScanPage', () => {
     expect(component.session()?.status).toBe('Completed');
   });
 
-  it('shows error toast on mobile reopen failure and transitions cleanly when a poll observes status Open', () => {
+  it('closes mobile reopen dialog and transitions cleanly when a poll observes status Open', () => {
     const reopenSession = vi.fn().mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 500 })),
     );
@@ -1295,19 +1326,23 @@ describe('InventoryScanPage', () => {
     fixture.detectChanges();
     el.querySelector<HTMLButtonElement>('[data-mobile-actions-reopen-btn]')!.click();
     fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!.click();
+    fixture.detectChanges();
     expect(spies.showError).toHaveBeenLastCalledWith({
-      title: 'Не вдалося відкрити сесію повторно.',
+      title: 'Не вдалося відкрити сесію знову.',
     });
-    expect(el.querySelector('[data-mobile-reopen-error]')).toBeNull();
+    expect(component.reopenDialogOpen()).toBe(true);
 
     spies.getSession.mockReturnValueOnce(of({ ...baseSession, status: 'Open', completedAt: null }));
     component.refreshNow();
     fixture.detectChanges();
 
     expect(component.session()?.status).toBe('Open');
+    expect(component.reopenDialogOpen()).toBe(false);
+    expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
   });
 
-  it('suppresses 401 toasts on reopenSession and confirmCompleteSession and emits error toast on complete failure', () => {
+  it('suppresses 401 toasts on reopen dialog and confirmCompleteSession and emits error toast on complete failure', () => {
     const reopenSession = vi.fn().mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 401 })),
     );
@@ -1331,13 +1366,16 @@ describe('InventoryScanPage', () => {
     });
     const el = fixture.nativeElement as HTMLElement;
 
-    // 401 on reopenSession emits no error toast
+    // 401 on reopen emits no error toast
     spies.showError.mockClear();
-    component.reopenSession();
+    component.openReopenDialog();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!.click();
     fixture.detectChanges();
     expect(spies.showError).not.toHaveBeenCalled();
 
     // Switch session to Open and test confirmCompleteSession 401 suppression + 400 error toast
+    component.closeReopenDialog();
     component.session.set({ ...baseSession, status: 'Open', completedAt: null });
     component.requestCompleteConfirmation();
     fixture.detectChanges();

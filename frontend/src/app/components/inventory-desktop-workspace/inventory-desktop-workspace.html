@@ -176,14 +176,14 @@
           </button>
           @if (auth.isAdmin()) {
             <button
-              (click)="reopenSession()"
-              [disabled]="reopening()"
-              class="box-border h-9 inline-flex items-center gap-1.5 px-3 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-sm leading-none font-semibold text-[#171717] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              #reopenBtn
+              (click)="openReopenDialog()"
+              class="box-border h-9 inline-flex items-center gap-1.5 px-3 rounded-md bg-white border border-[#D4D4D4] hover:bg-[#F5F5F5] text-sm leading-none font-semibold text-[#171717] transition-colors cursor-pointer whitespace-nowrap"
               data-reopen-session-btn
               type="button"
             >
               <svg [size]="15" aria-hidden="true" lucideRotateCcw></svg>
-              <span>{{ reopening() ? 'Відкриття…' : 'Відкрити знову' }}</span>
+              <span>Відкрити знову</span>
             </button>
           }
         }
@@ -454,6 +454,14 @@
     [returnFocusTo]="completeReturnFocus()"
     [session]="target"
     [showViewUnscanned]="true"
+  />
+}
+@if (reopenDialogOpen() && store.session(); as target) {
+  <app-inventory-reopen-dialog
+    (closed)="closeReopenDialog()"
+    (reopened)="onSessionReopened($event)"
+    [returnFocusTo]="reopenReturnFocus()"
+    [session]="target"
   />
 }
 @if (exportDialogOpen() && store.session(); as target) {

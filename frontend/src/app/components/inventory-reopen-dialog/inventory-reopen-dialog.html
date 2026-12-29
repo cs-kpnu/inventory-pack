@@ -1,0 +1,95 @@
+<div
+  (backdropDismiss)="requestClose()"
+  appBackdropDismiss
+  class="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/50 md:bg-black/40 p-0 md:p-4 animate-fade-in"
+  data-reopen-dialog-backdrop
+>
+  <section
+    #dialogEl
+    (keydown)="onDialogKeydown($event)"
+    (sheetDismiss)="requestClose()"
+    [sheetSwipeDisabled]="submitting()"
+    appSheetSwipeDismiss
+    aria-labelledby="inventory-reopen-dialog-title"
+    aria-modal="true"
+    class="flex w-full md:max-w-md flex-col overflow-hidden rounded-t-2xl md:rounded-md md:border md:border-[#E5E5E5] bg-white shadow-2xl md:shadow-lg outline-none animate-sheet-up md:animate-none"
+    data-reopen-dialog
+    role="dialog"
+    tabindex="-1"
+  >
+    <!-- Mobile Sheet Drag Handle -->
+    <div class="md:hidden pt-2.5 pb-0.5 bg-white shrink-0 touch-none" data-sheet-drag-handle>
+      <div class="w-10 h-1 rounded-full bg-[#D4D4D4] mx-auto"></div>
+    </div>
+
+    <header
+      class="flex items-center justify-between gap-2 border-b border-[#EFEFEF] px-5 pt-1.5 pb-3 md:py-3.5 shrink-0 touch-none md:touch-auto"
+      data-sheet-drag-handle
+    >
+      <h2 class="text-base font-semibold text-[#171717]" id="inventory-reopen-dialog-title">
+        Відкрити сесію знову
+      </h2>
+      <button
+        (click)="requestClose()"
+        [disabled]="submitting()"
+        aria-label="Закрити"
+        class="rounded-md p-1.5 text-[#737373] hover:text-[#171717] hover:bg-[#F5F5F5] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+        data-reopen-close-btn
+        type="button"
+      >
+        <svg [size]="18" lucideX></svg>
+      </button>
+    </header>
+
+    <div class="px-5 py-4 space-y-2 text-sm text-[#525252]">
+      <p class="leading-relaxed">
+        Сесія
+        <strong class="font-semibold text-[#171717]">«{{ session().title }}»</strong>
+        повернеться у статус «Триває». Сканування та ручна відмітка знову стануть доступними.
+      </p>
+
+      @if (hasContextLine()) {
+        <p class="text-xs text-[#737373] tabular-nums" data-reopen-summary>
+          @if (session().completedAt; as completedAt) {
+            <span>Завершено {{ completedAt | date: 'dd.MM.yyyy HH:mm' }}</span>
+          }
+          @if (session().completedAt && hasProgress()) {
+            <span class="mx-1.5">·</span>
+          }
+          @if (hasProgress()) {
+            <span>{{ matchedCount() | number }}/{{ registeredCount() | number }} міток</span>
+          }
+        </p>
+      }
+    </div>
+
+    <footer
+      class="flex items-center md:justify-end gap-2 border-t border-[#EFEFEF] bg-[#FAFAFA] px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:py-3 shrink-0"
+    >
+      <button
+        (click)="requestClose()"
+        [disabled]="submitting()"
+        class="box-border h-10 md:h-9 flex-1 md:flex-initial inline-flex items-center justify-center px-3.5 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-sm leading-none font-medium text-[#171717] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+        data-reopen-cancel-btn
+        type="button"
+      >
+        Скасувати
+      </button>
+      <button
+        #confirmBtn
+        (click)="confirmReopen()"
+        [disabled]="submitting()"
+        class="box-border h-10 md:h-9 flex-[1.4] md:flex-initial inline-flex items-center justify-center gap-1.5 px-4 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm leading-none font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
+        data-reopen-confirm-btn
+        type="button"
+      >
+        @if (submitting()) {
+          <svg [size]="14" aria-hidden="true" class="animate-spin shrink-0" lucideRotateCw></svg>
+          <span>Відкриття…</span>
+        } @else {
+          <span>Відкрити знову</span>
+        }
+      </button>
+    </footer>
+  </section>
+</div>

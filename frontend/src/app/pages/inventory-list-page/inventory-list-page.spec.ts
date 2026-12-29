@@ -2056,7 +2056,7 @@ describe('InventoryListPage', () => {
     );
   });
 
-  it('reopens Completed session from context menu for Admin with optimistic patch, guards duplicates, skips 401 errors, and hides action for non-Admin (BUG-26)', () => {
+  it('opens reopen confirmation dialog from context menu for Admin, cancels without API call, confirms with optimistic patch, guards duplicates, skips 401 errors, and hides action for non-Admin', () => {
     const reopenPending$ = new Subject<InventorySessionSummaryDto>();
     const refreshPending$ = new Subject<InventorySessionSummaryDto[]>();
     const sessionWithRows: InventorySessionSummaryDto = {
@@ -2077,18 +2077,47 @@ describe('InventoryListPage', () => {
     const reopenBtn = el.querySelector<HTMLButtonElement>('[data-menu-reopen]')!;
     expect(reopenBtn).not.toBeNull();
 
-    // First reopen triggers API, concurrent call is ignored
+    // Clicking menu item opens dialog and does NOT call API yet
+    spies.reopenSession.mockClear();
+    reopenBtn.click();
+    fixture.detectChanges();
+    expect(spies.reopenSession).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-reopen-dialog]')).not.toBeNull();
+    expect(el.querySelector('[data-inventory-session-menu]')).toBeNull();
+
+    // Cancel closes dialog without calling API
+    el.querySelector<HTMLButtonElement>('[data-reopen-cancel-btn]')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
+    expect(spies.reopenSession).not.toHaveBeenCalled();
+
+    // Reopen dialog again and confirm -> triggers API once, blocks double-click while submitting
+    menuBtn.click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-menu-reopen]')!.click();
+    fixture.detectChanges();
     spies.reopenSession.mockReturnValueOnce(reopenPending$.asObservable());
     spies.getSessions.mockClear();
     spies.getSessions.mockReturnValueOnce(refreshPending$.asObservable());
-    reopenBtn.click();
-    component.onMenuReopenSession(sessionWithRows);
+
+    const confirmBtn = el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!;
+    confirmBtn.click();
+    confirmBtn.click();
+    fixture.detectChanges();
     expect(spies.reopenSession).toHaveBeenCalledTimes(1);
     expect(spies.reopenSession).toHaveBeenCalledWith('session-2');
+    expect(confirmBtn.disabled).toBe(true);
+
+    // Escape is ignored by list page while dialog is open & submitting
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(el.querySelector('[data-reopen-dialog]')).not.toBeNull();
 
     // Optimistic patch marks session Open while refresh GET is still in flight, preserving expectedLedgerRows
     reopenPending$.next({ ...completedSession, status: 'Open', completedAt: null });
     reopenPending$.complete();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
     expect(component.sessions().find((s) => s.id === 'session-2')?.status).toBe('Open');
     expect(component.sessions().find((s) => s.id === 'session-2')?.expectedLedgerRows).toBe(9);
     expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Сесію відкрито знову' });
@@ -2097,21 +2126,31 @@ describe('InventoryListPage', () => {
     refreshPending$.next([{ ...sessionWithRows, status: 'Open', completedAt: null }]);
     refreshPending$.complete();
 
-    // 401 error skips ToastService.showError
+    // Put session back to Completed and verify 401 & 500 error handling inside dialog
+    component.sessions.set([sessionWithRows]);
+    fixture.detectChanges();
+    component.onMenuReopenSession(sessionWithRows);
+    fixture.detectChanges();
+
     spies.reopenSession.mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 401, error: 'Unauthorized' })),
     );
-    component.onMenuReopenSession(completedSession);
+    el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!.click();
+    fixture.detectChanges();
     expect(spies.showError).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-reopen-dialog]')).not.toBeNull();
 
-    // Non-401 error shows ToastService.showError
     spies.reopenSession.mockReturnValueOnce(
       throwError(() => new HttpErrorResponse({ status: 500, error: 'Server error' })),
     );
-    component.onMenuReopenSession(completedSession);
+    el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!.click();
+    fixture.detectChanges();
     expect(spies.showError).toHaveBeenCalledWith({ title: 'Не вдалося відкрити сесію знову.' });
 
-    // Non-Admin does not see Відкрити знову and cannot trigger reopen
+    component.closeReopenDialog();
+    fixture.detectChanges();
+
+    // Non-Admin does not see Відкрити знову and cannot open dialog
     spies.reopenSession.mockClear();
     spies.isAdmin.mockReturnValue(false);
     fixture.detectChanges();
@@ -2119,6 +2158,8 @@ describe('InventoryListPage', () => {
     fixture.detectChanges();
     expect(el.querySelector('[data-menu-reopen]')).toBeNull();
     component.onMenuReopenSession(completedSession);
+    fixture.detectChanges();
+    expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
     expect(spies.reopenSession).not.toHaveBeenCalled();
   });
 

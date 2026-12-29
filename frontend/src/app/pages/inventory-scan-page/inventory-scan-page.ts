@@ -31,6 +31,7 @@ import {
 } from '@lucide/angular';
 import {
   InventorySessionDetailDto,
+  InventorySessionSummaryDto,
   RecordInventoryScanResponse,
 } from '../../models/inventory.model';
 import { AuthService } from '../../services/auth.service';
@@ -38,8 +39,8 @@ import { InventoryApiService } from '../../services/inventory-api.service';
 import { MobileChromeService } from '../../services/mobile-chrome.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import { ToastService } from '../../services/toast.service';
-import { extractApiErrorMessage } from '../../utils/api-error.util';
 import { InventoryExportDialog } from '../../components/inventory-export-dialog/inventory-export-dialog';
+import { InventoryReopenDialog } from '../../components/inventory-reopen-dialog/inventory-reopen-dialog';
 import {
   QrCameraScanner,
   ReticleFeedbackTone,
@@ -67,6 +68,7 @@ export type { MobileScanSheet, ScanFeedbackBanner };
     RouterLink,
     QrCameraScanner,
     InventoryExportDialog,
+    InventoryReopenDialog,
     InventoryMobileScanFeed,
     InventoryMobileRemainingList,
     InventoryMobileScanToast,
@@ -116,7 +118,7 @@ export class InventoryScanPage {
 
   readonly confirmCompleteOpen = signal(false);
   readonly completing = signal(false);
-  readonly reopening = signal(false);
+  readonly reopenDialogOpen = signal(false);
   readonly exportSession = signal<{ id: string; title: string } | null>(null);
 
   readonly manualPayloadInput = signal('');
@@ -134,7 +136,6 @@ export class InventoryScanPage {
 
   private refreshInFlight = false;
   private fetchSubscription: Subscription | null = null;
-  private reopenSub: Subscription | null = null;
   private focusTimerId: ReturnType<typeof setTimeout> | null = null;
   private mobileToastTimerId: ReturnType<typeof setTimeout> | null = null;
   private reticleFlashTimerId: ReturnType<typeof setTimeout> | null = null;
@@ -147,6 +148,7 @@ export class InventoryScanPage {
     () =>
       this.activeMobileSheet() !== null ||
       this.confirmCompleteOpen() ||
+      this.reopenDialogOpen() ||
       this.exportSession() !== null,
   );
 
@@ -216,7 +218,6 @@ export class InventoryScanPage {
 
     this.destroyRef.onDestroy(() => {
       this.cancelInFlightFetch();
-      this.cancelInFlightReopen();
       this.clearFocusTimer();
       this.clearMobileToastTimer();
       this.clearReticleFlashTimer();
@@ -225,17 +226,16 @@ export class InventoryScanPage {
 
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.cancelInFlightFetch();
-      this.cancelInFlightReopen();
       const id = params.get('id')?.trim() || null;
       this.sessionId.set(id);
       this.session.set(null);
       this.confirmCompleteOpen.set(false);
+      this.reopenDialogOpen.set(false);
       this.exportSession.set(null);
       this.activeMobileSheet.set(null);
       this.mobileScansSheetTab.set('scans');
       this.mobileCompletedTab.set('remaining');
       this.mobileCameraStopped.set(false);
-      this.reopening.set(false);
       this.pollError.set(null);
       this.notFound.set(false);
       this.manualPayloadInput.set('');
@@ -266,7 +266,7 @@ export class InventoryScanPage {
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
-    if (this.exportSession()) {
+    if (this.exportSession() || this.reopenDialogOpen()) {
       return;
     }
     if (this.confirmCompleteOpen() && !this.completing()) {
@@ -491,69 +491,46 @@ export class InventoryScanPage {
     this.openMobileScansTab('remaining');
   }
 
-  reopenSession(): void {
+  openReopenDialog(): void {
     const current = this.session();
-    if (!current || current.status !== 'Completed' || !this.auth.isAdmin() || this.reopening()) {
+    if (!current || current.status !== 'Completed' || !this.auth.isAdmin()) {
       return;
     }
+    this.activeMobileSheet.set(null);
+    this.reopenDialogOpen.set(true);
+  }
 
-    const id = current.id;
-    this.cancelInFlightFetch();
-    this.cancelInFlightReopen();
-    this.reopening.set(true);
+  closeReopenDialog(): void {
+    this.reopenDialogOpen.set(false);
+  }
 
-    const sub = this.inventoryApi
-      .reopenSession(id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (updated) => {
-          this.reopenSub = null;
-          if (this.sessionId() !== id) {
-            return;
+  onSessionReopened(updated: InventorySessionSummaryDto): void {
+    this.reopenDialogOpen.set(false);
+    if (this.sessionId() !== updated.id) {
+      return;
+    }
+    this.session.update((prev) =>
+      prev
+        ? {
+            ...prev,
+            status: updated.status,
+            completedAt: updated.completedAt,
+            matchedScans: updated.matchedScans,
+            outOfScopeScans: updated.outOfScopeScans,
+            registeredInScopeAssets: updated.registeredInScopeAssets,
+            expectedLedgerRows: updated.expectedLedgerRows ?? prev.expectedLedgerRows,
           }
-          this.session.update((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  status: updated.status,
-                  completedAt: updated.completedAt,
-                  matchedScans: updated.matchedScans,
-                  outOfScopeScans: updated.outOfScopeScans,
-                  registeredInScopeAssets: updated.registeredInScopeAssets,
-                  expectedLedgerRows: updated.expectedLedgerRows ?? prev.expectedLedgerRows,
-                }
-              : prev,
-          );
-          this.activeMobileSheet.set(null);
-          this.confirmCompleteOpen.set(false);
-          this.mobileCameraStopped.set(false);
-          this.mobileCompletedTab.set('remaining');
-          this.pollError.set(null);
-          this.reopening.set(false);
-          this.lastSyncedAt.set(new Date());
-          this.mobileRemainingRefreshVersion.update((v) => v + 1);
-          this.toast.showSuccess({ title: 'Сесію відкрито повторно' });
-          this.fetchSession(updated.id, 'poll');
-        },
-        error: (err: unknown) => {
-          this.reopenSub = null;
-          if (this.sessionId() !== id) {
-            return;
-          }
-          this.reopening.set(false);
-          if (err instanceof HttpErrorResponse && err.status === 401) {
-            return;
-          }
-          const fallback = 'Не вдалося відкрити сесію повторно.';
-          const detail = extractApiErrorMessage(err, fallback);
-          this.toast.showError(
-            detail === fallback
-              ? { title: fallback }
-              : { title: 'Не вдалося відкрити сесію повторно', detail },
-          );
-        },
-      });
-    this.reopenSub = sub.closed ? null : sub;
+        : prev,
+    );
+    this.activeMobileSheet.set(null);
+    this.confirmCompleteOpen.set(false);
+    this.mobileCameraStopped.set(false);
+    this.mobileCompletedTab.set('remaining');
+    this.pollError.set(null);
+    this.lastSyncedAt.set(new Date());
+    this.mobileRemainingRefreshVersion.update((v) => v + 1);
+    this.toast.showSuccess({ title: 'Сесію відкрито знову' });
+    this.fetchSession(updated.id, 'poll');
   }
 
   cancelCompleteConfirmation(): void {
@@ -769,13 +746,6 @@ export class InventoryScanPage {
     this.refreshing.set(false);
   }
 
-  private cancelInFlightReopen(): void {
-    if (this.reopenSub) {
-      this.reopenSub.unsubscribe();
-      this.reopenSub = null;
-    }
-  }
-
   private pollIfActive(): void {
     if (!this.isMobileViewport()) {
       return;
@@ -842,6 +812,8 @@ export class InventoryScanPage {
             if (activeSheet === 'manual' || activeSheet === 'scans') {
               this.activeMobileSheet.set(null);
             }
+          } else {
+            this.reopenDialogOpen.set(false);
           }
           this.loadError.set(null);
           this.pollError.set(null);

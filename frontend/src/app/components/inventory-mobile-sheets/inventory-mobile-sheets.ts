@@ -67,7 +67,6 @@ export class InventoryMobileSheets {
   readonly loading = input(false);
   readonly completing = input(false);
   readonly isAdmin = input<boolean>(false);
-  readonly reopening = input<boolean>(false);
 
   readonly closeSheet = output<void>();
   readonly scansSheetTabChange = output<'scans' | 'remaining'>();

@@ -1075,7 +1075,7 @@ describe('InventoryDesktopWorkspace', () => {
     expect(el.querySelector('[data-reopen-session-btn]')).toBeNull();
   });
 
-  it('reopens Completed session for Admin on desktop, restores Open menu, reloads active tab, and resumes polling', () => {
+  it('opens reopen confirmation dialog on desktop, cancels without API call, confirms to restore Open menu, reloads active tab, and resumes polling', () => {
     vi.useFakeTimers();
     const { fixture, spies } = setup(
       {},
@@ -1101,6 +1101,22 @@ describe('InventoryDesktopWorkspace', () => {
       const reopenBtn = el.querySelector<HTMLButtonElement>('[data-reopen-session-btn]')!;
       expect(reopenBtn).not.toBeNull();
 
+      // Clicking button opens confirmation dialog without calling API
+      reopenBtn.click();
+      fixture.detectChanges();
+      expect(spies.reopenSession).not.toHaveBeenCalled();
+      expect(el.querySelector('[data-reopen-dialog]')).not.toBeNull();
+
+      // Cancel closes dialog without calling API and restores focus to reopen button
+      el.querySelector<HTMLButtonElement>('[data-reopen-cancel-btn]')!.click();
+      fixture.detectChanges();
+      expect(spies.reopenSession).not.toHaveBeenCalled();
+      expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
+      expect(document.activeElement).toBe(reopenBtn);
+
+      // Reopen dialog again and confirm
+      reopenBtn.click();
+      fixture.detectChanges();
       spies.getSessionItems.mockReturnValue(
         of(
           makeReconciliationResponse({
@@ -1108,12 +1124,14 @@ describe('InventoryDesktopWorkspace', () => {
           }),
         ),
       );
-      reopenBtn.click();
+      el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!.click();
       fixture.detectChanges();
 
+      expect(spies.reopenSession).toHaveBeenCalledTimes(1);
       expect(spies.reopenSession).toHaveBeenCalledWith('session-1');
-      expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Сесію відкрито повторно' });
+      expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Сесію відкрито знову' });
       expect(spies.getSessionItems).toHaveBeenCalledTimes(2);
+      expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
       const actionsBtn = el.querySelector<HTMLButtonElement>('[data-session-actions-btn]')!;
       expect(actionsBtn).not.toBeNull();
       expect(el.querySelector('[data-reopen-session-btn]')).toBeNull();
@@ -1127,10 +1145,11 @@ describe('InventoryDesktopWorkspace', () => {
     }
   });
 
-  it('shows error toast and re-enables desktop reopen button when API fails', () => {
-    const reopenSession = vi.fn().mockReturnValue(
-      throwError(() => new HttpErrorResponse({ status: 403 })),
-    );
+  it('shows error toast and keeps confirm button enabled inside desktop reopen dialog on failure, suppressing 401', () => {
+    const reopenSession = vi
+      .fn()
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 401 })));
     const { fixture, spies } = setup(
       {},
       {
@@ -1149,16 +1168,29 @@ describe('InventoryDesktopWorkspace', () => {
     const reopenBtn = el.querySelector<HTMLButtonElement>('[data-reopen-session-btn]')!;
     reopenBtn.click();
     fixture.detectChanges();
+    expect(spies.reopenSession).not.toHaveBeenCalled();
+
+    const confirmBtn = el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!;
+    confirmBtn.click();
+    fixture.detectChanges();
 
     expect(spies.reopenSession).toHaveBeenCalledWith('session-1');
     expect(spies.showError).toHaveBeenCalledWith({
-      title: 'У вас немає прав для виконання цієї дії.',
+      title: 'Не вдалося відкрити сесію знову',
+      detail: 'У вас немає прав для виконання цієї дії.',
     });
-    expect(reopenBtn.disabled).toBe(false);
-    expect(fixture.componentInstance.reopening()).toBe(false);
+    expect(confirmBtn.disabled).toBe(false);
+    expect(el.querySelector('[data-reopen-dialog]')).not.toBeNull();
+
+    // 401 suppresses error toast
+    spies.showError.mockClear();
+    confirmBtn.click();
+    fixture.detectChanges();
+    expect(spies.showError).not.toHaveBeenCalled();
+    expect(confirmBtn.disabled).toBe(false);
   });
 
-  it('cancels in-flight desktop reopenSession on A -> B -> A session switch and ignores stale response', () => {
+  it('closes desktop reopen dialog and cancels in-flight reopenSession on A -> B -> A session switch', () => {
     const reopenA$ = new Subject<InventorySessionSummaryDto>();
     const reopenSession = vi.fn().mockReturnValueOnce(reopenA$);
     const completedResp = (id: string) =>
@@ -1184,13 +1216,17 @@ describe('InventoryDesktopWorkspace', () => {
 
     el.querySelector<HTMLButtonElement>('[data-reopen-session-btn]')!.click();
     fixture.detectChanges();
-    expect(fixture.componentInstance.reopening()).toBe(true);
+    el.querySelector<HTMLButtonElement>('[data-reopen-confirm-btn]')!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.reopenDialogOpen()).toBe(true);
+    expect(reopenA$.observed).toBe(true);
 
     // Switch A -> B -> A while reopenA$ is in flight
     spies.getSessionItems.mockReturnValue(of(completedResp('session-b')));
     fixture.componentRef.setInput('sessionId', 'session-b');
     fixture.detectChanges();
-    expect(fixture.componentInstance.reopening()).toBe(false);
+    expect(fixture.componentInstance.reopenDialogOpen()).toBe(false);
+    expect(el.querySelector('[data-reopen-dialog]')).toBeNull();
 
     spies.getSessionItems.mockReturnValue(of(completedResp('session-a')));
     fixture.componentRef.setInput('sessionId', 'session-a');

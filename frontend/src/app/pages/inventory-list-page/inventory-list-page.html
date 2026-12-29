@@ -1201,6 +1201,16 @@
   />
 }
 
+<!-- Reopen Session Confirmation Dialog -->
+@if (reopenDialogSession(); as target) {
+  <app-inventory-reopen-dialog
+    (closed)="closeReopenDialog()"
+    (reopened)="onSessionReopened($event)"
+    [returnFocusTo]="reopenReturnFocus()"
+    [session]="target"
+  />
+}
+
 <!-- Report Export Dialog (#40 preserved) -->
 @if (exportSession(); as target) {
   <app-inventory-export-dialog
