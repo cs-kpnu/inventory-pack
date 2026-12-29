@@ -2,8 +2,8 @@
 @import "tailwindcss";
 
 :root {
-  --thermal-label-width: 72mm;
-  --thermal-label-height: 40mm;
+  --thermal-label-width: 58mm;
+  --thermal-label-height: 30mm;
 }
 
 html,

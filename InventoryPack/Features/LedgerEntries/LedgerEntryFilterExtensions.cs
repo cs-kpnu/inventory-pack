@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using InventoryPack.Data;
 using InventoryPack.Data.Entities;
+using InventoryPack.Features.Printing;
 
 namespace InventoryPack.Features.LedgerEntries;
 
@@ -86,11 +87,58 @@ internal static class LedgerEntryFilterExtensions
 
         var term = search.Trim();
 
+        if (TagPayloadFormatter.TryParse(term, out var exactAssetId))
+        {
+            return query.Where(e =>
+                SqliteCustomFunctions.ContainsIgnoreCase(e.Name, term) ||
+                (e.Mvo != null && SqliteCustomFunctions.ContainsIgnoreCase(e.Mvo, term)) ||
+                SqliteCustomFunctions.ContainsIgnoreCase(e.Subaccount, term) ||
+                e.Codes.Any(c =>
+                    SqliteCustomFunctions.ContainsIgnoreCase(c.CodeGroup.Code, term) ||
+                    c.CodeGroup.Assets.Any(a =>
+                        a.Id == exactAssetId &&
+                        (a.RegisteredForMvo == null ||
+                         (e.Mvo != null && SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))))));
+        }
+
+        if (CanMatchTagPayload(term))
+        {
+            return query.Where(e =>
+                SqliteCustomFunctions.ContainsIgnoreCase(e.Name, term) ||
+                (e.Mvo != null && SqliteCustomFunctions.ContainsIgnoreCase(e.Mvo, term)) ||
+                SqliteCustomFunctions.ContainsIgnoreCase(e.Subaccount, term) ||
+                e.Codes.Any(c =>
+                    SqliteCustomFunctions.ContainsIgnoreCase(c.CodeGroup.Code, term) ||
+                    c.CodeGroup.Assets.Any(a =>
+                        SqliteCustomFunctions.ContainsIgnoreCase("UA1:" + a.Id.ToString().Replace("-", ""), term) &&
+                        (a.RegisteredForMvo == null ||
+                         (e.Mvo != null && SqliteCustomFunctions.EqualsIgnoreCase(a.RegisteredForMvo, e.Mvo))))));
+        }
+
         return query.Where(e =>
             SqliteCustomFunctions.ContainsIgnoreCase(e.Name, term) ||
             (e.Mvo != null && SqliteCustomFunctions.ContainsIgnoreCase(e.Mvo, term)) ||
             SqliteCustomFunctions.ContainsIgnoreCase(e.Subaccount, term) ||
             e.Codes.Any(c => SqliteCustomFunctions.ContainsIgnoreCase(c.CodeGroup.Code, term)));
+    }
+
+    internal static bool CanMatchTagPayload(string term)
+    {
+        if (term.Length is 0 or > 36)
+        {
+            return false;
+        }
+
+        foreach (var ch in term)
+        {
+            var isHex = ch is (>= '0' and <= '9') or (>= 'a' and <= 'f') or (>= 'A' and <= 'F');
+            if (!isHex && ch is not ('u' or 'U' or ':'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static IQueryable<LedgerEntry> FilterByStatus(

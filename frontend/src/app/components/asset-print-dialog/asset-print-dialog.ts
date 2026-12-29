@@ -31,11 +31,57 @@ import { AssetPrintService } from '../../services/asset-print.service';
 import { ToastService } from '../../services/toast.service';
 import { getEnabledMenuItems, handleMenuNavKeydown } from '../../utils/menu-nav.util';
 
-const DEFAULT_LABEL_WIDTH_MM = 72;
-const DEFAULT_LABEL_HEIGHT_MM = 40;
+const DEFAULT_LABEL_WIDTH_MM = 58;
+const DEFAULT_LABEL_HEIGHT_MM = 30;
+const DEFAULT_SCALE_CONTENT = true;
+const CONTENT_SCALE_BASE_WIDTH_MM = 72;
+const CONTENT_SCALE_BASE_HEIGHT_MM = 40;
+const LABEL_SETTINGS_STORAGE_KEY = 'inventorypack.print.labelSettings';
 const MAX_TWO_COLUMN_WIDTH_MM = 80;
 const ROW_MENU_WIDTH = 264;
 const ROW_MENU_HEIGHT = 148;
+
+interface SavedLabelSettings {
+  widthMm: number;
+  heightMm: number;
+  scaleContent: boolean;
+}
+
+function normalizeLabelDimension(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 300) {
+    return null;
+  }
+  return Math.round(value * 2) / 2;
+}
+
+function loadSavedLabelSettings(): SavedLabelSettings {
+  const defaults: SavedLabelSettings = {
+    widthMm: DEFAULT_LABEL_WIDTH_MM,
+    heightMm: DEFAULT_LABEL_HEIGHT_MM,
+    scaleContent: DEFAULT_SCALE_CONTENT,
+  };
+  if (typeof window === 'undefined') {
+    return defaults;
+  }
+  try {
+    const raw = window.localStorage?.getItem(LABEL_SETTINGS_STORAGE_KEY);
+    if (!raw) {
+      return defaults;
+    }
+    const parsed = JSON.parse(raw) as Partial<SavedLabelSettings> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      return defaults;
+    }
+    return {
+      widthMm: normalizeLabelDimension(parsed.widthMm) ?? DEFAULT_LABEL_WIDTH_MM,
+      heightMm: normalizeLabelDimension(parsed.heightMm) ?? DEFAULT_LABEL_HEIGHT_MM,
+      scaleContent:
+        typeof parsed.scaleContent === 'boolean' ? parsed.scaleContent : DEFAULT_SCALE_CONTENT,
+    };
+  } catch {
+    return defaults;
+  }
+}
 
 interface IndexedConfirmationLabel {
   item: PrintableLabelItem;
@@ -211,9 +257,10 @@ export class AssetPrintDialog {
       !this.loading() && !this.preparationError() && !this.busy() && this.activeLabels().length > 0,
   );
 
-  readonly labelWidthMm = signal(DEFAULT_LABEL_WIDTH_MM);
-  readonly labelHeightMm = signal(DEFAULT_LABEL_HEIGHT_MM);
-  readonly scaleContent = signal(false);
+  private readonly initialSettings = loadSavedLabelSettings();
+  readonly labelWidthMm = signal(this.initialSettings.widthMm);
+  readonly labelHeightMm = signal(this.initialSettings.heightMm);
+  readonly scaleContent = signal(this.initialSettings.scaleContent);
   readonly useTwoColumnGrid = computed(
     () =>
       !this.sidebarOpen() &&
@@ -223,8 +270,8 @@ export class AssetPrintDialog {
   readonly contentScale = computed(() =>
     this.scaleContent()
       ? Math.min(
-          this.labelWidthMm() / DEFAULT_LABEL_WIDTH_MM,
-          this.labelHeightMm() / DEFAULT_LABEL_HEIGHT_MM,
+          this.labelWidthMm() / CONTENT_SCALE_BASE_WIDTH_MM,
+          this.labelHeightMm() / CONTENT_SCALE_BASE_HEIGHT_MM,
         )
       : 1,
   );
@@ -619,18 +666,25 @@ export class AssetPrintDialog {
   toggleContentScaling(event: Event): void {
     if (this.busy()) return;
     this.scaleContent.set((event.target as HTMLInputElement).checked);
+    this.persistLabelSettings();
   }
 
   setLabelWidth(event: Event): void {
     if (this.busy()) return;
     const value = this.readDimension(event);
-    if (value !== null) this.labelWidthMm.set(value);
+    if (value !== null) {
+      this.labelWidthMm.set(value);
+      this.persistLabelSettings();
+    }
   }
 
   setLabelHeight(event: Event): void {
     if (this.busy()) return;
     const value = this.readDimension(event);
-    if (value !== null) this.labelHeightMm.set(value);
+    if (value !== null) {
+      this.labelHeightMm.set(value);
+      this.persistLabelSettings();
+    }
   }
 
   restoreLabelWidth(event: Event): void {
@@ -645,7 +699,24 @@ export class AssetPrintDialog {
     if (this.busy()) return;
     this.labelWidthMm.set(DEFAULT_LABEL_WIDTH_MM);
     this.labelHeightMm.set(DEFAULT_LABEL_HEIGHT_MM);
-    this.scaleContent.set(false);
+    this.scaleContent.set(DEFAULT_SCALE_CONTENT);
+    this.persistLabelSettings();
+  }
+
+  private persistLabelSettings(): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    try {
+      const payload: SavedLabelSettings = {
+        widthMm: this.labelWidthMm(),
+        heightMm: this.labelHeightMm(),
+        scaleContent: this.scaleContent(),
+      };
+      window.localStorage?.setItem(LABEL_SETTINGS_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or restricted-context failures
+    }
   }
 
   async print(kind: 'labels' | 'checklist' = 'labels'): Promise<void> {

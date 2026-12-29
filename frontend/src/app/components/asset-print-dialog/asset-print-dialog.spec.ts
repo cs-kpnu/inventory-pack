@@ -47,10 +47,31 @@ class TestHost {
 }
 
 describe('AssetPrintDialog', () => {
+  const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
   const defaultLabels = [
     makeLabel('a1', '10140001', 'Ноутбук Lenovo ThinkPad'),
     makeLabel('a2', '10140002', 'Проєктор Epson EB-X51', 'Придка В.О.'),
   ];
+
+  function mockLocalStorage(initial?: Record<string, string>): Storage {
+    const store = new Map<string, string>(Object.entries(initial ?? {}));
+    const storage: Storage = {
+      get length() {
+        return store.size;
+      },
+      clear: () => store.clear(),
+      getItem: (key: string) => store.get(key) ?? null,
+      key: (index: number) => Array.from(store.keys())[index] ?? null,
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+      setItem: (key: string, value: string) => {
+        store.set(key, String(value));
+      },
+    };
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
+    return storage;
+  }
 
   async function setup(options?: {
     labels?: PrintableLabelItem[];
@@ -121,6 +142,9 @@ describe('AssetPrintDialog', () => {
     document.documentElement.removeAttribute('data-print-kind');
     document.documentElement.style.removeProperty('--thermal-label-width');
     document.documentElement.style.removeProperty('--thermal-label-height');
+    if (originalLocalStorageDescriptor) {
+      Object.defineProperty(window, 'localStorage', originalLocalStorageDescriptor);
+    }
     vi.restoreAllMocks();
     TestBed.resetTestingModule();
   });
@@ -150,7 +174,7 @@ describe('AssetPrintDialog', () => {
     expect(findButton('50×30')).toBeUndefined();
     expect(el.textContent).not.toContain('Показувати МВО');
     expect(el.querySelector('.label-mvo')).toBeNull();
-    expect(el.textContent).toContain('72×40');
+    expect(el.textContent).toContain('58×30');
     expect(el.textContent).toContain('Масштабувати вміст');
   });
 
@@ -178,12 +202,13 @@ describe('AssetPrintDialog', () => {
     expect(el.querySelector('#print-settings-sidebar')).toBeNull();
   });
 
-  it('rounds manual dimensions, restores blank or invalid inputs on blur, toggles scaling, and resets to 72x40', async () => {
+  it('rounds manual dimensions, restores blank or invalid inputs on blur, toggles scaling, persists to localStorage, and resets to 58x30', async () => {
+    const storage = mockLocalStorage();
     const { fixture, el, findButton } = await setup();
     findButton('Налаштування')!.click();
     fixture.detectChanges();
     const resetBtn = el.querySelector<HTMLButtonElement>(
-      'button[aria-label="Скинути розмір до 72 × 40 мм"]',
+      'button[aria-label="Скинути розмір до 58 × 30 мм"]',
     )!;
     const inputs = el.querySelectorAll<HTMLInputElement>(
       '#print-settings-sidebar input[type="number"]',
@@ -192,13 +217,19 @@ describe('AssetPrintDialog', () => {
       '#print-settings-sidebar input[type="checkbox"]',
     )!;
 
+    // Defaults to 58x30 with content scaling enabled
+    expect(inputs[0].value).toBe('58');
+    expect(inputs[1].value).toBe('30');
+    expect(scaleCheckbox.checked).toBe(true);
+    expect(el.querySelector('.label-preview-card.scale-label-content')).not.toBeNull();
+
     // Manual width rounded to nearest 0.5
     inputs[0].value = '60.3';
     inputs[0].dispatchEvent(new Event('input'));
     inputs[0].dispatchEvent(new Event('blur'));
     fixture.detectChanges();
     expect(inputs[0].value).toBe('60.5');
-    expect(el.textContent).toContain('60.5×40 мм');
+    expect(el.textContent).toContain('60.5×30 мм');
 
     // Out-of-range value restored on blur
     inputs[0].value = '999';
@@ -216,7 +247,7 @@ describe('AssetPrintDialog', () => {
     inputs[1].dispatchEvent(new Event('blur'));
     fixture.detectChanges();
     expect(inputs[0].value).toBe('60.5');
-    expect(inputs[1].value).toBe('40');
+    expect(inputs[1].value).toBe('30');
 
     // Value that rounds to the current signal value still normalizes input text on blur
     inputs[0].value = '60.4';
@@ -225,19 +256,39 @@ describe('AssetPrintDialog', () => {
     fixture.detectChanges();
     expect(inputs[0].value).toBe('60.5');
 
-    // Content scaling toggle
-    expect(el.querySelector('.label-preview-card.scale-label-content')).toBeNull();
-    scaleCheckbox.checked = true;
+    // Content scaling toggle off and persists across dialog reopen
+    scaleCheckbox.checked = false;
     scaleCheckbox.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    expect(el.querySelector('.label-preview-card.scale-label-content')).not.toBeNull();
+    expect(el.querySelector('.label-preview-card.scale-label-content')).toBeNull();
 
-    // Reset restores 72x40 and unchecks scaleContent
-    resetBtn.click();
-    fixture.detectChanges();
-    expect(inputs[0].value).toBe('72');
-    expect(inputs[1].value).toBe('40');
-    expect(scaleCheckbox.checked).toBe(false);
+    TestBed.resetTestingModule();
+    const reopened = await setup();
+    reopened.findButton('Налаштування')!.click();
+    reopened.fixture.detectChanges();
+    const reopenedInputs = reopened.el.querySelectorAll<HTMLInputElement>(
+      '#print-settings-sidebar input[type="number"]',
+    );
+    const reopenedScale = reopened.el.querySelector<HTMLInputElement>(
+      '#print-settings-sidebar input[type="checkbox"]',
+    )!;
+    expect(reopenedInputs[0].value).toBe('60.5');
+    expect(reopenedInputs[1].value).toBe('30');
+    expect(reopenedScale.checked).toBe(false);
+
+    // Reset restores 58x30 and re-enables scaleContent, and persists defaults
+    reopened.el
+      .querySelector<HTMLButtonElement>('button[aria-label="Скинути розмір до 58 × 30 мм"]')!
+      .click();
+    reopened.fixture.detectChanges();
+    expect(reopenedInputs[0].value).toBe('58');
+    expect(reopenedInputs[1].value).toBe('30');
+    expect(reopenedScale.checked).toBe(true);
+    expect(JSON.parse(storage.getItem('inventorypack.print.labelSettings')!)).toEqual({
+      widthMm: 58,
+      heightMm: 30,
+      scaleContent: true,
+    });
   });
 
   it('renders loading, preparation error (with retry), and empty states', async () => {
@@ -272,7 +323,8 @@ describe('AssetPrintDialog', () => {
     fixture.detectChanges();
 
     expect(document.documentElement.getAttribute('data-print-kind')).toBe('labels');
-    expect(document.documentElement.style.getPropertyValue('--thermal-label-width')).toBe('72mm');
+    expect(document.documentElement.style.getPropertyValue('--thermal-label-width')).toBe('58mm');
+    expect(document.documentElement.style.getPropertyValue('--thermal-label-height')).toBe('30mm');
     expect(printSpy).toHaveBeenCalledTimes(1);
 
     window.dispatchEvent(new Event('afterprint'));

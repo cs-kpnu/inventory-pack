@@ -852,6 +852,115 @@ public sealed class GetLedgerEntriesHandlerTests
             .ToQueryString());
         Assert.Contains("GROUP BY", sqlitePrintCountsBody, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("O'Brien", sqlitePrintCountsBody, StringComparison.Ordinal);
+
+        // Verify UA1: exact and partial payload searches translate cleanly on both PostgreSQL and SQLite.
+        var pgExactUa1Body = ExtractSqlBody(pgHandler.BuildOrderedQuery(new LedgerEntryListQuery(
+            Search: "UA1:FAE1A55F154A42D2AE94CF2B5121A632"))
+            .ToQueryString());
+        Assert.DoesNotContain("FAE1A55F154A42D2AE94CF2B5121A632", pgExactUa1Body, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("assets", pgExactUa1Body, StringComparison.OrdinalIgnoreCase);
+
+        var pgPartialUa1Body = ExtractSqlBody(pgHandler.BuildOrderedQuery(new LedgerEntryListQuery(
+            Search: "UA1:FAE1A55F"))
+            .ToQueryString());
+        Assert.Contains("contains_ignore_case", pgPartialUa1Body, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("assets", pgPartialUa1Body, StringComparison.OrdinalIgnoreCase);
+
+        var sqlitePartialUa1Body = ExtractSqlBody(sqliteHandler.BuildOrderedQuery(new LedgerEntryListQuery(
+            Search: "UA1:FAE1A55F"))
+            .ToQueryString());
+        Assert.Contains("contains_ignore_case", sqlitePartialUa1Body, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Assets", sqlitePartialUa1Body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task FilterBySearch_MatchesExactAndPartialUa1PayloadScopedToMvo()
+    {
+        await using var fixture = await SqliteTestFixture.CreateAsync();
+
+        var sharedCode = new CodeGroup { Id = Guid.NewGuid(), Code = "1014832431" };
+        var unassignedCode = new CodeGroup { Id = Guid.NewGuid(), Code = "1014832432" };
+        var rowMvoA = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 1,
+            Name = "Водонагрівач швидкісн.",
+            Subaccount = "1014",
+            Mvo = "Косінов С.В.",
+            Quantity = 1m
+        };
+        var rowMvoB = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 2,
+            Name = "Водонагрівач швидкісн.",
+            Subaccount = "1014",
+            Mvo = "Іванчук М.І.",
+            Quantity = 1m
+        };
+        var rowLegacy = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            SourceRowNumber = 3,
+            Name = "Принтер HPRT",
+            Subaccount = "1014",
+            Mvo = "Придка В.О.",
+            Quantity = 1m
+        };
+
+        var assetIdA = Guid.Parse("fae1a55f-154a-42d2-ae94-cf2b5121a632");
+        var assetIdLegacy = Guid.Parse("11223344-5566-7788-99aa-bbccddeeff00");
+
+        fixture.Db.CodeGroups.AddRange(sharedCode, unassignedCode);
+        fixture.Db.LedgerEntries.AddRange(rowMvoA, rowMvoB, rowLegacy);
+        fixture.Db.LedgerEntryCodes.AddRange(
+            new LedgerEntryCode { LedgerEntryId = rowMvoA.Id, CodeGroupId = sharedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = rowMvoB.Id, CodeGroupId = sharedCode.Id },
+            new LedgerEntryCode { LedgerEntryId = rowLegacy.Id, CodeGroupId = unassignedCode.Id });
+        fixture.Db.Assets.AddRange(
+            new Asset
+            {
+                Id = assetIdA,
+                CodeGroupId = sharedCode.Id,
+                RegisteredForMvo = "косінов с.в.",
+                AllocatedAt = DateTime.UtcNow
+            },
+            new Asset
+            {
+                Id = assetIdLegacy,
+                CodeGroupId = unassignedCode.Id,
+                RegisteredForMvo = null,
+                AllocatedAt = DateTime.UtcNow
+            });
+        await fixture.Db.SaveChangesAsync();
+
+        var handler = new GetLedgerEntriesHandler(fixture.Db);
+        var mvoHandler = new GetMvosHandler(fixture.Db);
+
+        // Full uppercase UA1: matches only the owning MVO row
+        var exactUpper = await handler.HandleAsync(new LedgerEntryListQuery(
+            Search: "UA1:FAE1A55F154A42D2AE94CF2B5121A632"));
+        Assert.Equal([1], exactUpper.Items.Select(x => x.SourceRowNumber).ToArray());
+
+        // Full lowercase ua1: with surrounding whitespace matches too
+        var exactLower = await handler.HandleAsync(new LedgerEntryListQuery(
+            Search: "  ua1:fae1a55f154a42d2ae94cf2b5121a632  "));
+        Assert.Equal([1], exactLower.Items.Select(x => x.SourceRowNumber).ToArray());
+
+        // Partial UA1: prefix and hex suffix match
+        var partialPrefix = await handler.HandleAsync(new LedgerEntryListQuery(Search: "UA1:FAE1A55"));
+        Assert.Equal([1], partialPrefix.Items.Select(x => x.SourceRowNumber).ToArray());
+
+        var partialSuffix = await handler.HandleAsync(new LedgerEntryListQuery(Search: "5121a632"));
+        Assert.Equal([1], partialSuffix.Items.Select(x => x.SourceRowNumber).ToArray());
+
+        // Legacy unassigned asset (RegisteredForMvo == null) is also searchable
+        var legacyMatch = await handler.HandleAsync(new LedgerEntryListQuery(Search: "UA1:11223344"));
+        Assert.Equal([3], legacyMatch.Items.Select(x => x.SourceRowNumber).ToArray());
+
+        // Facets stay in sync with UA1: search
+        var mvos = await mvoHandler.HandleAsync(search: "UA1:FAE1A55F154A42D2AE94CF2B5121A632");
+        Assert.Equal([("Косінов С.В.", 1)], mvos.Select(m => (m.Mvo, m.LedgerEntryCount)).ToArray());
     }
 
     private static string ExtractSqlBody(string queryString) => SplitQueryString(queryString).Body;
