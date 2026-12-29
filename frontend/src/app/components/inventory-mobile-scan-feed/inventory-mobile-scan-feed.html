@@ -12,7 +12,7 @@
         [value]="searchQuery()"
         aria-label="Пошук у стрічці"
         autocomplete="off"
-        class="w-full h-8 text-sm bg-white border border-[#D4D4D4] focus:border-[#171717] text-[#171717] placeholder-[#737373] rounded-md pl-8 pr-7 outline-none transition-colors"
+        class="w-full h-8 text-base md:text-sm placeholder:text-sm bg-white border border-[#D4D4D4] focus:border-[#171717] text-[#171717] placeholder-[#737373] rounded-md pl-8 pr-7 outline-none transition-colors"
         data-mobile-scan-search
         inputmode="search"
         placeholder="Пошук…"
@@ -117,6 +117,10 @@
           >
             {{ scan.code }}
           </span>
+          @if (scan.outcome === 'OutOfScopeMvo' && scan.actualMvo) {
+            <span class="text-[#D4D4D4] shrink-0">·</span>
+            <span class="truncate text-[#B45309]" data-mobile-scan-actual-mvo>{{ scan.actualMvo }}</span>
+          }
           <span class="text-[#D4D4D4] shrink-0">·</span>
           <span class="truncate">{{ scan.scannedByName }}</span>
         </div>

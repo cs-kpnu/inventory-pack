@@ -17,14 +17,16 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   catchError,
+  concatMap,
   EMPTY,
-  forkJoin,
+  from,
   map,
   of,
   Subject,
   switchMap,
   takeUntil,
   timer,
+  toArray,
 } from 'rxjs';
 import {
   LucideArrowLeft,
@@ -47,6 +49,7 @@ import { MultiSelect, MultiSelectOption } from '../multi-select/multi-select';
 import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 
 const PAGE_SIZE = 50;
+const SILENT_REFRESH_PAGE_SIZE = 100;
 const SEARCH_DEBOUNCE_MS = 250;
 
 const EMPTY_OUTCOME_COUNTS: InventoryScanOutcomeCountsDto = {
@@ -172,6 +175,8 @@ export class InventoryMobileScanFeed {
   private readonly cancelPendingSearch$ = new Subject<void>();
 
   private activeSessionId: string | null = null;
+  private activeRequestMode: 'replace' | 'append' | 'silent' | null = null;
+  private pendingSilentRefresh = false;
   private lastRefreshVersion = 0;
   private lastDispatchedSearch: string | null = '';
   private filtersReturnFocus: HTMLElement | null = null;
@@ -223,15 +228,22 @@ export class InventoryMobileScanFeed {
             ...(subaccounts.length > 0 ? { subaccount: subaccounts } : {}),
           };
 
+          const silentPages =
+            mode === 'silent'
+              ? Math.max(1, Math.ceil((page * PAGE_SIZE) / SILENT_REFRESH_PAGE_SIZE))
+              : 1;
+
           const request$ =
-            mode === 'silent' && page > 1
-              ? forkJoin(
-                  Array.from({ length: page }, (_, idx) =>
+            mode === 'silent'
+              ? from(Array.from({ length: silentPages }, (_, idx) => idx + 1)).pipe(
+                  concatMap((silentPage) =>
                     this.inventoryApi.getSessionScans(sessionId, {
                       ...baseQuery,
-                      page: idx + 1,
+                      page: silentPage,
+                      pageSize: SILENT_REFRESH_PAGE_SIZE,
                     }),
                   ),
+                  toArray(),
                 )
               : this.inventoryApi
                   .getSessionScans(sessionId, { ...baseQuery, page })
@@ -240,6 +252,8 @@ export class InventoryMobileScanFeed {
           return request$.pipe(
             catchError((err: unknown) => {
               if (this.sessionId() === sessionId) {
+                this.activeRequestMode = null;
+                this.pendingSilentRefresh = false;
                 this.loading.set(false);
                 this.loadingMore.set(false);
                 if (err instanceof HttpErrorResponse && err.status === 401) {
@@ -278,16 +292,26 @@ export class InventoryMobileScanFeed {
           return;
         }
 
+        this.activeRequestMode = null;
+
         const primary: InventoryScanFeedResponse = responses[0];
-        const fetchedItems = responses.flatMap((res) => res.items);
+        const rawFetchedItems = responses.flatMap((res) => res.items);
+        const fetchedItems =
+          mode === 'silent' ? rawFetchedItems.slice(0, page * PAGE_SIZE) : rawFetchedItems;
         const mergedItems =
           mode === 'append'
             ? this.deduplicateItems([...this.items(), ...fetchedItems])
             : this.deduplicateItems(fetchedItems);
 
+        const maxPage = Math.max(1, Math.ceil(primary.totalCount / PAGE_SIZE));
+        const nextPage =
+          mode === 'append' && fetchedItems.length === 0
+            ? Math.min(maxPage, Math.max(1, Math.ceil(mergedItems.length / PAGE_SIZE)))
+            : Math.min(page, maxPage);
+
         this.items.set(mergedItems);
         this.totalCount.set(primary.totalCount);
-        this.currentPage.set(page);
+        this.currentPage.set(nextPage);
         this.outcomeCounts.set(primary.outcomeCounts);
         this.rawScannerFacets.set(
           primary.facets.scanners.map((f) => ({ value: f.value, label: f.value, count: f.count })),
@@ -306,6 +330,11 @@ export class InventoryMobileScanFeed {
         this.loading.set(false);
         this.loadingMore.set(false);
         this.error.set(null);
+
+        if (this.pendingSilentRefresh) {
+          this.pendingSilentRefresh = false;
+          this.triggerLoad('silent', this.searchQuery().trim(), this.currentPage());
+        }
       });
 
     effect(() => {
@@ -556,7 +585,19 @@ export class InventoryMobileScanFeed {
     if (!id) {
       return;
     }
+    if (
+      mode === 'silent' &&
+      (this.activeRequestMode === 'replace' || this.activeRequestMode === 'append')
+    ) {
+      this.pendingSilentRefresh = true;
+      return;
+    }
+    if (mode === 'replace') {
+      this.currentPage.set(1);
+      this.pendingSilentRefresh = false;
+    }
     this.lastDispatchedSearch = search;
+    this.activeRequestMode = mode;
     this.loadTrigger$.next({
       sessionId: id,
       search,
@@ -564,13 +605,15 @@ export class InventoryMobileScanFeed {
       scanners: this.selectedScanners(),
       mvos: this.selectedMvos(),
       subaccounts: this.selectedSubaccounts(),
-      page,
+      page: mode === 'replace' ? 1 : page,
       mode,
     });
   }
 
   private resetForSession(): void {
     this.cancelPendingSearch$.next();
+    this.activeRequestMode = null;
+    this.pendingSilentRefresh = false;
     this.searchQuery.set('');
     this.filtersOpen.set(false);
     this.filtersReturnFocus = null;

@@ -30,7 +30,6 @@ import {
   LucideWifiOff,
 } from '@lucide/angular';
 import {
-  InventoryScanItemDto,
   InventorySessionDetailDto,
   RecordInventoryScanResponse,
 } from '../../models/inventory.model';
@@ -46,12 +45,7 @@ import {
   ReticleFeedbackTone,
 } from '../../components/qr-camera-scanner/qr-camera-scanner';
 import { formatHudScopeSubtitle, normalizeScopeList } from '../../utils/inventory-scope.util';
-import {
-  getScanOutcomeLabel,
-  isOutOfScopeScan,
-  MobileScanSheet,
-  ScanFeedbackBanner,
-} from '../../utils/inventory-scan.util';
+import { MobileScanSheet, ScanFeedbackBanner } from '../../utils/inventory-scan.util';
 import { InventoryMobileScanFeed } from '../../components/inventory-mobile-scan-feed/inventory-mobile-scan-feed';
 import { InventoryMobileRemainingList } from '../../components/inventory-mobile-remaining-list/inventory-mobile-remaining-list';
 import { InventoryMobileScanToast } from '../../components/inventory-mobile-scan-toast/inventory-mobile-scan-toast';
@@ -620,14 +614,6 @@ export class InventoryScanPage {
           );
         },
       });
-  }
-
-  getOutcomeLabel(scan: InventoryScanItemDto): string {
-    return getScanOutcomeLabel(scan);
-  }
-
-  isOutOfScope(scan: InventoryScanItemDto): boolean {
-    return isOutOfScopeScan(scan);
   }
 
   private setupViewportWatcher(): void {

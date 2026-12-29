@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { InventoryMobileScanFeed } from './inventory-mobile-scan-feed';
 import { InventoryApiService } from '../../services/inventory-api.service';
@@ -118,10 +118,13 @@ describe('InventoryMobileScanFeed', () => {
       sortDir: 'desc',
     });
 
-    // Compact h-8 search + icon-only filter trigger
+    // Compact h-8 search (16px on mobile to avoid iOS zoom) + icon-only filter trigger
     const searchInput = el.querySelector<HTMLInputElement>('[data-mobile-scan-search]')!;
     expect(searchInput.placeholder).toBe('Пошук…');
     expect(searchInput.className).toContain('h-8');
+    expect(searchInput.className).toContain('text-base');
+    expect(searchInput.className).toContain('md:text-sm');
+    expect(searchInput.className).toContain('placeholder:text-sm');
     const filterBtn = el.querySelector<HTMLButtonElement>('[data-mobile-scan-filters-btn]')!;
     expect(filterBtn.className).toContain('w-8');
     expect(filterBtn.textContent?.trim()).toBe('');
@@ -138,6 +141,11 @@ describe('InventoryMobileScanFeed', () => {
     expect(outcomes[1].className).toContain('text-[#B45309]');
     expect(outcomes[2].textContent?.trim()).toBe('Поза межами рахунку');
     expect(outcomes[2].className).toContain('text-[#B45309]');
+
+    // OutOfScopeMvo shows actualMvo subtly alongside code and scanner
+    expect(cards[0].querySelector('[data-mobile-scan-actual-mvo]')).toBeNull();
+    expect(cards[1].querySelector('[data-mobile-scan-actual-mvo]')?.textContent?.trim()).toBe('Свідрук О.О.');
+    expect(cards[2].querySelector('[data-mobile-scan-actual-mvo]')).toBeNull();
 
     // Borderless mono code chip + full break-all payload
     expect(cards[0].querySelector('[data-mobile-scan-code-chip]')?.className).toContain('bg-[#F5F5F5]');
@@ -224,7 +232,7 @@ describe('InventoryMobileScanFeed', () => {
       expect(component.filtersOpen()).toBe(false);
       expect(document.activeElement).toBe(filtersBtn);
 
-      // Silent refreshVersion preserves active filters
+      // Silent refreshVersion preserves active filters (uses pageSize: 100)
       spies.getSessionScans.mockClear();
       fixture.componentRef.setInput('refreshVersion', 1);
       fixture.detectChanges();
@@ -234,7 +242,7 @@ describe('InventoryMobileScanFeed', () => {
         mvo: ['Свідрук О.О.'],
         subaccount: ['1014'],
         page: 1,
-        pageSize: 50,
+        pageSize: 100,
         sortBy: 'scannedAt',
         sortDir: 'desc',
       });
@@ -261,41 +269,131 @@ describe('InventoryMobileScanFeed', () => {
     }
   });
 
-  it('appends page 2 with Завантажити ще and silently reloads all loaded pages on refreshVersion', () => {
-    const page1 = makeScanFeedResponse({
-      items: [matchedScan, outOfScopeMvoScan],
-      page: 1,
-      pageSize: 50,
-      totalCount: 3,
-      outcomeCounts: { all: 3, matched: 1, outOfScope: 2 },
-    });
-    const page2 = makeScanFeedResponse({
-      items: [outOfScopeSubaccountScan],
-      page: 2,
-      pageSize: 50,
-      totalCount: 3,
-      outcomeCounts: { all: 3, matched: 1, outOfScope: 2 },
-    });
+  it('appends page 2 with Завантажити ще, queues silent refresh during append, clamps currentPage on shrink, and refreshes multi-page sequentially with pageSize 100', () => {
+    const appendPage2$ = new Subject<InventoryScanFeedResponse>();
+    const silentPage1$ = new Subject<InventoryScanFeedResponse>();
+    const seqPage1$ = new Subject<InventoryScanFeedResponse>();
+    const seqPage2$ = new Subject<InventoryScanFeedResponse>();
 
-    const getSessionScans = vi
-      .fn()
-      .mockImplementation((_sessionId: string, query: { page?: number }) =>
-        of(query.page === 2 ? page2 : page1),
+    const makeScans = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        makeScanFeedItem({
+          scanId: `${prefix}-${i + 1}`,
+          name: `${prefix} ${i + 1}`,
+        }),
       );
 
-    const { fixture, el } = setup({ getSessionScansImpl: getSessionScans });
-    expect(el.querySelectorAll('[data-mobile-scan-item]').length).toBe(2);
+    const getSessionScans = vi.fn().mockReturnValue(
+      of(
+        makeScanFeedResponse({
+          items: makeScans('p1', 50),
+          page: 1,
+          pageSize: 50,
+          totalCount: 120,
+          outcomeCounts: { all: 120, matched: 120, outOfScope: 0 },
+        }),
+      ),
+    );
+
+    const { fixture, component, el } = setup({ getSessionScansImpl: getSessionScans });
+    expect(component.currentPage()).toBe(1);
+
+    // 1. Trigger silent refresh while append is in flight -> append is NOT cancelled
+    getSessionScans.mockReset();
+    getSessionScans.mockReturnValueOnce(appendPage2$).mockReturnValueOnce(silentPage1$);
 
     el.querySelector<HTMLButtonElement>('[data-mobile-scan-load-more]')!.click();
     fixture.detectChanges();
-    expect(el.querySelectorAll('[data-mobile-scan-item]').length).toBe(3);
-    expect(el.querySelector('[data-mobile-scan-load-more]')).toBeNull();
+    expect(getSessionScans).toHaveBeenCalledTimes(1);
 
-    getSessionScans.mockClear();
     fixture.componentRef.setInput('refreshVersion', 1);
     fixture.detectChanges();
+    expect(appendPage2$.observed).toBe(true);
+    expect(getSessionScans).toHaveBeenCalledTimes(1);
+
+    appendPage2$.next(
+      makeScanFeedResponse({
+        items: makeScans('p2', 50),
+        page: 2,
+        pageSize: 50,
+        totalCount: 120,
+      }),
+    );
+    appendPage2$.complete();
+    fixture.detectChanges();
+
     expect(getSessionScans).toHaveBeenCalledTimes(2);
-    expect(el.querySelectorAll('[data-mobile-scan-item]').length).toBe(3);
+    expect(getSessionScans).toHaveBeenLastCalledWith('session-1', {
+      page: 1,
+      pageSize: 100,
+      sortBy: 'scannedAt',
+      sortDir: 'desc',
+    });
+
+    silentPage1$.next(
+      makeScanFeedResponse({
+        items: makeScans('s1', 100),
+        page: 1,
+        pageSize: 100,
+        totalCount: 120,
+      }),
+    );
+    silentPage1$.complete();
+    fixture.detectChanges();
+    expect(component.currentPage()).toBe(2);
+
+    // 2. Append page 3 -> multi-page silent refresh runs sequentially at pageSize: 100 and clamps currentPage when totalCount shrinks
+    getSessionScans.mockReset();
+    getSessionScans.mockReturnValueOnce(
+      of(
+        makeScanFeedResponse({
+          items: makeScans('p3', 20),
+          page: 3,
+          pageSize: 50,
+          totalCount: 120,
+        }),
+      ),
+    );
+    el.querySelector<HTMLButtonElement>('[data-mobile-scan-load-more]')!.click();
+    fixture.detectChanges();
+    expect(component.currentPage()).toBe(3);
+
+    getSessionScans.mockReset();
+    getSessionScans.mockReturnValueOnce(seqPage1$).mockReturnValueOnce(seqPage2$);
+    fixture.componentRef.setInput('refreshVersion', 2);
+    fixture.detectChanges();
+    expect(getSessionScans).toHaveBeenCalledTimes(1);
+
+    seqPage1$.next(
+      makeScanFeedResponse({
+        items: makeScans('shrunk', 40),
+        page: 1,
+        pageSize: 100,
+        totalCount: 40,
+      }),
+    );
+    seqPage1$.complete();
+    fixture.detectChanges();
+    expect(getSessionScans).toHaveBeenCalledTimes(2);
+    expect(getSessionScans).toHaveBeenLastCalledWith('session-1', {
+      page: 2,
+      pageSize: 100,
+      sortBy: 'scannedAt',
+      sortDir: 'desc',
+    });
+
+    seqPage2$.next(
+      makeScanFeedResponse({
+        items: [],
+        page: 2,
+        pageSize: 100,
+        totalCount: 40,
+      }),
+    );
+    seqPage2$.complete();
+    fixture.detectChanges();
+    expect(component.currentPage()).toBe(1);
+    expect(component.items().length).toBe(40);
   });
 
   it('debounces search, handles empty states, shows error toast on failed search, and suppresses silent/401 toasts', () => {

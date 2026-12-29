@@ -181,10 +181,13 @@ describe('InventoryMobileRemainingList', () => {
     expect(el.textContent).not.toContain('Частково');
     expect(el.textContent).not.toContain('Не знайдено');
 
-    // Compact h-8 search + icon-only filter trigger
+    // Compact h-8 search (16px on mobile to avoid iOS zoom) + icon-only filter trigger
     const searchInput = el.querySelector<HTMLInputElement>('[data-mobile-remaining-search]')!;
     expect(searchInput.placeholder).toBe('Пошук…');
     expect(searchInput.className).toContain('h-8');
+    expect(searchInput.className).toContain('text-base');
+    expect(searchInput.className).toContain('md:text-sm');
+    expect(searchInput.className).toContain('placeholder:text-sm');
     const filterBtn = el.querySelector<HTMLButtonElement>('[data-mobile-remaining-filters-btn]')!;
     expect(filterBtn.className).toContain('w-8');
     expect(filterBtn.textContent?.trim()).toBe('');
@@ -300,7 +303,7 @@ describe('InventoryMobileRemainingList', () => {
       expect(component.filtersOpen()).toBe(false);
       expect(document.activeElement).toBe(filtersBtn);
 
-      // Silent refresh preserves active filters
+      // Silent refresh preserves active filters (uses pageSize: 100)
       spies.getSessionItems.mockClear();
       fixture.componentRef.setInput('refreshVersion', 1);
       fixture.detectChanges();
@@ -309,7 +312,7 @@ describe('InventoryMobileRemainingList', () => {
         mvo: ['Сидоренко А.А.'],
         subaccount: ['1014'],
         page: 1,
-        pageSize: 50,
+        pageSize: 100,
         sortBy: 'status',
         sortDir: 'desc',
       });
@@ -411,45 +414,144 @@ describe('InventoryMobileRemainingList', () => {
     expect(partialRow.querySelectorAll('[data-mobile-remaining-tag-manual-btn]').length).toBe(0);
   });
 
-  it('appends page 2 with Завантажити ще and silently reloads all loaded pages on refreshVersion', () => {
-    const page1 = makeReconciliationResponse({
-      items: [foundItem, partialItem],
-      page: 1,
-      pageSize: 50,
-      totalCount: 3,
-      statusCounts: { all: 3, missing: 1, partial: 1, found: 1, unlabeled: 0 },
-    });
-    const page2 = makeReconciliationResponse({
-      items: [missingItem],
-      page: 2,
-      pageSize: 50,
-      totalCount: 3,
-      statusCounts: { all: 3, missing: 1, partial: 1, found: 1, unlabeled: 0 },
-    });
+  it('appends page 2 with Завантажити ще, queues silent refresh during append, clamps currentPage on shrink, and refreshes multi-page sequentially with pageSize 100', () => {
+    const appendPage2$ = new Subject<InventoryReconciliationListResponse>();
+    const silentPage1$ = new Subject<InventoryReconciliationListResponse>();
+    const silentPage2$ = new Subject<InventoryReconciliationListResponse>();
 
-    const getSessionItems = vi
-      .fn()
-      .mockImplementation((_sessionId: string, query: { page?: number }) =>
-        of(query.page === 2 ? page2 : page1),
+    const makeItems = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        makeReconciliationItem({
+          ledgerEntryId: `${prefix}-${i + 1}`,
+          name: `${prefix} ${i + 1}`,
+        }),
       );
 
-    const { fixture, el } = setup({ getSessionItemsImpl: getSessionItems });
-    expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(2);
+    const initialPage1 = makeReconciliationResponse({
+      items: makeItems('p1', 50),
+      page: 1,
+      pageSize: 50,
+      totalCount: 120,
+      statusCounts: { all: 120, missing: 0, partial: 120, found: 0, unlabeled: 0 },
+    });
 
-    const loadMoreBtn = el.querySelector<HTMLButtonElement>('[data-mobile-remaining-load-more]')!;
-    expect(loadMoreBtn).not.toBeNull();
-    loadMoreBtn.click();
+    const getSessionItems = vi.fn().mockReturnValue(of(initialPage1));
+    const { fixture, component, el } = setup({ getSessionItemsImpl: getSessionItems });
+    expect(component.currentPage()).toBe(1);
+
+    // 1. Start append (page 2), trigger silent refresh mid-flight -> append must NOT be cancelled
+    getSessionItems.mockReset();
+    getSessionItems.mockReturnValueOnce(appendPage2$).mockReturnValueOnce(silentPage1$);
+
+    el.querySelector<HTMLButtonElement>('[data-mobile-remaining-load-more]')!.click();
     fixture.detectChanges();
+    expect(getSessionItems).toHaveBeenCalledTimes(1);
+    expect(getSessionItems).toHaveBeenLastCalledWith('session-1', {
+      page: 2,
+      pageSize: 50,
+      sortBy: 'status',
+      sortDir: 'desc',
+    });
 
-    expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(3);
-    expect(el.querySelector('[data-mobile-remaining-load-more]')).toBeNull();
-
-    // Silent refresh reloads pages 1 and 2 so appended item stays visible
-    getSessionItems.mockClear();
     fixture.componentRef.setInput('refreshVersion', 1);
     fixture.detectChanges();
+    expect(appendPage2$.observed).toBe(true);
+    expect(getSessionItems).toHaveBeenCalledTimes(1);
+
+    appendPage2$.next(
+      makeReconciliationResponse({
+        items: makeItems('p2', 50),
+        page: 2,
+        pageSize: 50,
+        totalCount: 120,
+      }),
+    );
+    appendPage2$.complete();
+    fixture.detectChanges();
+
+    // Queued silent refresh runs right after append finishes using pageSize: 100
     expect(getSessionItems).toHaveBeenCalledTimes(2);
-    expect(el.querySelectorAll('[data-mobile-remaining-item]').length).toBe(3);
+    expect(getSessionItems).toHaveBeenLastCalledWith('session-1', {
+      page: 1,
+      pageSize: 100,
+      sortBy: 'status',
+      sortDir: 'desc',
+    });
+    expect(component.currentPage()).toBe(2);
+
+    silentPage1$.next(
+      makeReconciliationResponse({
+        items: makeItems('s1', 100),
+        page: 1,
+        pageSize: 100,
+        totalCount: 120,
+      }),
+    );
+    silentPage1$.complete();
+    fixture.detectChanges();
+    expect(component.items().length).toBe(100);
+
+    // 2. Append page 3 -> totalCount = 120, then silent refresh for 3*50=150 fetches 2 pages sequentially at pageSize: 100
+    getSessionItems.mockReset();
+    getSessionItems.mockReturnValueOnce(
+      of(
+        makeReconciliationResponse({
+          items: makeItems('p3', 20),
+          page: 3,
+          pageSize: 50,
+          totalCount: 120,
+        }),
+      ),
+    );
+    el.querySelector<HTMLButtonElement>('[data-mobile-remaining-load-more]')!.click();
+    fixture.detectChanges();
+    expect(component.currentPage()).toBe(3);
+
+    const seqPage1$ = new Subject<InventoryReconciliationListResponse>();
+    getSessionItems.mockReset();
+    getSessionItems.mockReturnValueOnce(seqPage1$).mockReturnValueOnce(silentPage2$);
+
+    fixture.componentRef.setInput('refreshVersion', 2);
+    fixture.detectChanges();
+    expect(getSessionItems).toHaveBeenCalledTimes(1);
+    expect(getSessionItems).toHaveBeenLastCalledWith('session-1', {
+      page: 1,
+      pageSize: 100,
+      sortBy: 'status',
+      sortDir: 'desc',
+    });
+
+    // Page 2 is NOT subscribed until page 1 finishes; totalCount shrinks to 40 -> currentPage clamps to 1
+    seqPage1$.next(
+      makeReconciliationResponse({
+        items: makeItems('shrunk', 40),
+        page: 1,
+        pageSize: 100,
+        totalCount: 40,
+      }),
+    );
+    seqPage1$.complete();
+    fixture.detectChanges();
+    expect(getSessionItems).toHaveBeenCalledTimes(2);
+    expect(getSessionItems).toHaveBeenLastCalledWith('session-1', {
+      page: 2,
+      pageSize: 100,
+      sortBy: 'status',
+      sortDir: 'desc',
+    });
+
+    silentPage2$.next(
+      makeReconciliationResponse({
+        items: [],
+        page: 2,
+        pageSize: 100,
+        totalCount: 40,
+      }),
+    );
+    silentPage2$.complete();
+    fixture.detectChanges();
+    expect(component.currentPage()).toBe(1);
+    expect(component.items().length).toBe(40);
   });
 
   it('debounces typed search, clears immediately, and handles empty search & error retry cleanly', () => {
