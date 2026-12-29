@@ -605,7 +605,7 @@ describe('InventoryScanPage', () => {
     expect(completedView).not.toBeNull();
     expect(completedView.querySelector('[data-mobile-completed-summary]')?.textContent).toContain('Завершено');
     expect(completedView.textContent).not.toContain('Експорт звіту');
-    expect(completedView.textContent).toContain('Стрічка сканів');
+    expect(completedView.textContent).toContain('Стрічка');
     expect(completedView.textContent).toContain(existingScan.payload);
   });
 
@@ -992,12 +992,12 @@ describe('InventoryScanPage', () => {
 
     const completedView = el.querySelector('[data-mobile-completed-session]') as HTMLElement;
     expect(completedView).not.toBeNull();
-    expect(completedView.querySelector('[data-mobile-completed-tab="scans"]')?.textContent).toContain(
-      'Стрічка сканів (1)',
+    expect(completedView.querySelector('[data-mobile-completed-tab="scans"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Стрічка (1)',
     );
     expect(
-      completedView.querySelector('[data-mobile-completed-tab="remaining"]')?.textContent,
-    ).toContain('Залишилось (3)');
+      completedView.querySelector('[data-mobile-completed-tab="remaining"]')?.textContent?.trim(),
+    ).toBe('Звірка');
 
     completedView.querySelector<HTMLButtonElement>('[data-mobile-completed-tab="remaining"]')!.click();
     fixture.detectChanges();

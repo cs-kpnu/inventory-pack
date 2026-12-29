@@ -394,24 +394,9 @@
         <div class="shrink-0 px-3.5 py-2 bg-white border-b border-[#EFEFEF]">
           <div
             aria-label="Вкладки завершеної сесії"
-            class="flex items-center p-0.5 rounded-md bg-[#F5F5F5] border border-[#E5E5E5] gap-0.5"
+            class="box-border h-9 flex items-stretch p-0.5 rounded-md bg-[#F5F5F5] border border-[#E5E5E5] gap-0.5"
             role="tablist"
           >
-            <button
-              (click)="setMobileCompletedTab('scans')"
-              [attr.aria-selected]="mobileCompletedTab() === 'scans'"
-              [class]="
-                mobileCompletedTab() === 'scans'
-                  ? 'bg-white text-[#171717] shadow-xs'
-                  : 'text-[#737373] hover:text-[#171717]'
-              "
-              class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-              data-mobile-completed-tab="scans"
-              role="tab"
-              type="button"
-            >
-              <span class="truncate">Стрічка сканів ({{ totalScans() }})</span>
-            </button>
             <button
               (click)="setMobileCompletedTab('remaining')"
               [attr.aria-selected]="mobileCompletedTab() === 'remaining'"
@@ -420,12 +405,32 @@
                   ? 'bg-white text-[#171717] shadow-xs'
                   : 'text-[#737373] hover:text-[#171717]'
               "
-              class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              class="flex-1 min-w-0 h-full px-2 rounded text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
               data-mobile-completed-tab="remaining"
               role="tab"
               type="button"
             >
-              <span class="truncate">Залишилось ({{ remainingTagsCount() }})</span>
+              <span class="truncate">Звірка</span>
+            </button>
+            <button
+              (click)="setMobileCompletedTab('scans')"
+              [attr.aria-selected]="mobileCompletedTab() === 'scans'"
+              [class]="
+                mobileCompletedTab() === 'scans'
+                  ? 'bg-white text-[#171717] shadow-xs'
+                  : 'text-[#737373] hover:text-[#171717]'
+              "
+              class="flex-1 min-w-0 h-full px-2 rounded text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+              data-mobile-completed-tab="scans"
+              role="tab"
+              type="button"
+            >
+              <span class="inline-flex items-baseline min-w-0 truncate">
+                <span>Стрічка</span>&nbsp;<span
+                  [class]="mobileCompletedTab() === 'scans' ? 'text-[#525252]' : 'text-[#737373]'"
+                  class="text-xs font-normal tabular-nums"
+                >({{ totalScans() }})</span>
+              </span>
             </button>
           </div>
         </div>

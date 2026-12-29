@@ -14,62 +14,55 @@
       @case ('scans') {
         <section
           (sheetDismiss)="closeSheet.emit()"
-          [attr.aria-label]="scansSheetTab() === 'remaining' ? 'Залишилось знайти' : 'Стрічка сканів'"
+          [attr.aria-label]="scansSheetTab() === 'remaining' ? 'Звірка' : 'Стрічка'"
           appSheetSwipeDismiss
           aria-modal="true"
           class="w-full h-[80dvh] bg-white rounded-t-2xl flex flex-col overflow-hidden shadow-2xl animate-sheet-up"
           data-mobile-scans-sheet
           role="dialog"
         >
-          <div class="pt-2.5 pb-2.5 px-3.5 bg-white shrink-0 touch-none" data-sheet-drag-handle>
-            <div class="w-10 h-1 rounded-full bg-[#D0D5DD] mx-auto mb-2.5"></div>
+          <div class="pt-2 pb-1.5 px-3.5 bg-white border-b border-[#EFEFEF] shrink-0 touch-none" data-sheet-drag-handle>
+            <div class="w-10 h-1 rounded-full bg-[#D4D4D4] mx-auto mb-2"></div>
             <div class="flex items-center justify-between gap-2">
               <div
                 aria-label="Вкладки сесії"
-                class="flex-1 min-w-0 flex items-center p-1 rounded-xl bg-[#F2F4F7] gap-1"
+                class="box-border h-9 flex-1 min-w-0 flex items-stretch p-0.5 rounded-md bg-[#F5F5F5] border border-[#E5E5E5] gap-0.5"
                 role="tablist"
               >
-                <button
-                  (click)="scansSheetTabChange.emit('scans')"
-                  [attr.aria-selected]="scansSheetTab() === 'scans'"
-                  [class]="
-                    scansSheetTab() === 'scans'
-                      ? 'bg-white text-[#20262E] shadow-xs'
-                      : 'text-[#667085] hover:text-[#20262E]'
-                  "
-                  class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                  data-mobile-sheet-tab="scans"
-                  role="tab"
-                  type="button"
-                >
-                  <span class="truncate">Скани</span>
-                  <span
-                    [class]="scansSheetTab() === 'scans' ? 'text-[#475467]' : 'text-[#7C8796]'"
-                    class="font-mono text-[11px] tabular-nums shrink-0"
-                  >
-                    {{ totalScans() }}
-                  </span>
-                </button>
-
                 <button
                   (click)="scansSheetTabChange.emit('remaining')"
                   [attr.aria-selected]="scansSheetTab() === 'remaining'"
                   [class]="
                     scansSheetTab() === 'remaining'
-                      ? 'bg-white text-[#20262E] shadow-xs'
-                      : 'text-[#667085] hover:text-[#20262E]'
+                      ? 'bg-white text-[#171717] shadow-xs'
+                      : 'text-[#737373] hover:text-[#171717]'
                   "
-                  class="flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  class="flex-1 min-w-0 h-full px-2 rounded text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
                   data-mobile-sheet-tab="remaining"
                   role="tab"
                   type="button"
                 >
-                  <span class="truncate">Залишилось</span>
-                  <span
-                    [class]="scansSheetTab() === 'remaining' ? 'text-[#475467]' : 'text-[#7C8796]'"
-                    class="font-mono text-[11px] tabular-nums shrink-0"
-                  >
-                    {{ remainingTagsCount() }}
+                  <span class="truncate">Звірка</span>
+                </button>
+
+                <button
+                  (click)="scansSheetTabChange.emit('scans')"
+                  [attr.aria-selected]="scansSheetTab() === 'scans'"
+                  [class]="
+                    scansSheetTab() === 'scans'
+                      ? 'bg-white text-[#171717] shadow-xs'
+                      : 'text-[#737373] hover:text-[#171717]'
+                  "
+                  class="flex-1 min-w-0 h-full px-2 rounded text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+                  data-mobile-sheet-tab="scans"
+                  role="tab"
+                  type="button"
+                >
+                  <span class="inline-flex items-baseline min-w-0 truncate">
+                    <span>Стрічка</span>&nbsp;<span
+                      [class]="scansSheetTab() === 'scans' ? 'text-[#525252]' : 'text-[#737373]'"
+                      class="text-xs font-normal tabular-nums"
+                    >({{ totalScans() }})</span>
                   </span>
                 </button>
               </div>
@@ -77,7 +70,7 @@
               <button
                 (click)="closeSheet.emit()"
                 aria-label="Закрити"
-                class="w-8 h-8 rounded-lg bg-[#F2F4F7] text-[#475467] flex items-center justify-center cursor-pointer shrink-0"
+                class="box-border w-9 h-9 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#525252] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                 type="button"
               >
                 <svg [size]="16" lucideX></svg>

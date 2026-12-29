@@ -934,19 +934,27 @@
           >
             Сортування
           </label>
-          <select
-            (change)="onSortSelectChange($any($event.target).value)"
-            [value]="currentSortValue()"
-            class="w-full h-10 px-3 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-base text-[#171717] outline-none transition-colors"
-            data-mobile-inventory-sort
-            id="mobile-inventory-sort"
-          >
-            @for (opt of mobileSortOptions; track opt.value) {
-              <option [selected]="opt.value === currentSortValue()" [value]="opt.value">
-                {{ opt.label }}
-              </option>
-            }
-          </select>
+          <div class="relative">
+            <select
+              (change)="onSortSelectChange($any($event.target).value)"
+              [value]="currentSortValue()"
+              class="w-full h-10 pl-3 pr-9 rounded-md bg-white border border-[#D4D4D4] focus:border-[#171717] text-base text-[#171717] outline-none appearance-none transition-colors"
+              data-mobile-inventory-sort
+              id="mobile-inventory-sort"
+            >
+              @for (opt of mobileSortOptions; track opt.value) {
+                <option [selected]="opt.value === currentSortValue()" [value]="opt.value">
+                  {{ opt.label }}
+                </option>
+              }
+            </select>
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#737373] inline-flex"
+            >
+              <svg [size]="16" lucideChevronDown></svg>
+            </span>
+          </div>
         </div>
       </div>
 
