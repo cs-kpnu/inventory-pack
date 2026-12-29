@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
   Component,
@@ -15,7 +14,6 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription } from 'rxjs';
 import {
   LucideAlertCircle,
   LucideArrowLeft,
@@ -38,10 +36,8 @@ import {
   InventoryWorkspaceTab,
 } from '../../models/inventory.model';
 import { AuthService } from '../../services/auth.service';
-import { InventoryApiService } from '../../services/inventory-api.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import { ToastService } from '../../services/toast.service';
-import { extractApiErrorMessage } from '../../utils/api-error.util';
 import { FilterSidebar } from '../filter-sidebar/filter-sidebar';
 import { InventoryCompleteDialog } from '../inventory-complete-dialog/inventory-complete-dialog';
 import {
@@ -49,6 +45,7 @@ import {
   InventoryDetailContextMenu,
 } from '../inventory-detail-context-menu/inventory-detail-context-menu';
 import { InventoryExportDialog } from '../inventory-export-dialog/inventory-export-dialog';
+import { InventoryReopenDialog } from '../inventory-reopen-dialog/inventory-reopen-dialog';
 import { InventoryReconciliationTable } from '../inventory-reconciliation-table/inventory-reconciliation-table';
 import { InventoryScanFeedTable } from '../inventory-scan-feed-table/inventory-scan-feed-table';
 import { InventoryScanModal } from '../inventory-scan-modal/inventory-scan-modal';
@@ -127,6 +124,7 @@ function mapFacetOptions(
     InventoryScanModal,
     InventoryExportDialog,
     InventoryCompleteDialog,
+    InventoryReopenDialog,
     LucideArrowLeft,
     LucideSearch,
     LucideX,
@@ -153,7 +151,6 @@ export class InventoryDesktopWorkspace {
 
   readonly store = inject(InventoryWorkspaceStore);
   protected readonly auth = inject(AuthService);
-  private readonly inventoryApi = inject(InventoryApiService);
   private readonly scanAudio = inject(ScanAudioFeedbackService);
   private readonly toast = inject(ToastService);
   private readonly route = inject(ActivatedRoute);
@@ -166,6 +163,7 @@ export class InventoryDesktopWorkspace {
   private readonly actionsBtn = viewChild<ElementRef<HTMLButtonElement>>('actionsBtn');
   private readonly actionsMenuEl = viewChild<ElementRef<HTMLElement>>('actionsMenu');
   private readonly exportBtn = viewChild<ElementRef<HTMLButtonElement>>('exportBtn');
+  private readonly reopenBtn = viewChild<ElementRef<HTMLButtonElement>>('reopenBtn');
   private readonly toggleSidebarBtn = viewChild<ElementRef<HTMLButtonElement>>('toggleSidebarBtn');
   private readonly sessionPopover = viewChild(InventorySessionInfoPopover);
 
@@ -180,7 +178,8 @@ export class InventoryDesktopWorkspace {
   readonly exportDialogOpen = signal(false);
   readonly completeDialogOpen = signal(false);
   readonly completeReturnFocus = signal<HTMLElement | null>(null);
-  readonly reopening = signal(false);
+  readonly reopenDialogOpen = signal(false);
+  readonly reopenReturnFocus = signal<HTMLElement | null>(null);
   readonly contextMenu = signal<WorkspaceContextMenuState | null>(null);
 
   readonly expandedIds = this.store.expandedIds.asReadonly();
@@ -188,7 +187,6 @@ export class InventoryDesktopWorkspace {
   readonly tagsByEntryId = this.store.tagsByEntryId.asReadonly();
 
   private readonly reloadTick = signal(0);
-  private reopenSub: Subscription | null = null;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private exportReturnFocus: HTMLElement | null = null;
   private activeOutOfScopeToastId: number | null = null;
@@ -399,8 +397,6 @@ export class InventoryDesktopWorkspace {
           if (!isInitialSession) {
             this.pendingUnscannedFallback = false;
           }
-          this.cancelInFlightReopen();
-          this.reopening.set(false);
           this.dismissOutOfScopeToast();
           this.closeOverlays();
         }
@@ -440,7 +436,6 @@ export class InventoryDesktopWorkspace {
 
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
-      this.cancelInFlightReopen();
       this.dismissOutOfScopeToast();
       this.clearSearchTimer();
     });
@@ -836,51 +831,38 @@ export class InventoryDesktopWorkspace {
     );
   }
 
-  reopenSession(): void {
+  openReopenDialog(): void {
     const current = this.store.session();
-    if (!this.auth.isAdmin() || this.reopening() || !current || current.status !== 'Completed') {
+    if (!this.auth.isAdmin() || !current || current.status !== 'Completed') {
       return;
     }
+    this.actionsMenuOpen.set(false);
+    this.closeContextMenu();
+    this.reopenReturnFocus.set(
+      this.reopenBtn()?.nativeElement ??
+        (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null),
+    );
+    this.reopenDialogOpen.set(true);
+  }
 
-    const id = current.id;
-    this.cancelInFlightReopen();
-    this.reopening.set(true);
+  closeReopenDialog(): void {
+    this.reopenDialogOpen.set(false);
+  }
 
-    const sub = this.inventoryApi
-      .reopenSession(id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (updated) => {
-          this.reopenSub = null;
-          if (this.lastSessionId !== id) {
-            return;
-          }
-          this.reopening.set(false);
-          this.store.markReopened(updated);
-          this.toast.showSuccess({ title: 'Сесію відкрито повторно' });
-          this.reloadTick.update((n) => n + 1);
-          afterNextRender(
-            () => {
-              this.actionsBtn()?.nativeElement.focus();
-            },
-            { injector: this.injector },
-          );
-        },
-        error: (err: unknown) => {
-          this.reopenSub = null;
-          if (this.lastSessionId !== id) {
-            return;
-          }
-          this.reopening.set(false);
-          if (err instanceof HttpErrorResponse && err.status === 401) {
-            return;
-          }
-          this.toast.showError({
-            title: extractApiErrorMessage(err, 'Не вдалося відкрити сесію повторно.'),
-          });
-        },
-      });
-    this.reopenSub = sub.closed ? null : sub;
+  onSessionReopened(updated: InventorySessionSummaryDto): void {
+    this.reopenReturnFocus.set(null);
+    this.reopenDialogOpen.set(false);
+    this.store.markReopened(updated);
+    this.toast.showSuccess({ title: 'Сесію відкрито знову' });
+    this.reloadTick.update((n) => n + 1);
+    afterNextRender(
+      () => {
+        this.actionsBtn()?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   onDocumentClick(event: MouseEvent): void {
@@ -899,6 +881,7 @@ export class InventoryDesktopWorkspace {
       this.scanModalOpen() ||
       this.exportDialogOpen() ||
       this.completeDialogOpen() ||
+      this.reopenDialogOpen() ||
       this.contextMenu() !== null ||
       this.sessionPopover()?.open()
     ) {
@@ -953,6 +936,8 @@ export class InventoryDesktopWorkspace {
     this.scanModalOpen.set(false);
     this.exportDialogOpen.set(false);
     this.completeDialogOpen.set(false);
+    this.reopenDialogOpen.set(false);
+    this.reopenReturnFocus.set(null);
   }
 
   private focusActionsMenuItem(focusLast: boolean): void {
@@ -993,13 +978,6 @@ export class InventoryDesktopWorkspace {
     if (this.searchTimer !== null) {
       clearTimeout(this.searchTimer);
       this.searchTimer = null;
-    }
-  }
-
-  private cancelInFlightReopen(): void {
-    if (this.reopenSub) {
-      this.reopenSub.unsubscribe();
-      this.reopenSub = null;
     }
   }
 }

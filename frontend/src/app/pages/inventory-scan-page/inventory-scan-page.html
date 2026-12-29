@@ -439,7 +439,7 @@
       (prefillManualPayload)="onPrefillManualPayload($event)"
       (refreshNow)="refreshNow()"
       (requestComplete)="requestCompleteConfirmation()"
-      (requestReopen)="reopenSession()"
+      (requestReopen)="openReopenDialog()"
       (scansSheetTabChange)="setMobileScansSheetTab($event)"
       (submitManualScan)="submitMobileManualScan($event)"
       (viewRemaining)="onViewRemainingFromComplete()"
@@ -454,7 +454,6 @@
       [refreshing]="refreshing()"
       [remainingRefreshVersion]="mobileRemainingRefreshVersion()"
       [remainingTagsCount]="remainingTagsCount()"
-      [reopening]="reopening()"
       [scansSheetTab]="mobileScansSheetTab()"
       [scopeMvoList]="scopeMvoList()"
       [scopeSubaccountList]="scopeSubaccountList()"
@@ -465,6 +464,15 @@
   }
 } @else {
   <app-inventory-desktop-workspace [sessionId]="sessionId()" />
+}
+
+<!-- Reopen Session Confirmation Dialog (root level so position: fixed stays viewport-anchored) -->
+@if (isMobileViewport() && reopenDialogOpen() && session(); as target) {
+  <app-inventory-reopen-dialog
+    (closed)="closeReopenDialog()"
+    (reopened)="onSessionReopened($event)"
+    [session]="target"
+  />
 }
 
 <!-- Report Export Dialog (mobile bottom sheet) -->
