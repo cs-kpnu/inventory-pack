@@ -1398,6 +1398,12 @@ describe('RejectedRowsPage', () => {
                   code: null,
                   relatedRowNumbers: [10],
                 },
+                {
+                  id: 'i4',
+                  reason: 'ConflictingNamesForCode',
+                  code: 'AB-99',
+                  relatedRowNumbers: [10, 42],
+                },
               ],
             },
             {
@@ -1474,8 +1480,42 @@ describe('RejectedRowsPage', () => {
     expect(component.shouldShowRawText(conflictsResponse.groups[0].rows[2], '101400023')).toBe(
       true,
     );
+    expect(
+      component.shouldShowRawText(
+        { ...conflictsResponse.groups[0].rows[0], rawText: 'Назва ( 101315394 )' },
+        '101315394',
+      ),
+    ).toBe(false);
+    expect(
+      component.shouldShowRawText(
+        { ...conflictsResponse.groups[0].rows[0], rawText: 'Назва (\u00A0101315394\u00A0)' },
+        '101315394',
+      ),
+    ).toBe(false);
+    expect(
+      component.shouldShowRawText(
+        { ...conflictsResponse.groups[0].rows[0], parsedName: null, rawText: 'Назва (101315394)' },
+        '101315394',
+      ),
+    ).toBe(false);
+    expect(
+      component.shouldShowRawText(
+        { ...conflictsResponse.groups[0].rows[0], rawText: '   \u00A0 ' },
+        '101315394',
+      ),
+    ).toBe(false);
+    expect(
+      component.shouldShowRawText(
+        {
+          ...conflictsResponse.groups[0].rows[0],
+          parsedName: 'Стіл письмовий',
+          rawText: 'Стіл\u00A0  письмовий',
+        },
+        '101315394',
+      ),
+    ).toBe(false);
 
-    // Group 2 (has secondary issue): renders "Інші причини" th, td cells, and tooltip badge; hides duplicate rawText with case-insensitive code & no space before '('
+    // Group 2 (has secondary issues): renders "Інші причини" th, td cells, tooltip badges, and clickable secondary code; hides duplicate rawText with case-insensitive code & no space before '('
     const g2Headers = Array.from(groups[1].querySelectorAll('th')).map((th) =>
       th.textContent?.trim(),
     );
@@ -1485,9 +1525,17 @@ describe('RejectedRowsPage', () => {
     expect(g2Rows.every((tr) => tr.querySelectorAll('td').length === 6)).toBe(true);
     expect(groups[1].querySelectorAll('[data-conflict-raw-text]').length).toBe(0);
 
-    const g2SecondaryBadge = groups[1].querySelector<HTMLElement>('tbody [data-reason-badge]');
-    expect(g2SecondaryBadge).not.toBeNull();
-    expect(g2SecondaryBadge?.textContent?.trim()).toBe('Некоректна кількість');
-    expect(g2SecondaryBadge?.title).toContain('Значення кількості порожнє');
+    const g2SecondaryBadges = Array.from(
+      groups[1].querySelectorAll<HTMLElement>('tbody [data-reason-badge]'),
+    );
+    expect(g2SecondaryBadges.length).toBe(2);
+    expect(g2SecondaryBadges[0].textContent?.trim()).toBe('Некоректна кількість');
+    expect(g2SecondaryBadges[0].title).toContain('Значення кількості порожнє');
+    expect(g2SecondaryBadges[1].textContent?.trim()).toBe('Конфлікт назв коду');
+    expect(g2SecondaryBadges[1].title).toContain('різні найменування');
+
+    const g2SecondaryCodeBtn = groups[1].querySelector<HTMLButtonElement>('tbody td:last-child button');
+    expect(g2SecondaryCodeBtn?.textContent?.trim()).toBe('AB-99');
+    expect(g2SecondaryCodeBtn?.title).toContain('AB-99');
   });
 });

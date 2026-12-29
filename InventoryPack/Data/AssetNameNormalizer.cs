@@ -20,6 +20,8 @@ public static partial class AssetNameNormalizer
 
     public static string NormalizeWhitespaceAndCase(string value)
     {
+        ArgumentNullException.ThrowIfNull(value);
+
         var normalized = value.Normalize(NormalizationForm.FormC);
         var collapsed = WhitespaceRegex().Replace(normalized, " ");
         return collapsed.Trim().ToLowerInvariant();

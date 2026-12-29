@@ -658,7 +658,7 @@ export class RejectedRowsPage {
         const suffix = normalizedRaw.slice(normalizedDisplayName.length);
         const openParenIdx = suffix.startsWith(' (') ? 1 : suffix.startsWith('(') ? 0 : -1;
         if (openParenIdx !== -1) {
-          const innerCode = suffix.slice(openParenIdx + 1, -1);
+          const innerCode = suffix.slice(openParenIdx + 1, -1).trim();
           if (innerCode.toLowerCase() === normalizedCode) {
             return false;
           }

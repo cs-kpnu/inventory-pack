@@ -482,6 +482,7 @@ public sealed class GetConflictingCodeGroupsHandlerTests
     {
         Assert.Equal(string.Empty, AssetNameNormalizer.NormalizeForComparison(null));
         Assert.Equal(string.Empty, AssetNameNormalizer.NormalizeForComparison("   \u00A0\t "));
+        Assert.Throws<ArgumentNullException>(() => AssetNameNormalizer.NormalizeWhitespaceAndCase(null!));
 
         var expected = "стіл письмовий";
         Assert.Equal(expected, AssetNameNormalizer.NormalizeForComparison("Стіл письмовий"));
