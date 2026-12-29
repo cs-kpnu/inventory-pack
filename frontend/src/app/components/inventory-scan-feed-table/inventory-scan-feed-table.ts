@@ -3,9 +3,11 @@ import { DatePipe } from '@angular/common';
 import { LucideChevronDown, LucideChevronUp } from '@lucide/angular';
 import {
   InventoryScanFeedItemDto,
+  InventorySessionStatus,
   InventorySortDirection,
   ScanOutcome,
 } from '../../models/inventory.model';
+import { canCancelInventoryScan } from '../../utils/inventory-scan.util';
 import {
   InventoryContextMenuRequest,
   resolveRowContextMenuPos,
@@ -22,6 +24,9 @@ import {
 export class InventoryScanFeedTable {
   readonly items = input.required<readonly InventoryScanFeedItemDto[]>();
   readonly loading = input<boolean>(false);
+  readonly sessionStatus = input<InventorySessionStatus>('Open');
+  readonly isAdmin = input<boolean>(false);
+  readonly currentUserId = input<string | null>(null);
   readonly sortDir = input<InventorySortDirection>('desc');
 
   readonly sortToggle = output<void>();
@@ -34,6 +39,14 @@ export class InventoryScanFeedTable {
   onScanContextMenu(event: MouseEvent, scan: InventoryScanFeedItemDto): void {
     const pos = resolveRowContextMenuPos(event);
     if (!pos) return;
+    const canCancelScan = canCancelInventoryScan({
+      sessionStatus: this.sessionStatus(),
+      isAdmin: this.isAdmin(),
+      currentUserId: this.currentUserId(),
+      scannedByUserId: scan.scannedByUserId ?? null,
+      scannedAt: scan.scannedAt,
+      nowMs: Date.now(),
+    });
     this.rowContextMenu.emit({
       ...pos,
       target: {
@@ -42,6 +55,8 @@ export class InventoryScanFeedTable {
         outcome: scan.outcome,
         code: scan.code,
         payload: scan.payload,
+        scanId: scan.scanId,
+        canCancelScan,
       },
     });
   }

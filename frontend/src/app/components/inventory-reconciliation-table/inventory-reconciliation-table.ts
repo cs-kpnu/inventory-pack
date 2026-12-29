@@ -8,12 +8,14 @@ import {
 } from '@lucide/angular';
 import {
   InventoryItemCodeTagsDto,
+  InventoryItemTagDto,
   InventoryItemTagsState,
   InventoryReconciliationItemDto,
   InventoryReconciliationSortBy,
   InventorySessionStatus,
   InventorySortDirection,
 } from '../../models/inventory.model';
+import { canCancelInventoryScan } from '../../utils/inventory-scan.util';
 import {
   InventoryContextMenuRequest,
   resolveRowContextMenuPos,
@@ -90,6 +92,8 @@ export class InventoryReconciliationTable {
   readonly items = input.required<readonly InventoryReconciliationItemDto[]>();
   readonly loading = input<boolean>(false);
   readonly sessionStatus = input<InventorySessionStatus>('Open');
+  readonly isAdmin = input<boolean>(false);
+  readonly currentUserId = input<string | null>(null);
   readonly sortBy = input<InventoryReconciliationSortBy>('status');
   readonly sortDir = input<InventorySortDirection>('asc');
   readonly expandedIds = input<ReadonlySet<string>>(new Set());
@@ -230,10 +234,30 @@ export class InventoryReconciliationTable {
     this.rowContextMenu.emit({ ...pos, target: { kind: 'codeGroup', code: code.code } });
   }
 
-  onAssetContextMenu(event: MouseEvent, code: string, payload: string): void {
+  onAssetContextMenu(event: MouseEvent, code: string, asset: InventoryItemTagDto): void {
     const pos = resolveRowContextMenuPos(event);
     if (!pos) return;
-    this.rowContextMenu.emit({ ...pos, target: { kind: 'asset', code, payload } });
+    const scanId = asset.isScanned ? (asset.scanId ?? null) : null;
+    const canCancelScan =
+      scanId !== null &&
+      canCancelInventoryScan({
+        sessionStatus: this.sessionStatus(),
+        isAdmin: this.isAdmin(),
+        currentUserId: this.currentUserId(),
+        scannedByUserId: asset.scannedByUserId ?? null,
+        scannedAt: asset.scannedAt,
+        nowMs: Date.now(),
+      });
+    this.rowContextMenu.emit({
+      ...pos,
+      target: {
+        kind: 'asset',
+        code,
+        payload: asset.payload,
+        scanId,
+        canCancelScan,
+      },
+    });
   }
 
   remainingCodesTooltip(item: InventoryReconciliationItemDto): string {

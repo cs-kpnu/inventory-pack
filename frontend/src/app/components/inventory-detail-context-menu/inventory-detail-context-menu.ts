@@ -16,6 +16,7 @@ import {
   LucideCopy,
   LucideExternalLink,
   LucideLocateFixed,
+  LucideRotateCcw,
 } from '@lucide/angular';
 import { ScanOutcome } from '../../models/inventory.model';
 import { getEnabledMenuItems, handleMenuNavKeydown } from '../../utils/menu-nav.util';
@@ -33,6 +34,8 @@ export type InventoryContextMenuTarget =
       readonly kind: 'asset';
       readonly code: string;
       readonly payload: string;
+      readonly scanId?: string | null;
+      readonly canCancelScan?: boolean;
     }
   | {
       readonly kind: 'scanFeed';
@@ -40,6 +43,8 @@ export type InventoryContextMenuTarget =
       readonly outcome: ScanOutcome;
       readonly code: string;
       readonly payload: string;
+      readonly scanId?: string | null;
+      readonly canCancelScan?: boolean;
     };
 
 export interface InventoryContextMenuRequest {
@@ -75,6 +80,7 @@ const FALLBACK_HEIGHT = 180;
     LucideCopy,
     LucideExternalLink,
     LucideLocateFixed,
+    LucideRotateCcw,
   ],
   host: {
     class: 'block print:hidden',
@@ -155,6 +161,36 @@ const FALLBACK_HEIGHT = 180;
           <span>Відкрити в каталозі</span>
         </a>
       }
+
+      @if (cancellableScanId(); as scanId) {
+        @if (hasReconciliationOrSecondaryActions()) {
+          <div class="my-1 border-t border-[#EFEFEF]" role="separator"></div>
+        }
+        @if (confirmingCancel()) {
+          <button
+            #confirmCancelBtn
+            (click)="onConfirmCancelScan(scanId)"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left text-sm font-semibold text-[#DC2626] bg-[#FEF2F2] hover:bg-[#FEE2E2] focus-visible:bg-[#FEE2E2] focus:outline-none cursor-pointer transition-colors"
+            data-ctx-cancel-scan-confirm
+            role="menuitem"
+            type="button"
+          >
+            <svg [size]="15" aria-hidden="true" class="text-[#DC2626] shrink-0" lucideRotateCcw></svg>
+            <span>Підтвердити скасування</span>
+          </button>
+        } @else {
+          <button
+            (click)="onRequestCancelScan()"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left text-sm text-[#DC2626] hover:bg-[#FEF2F2] focus-visible:bg-[#FEF2F2] focus:outline-none cursor-pointer transition-colors"
+            data-ctx-cancel-scan
+            role="menuitem"
+            type="button"
+          >
+            <svg [size]="15" aria-hidden="true" class="text-[#DC2626] shrink-0" lucideRotateCcw></svg>
+            <span>Скасувати скан</span>
+          </button>
+        }
+      }
     </div>
   `,
 })
@@ -166,11 +202,14 @@ export class InventoryDetailContextMenu {
   readonly copyCode = output<string>();
   readonly copyPayload = output<string>();
   readonly showInReconciliation = output<{ ledgerEntryId: string; code: string }>();
+  readonly cancelScan = output<string>();
   readonly closed = output<void>();
 
   private readonly destroyRef = inject(DestroyRef);
   private readonly menuEl = viewChild<ElementRef<HTMLElement>>('menuEl');
+  private readonly confirmCancelBtn = viewChild<ElementRef<HTMLButtonElement>>('confirmCancelBtn');
   private readonly measuredSize = signal<{ width: number; height: number }>({ width: 0, height: 0 });
+  readonly confirmingCancel = signal(false);
   private readonly capturedFocusTarget: HTMLElement | null =
     typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
       ? document.activeElement
@@ -178,6 +217,7 @@ export class InventoryDetailContextMenu {
 
   private lastFocusKey: string | null = null;
   private suppressFocusOutClose = false;
+  private pendingConfirmFocus = false;
 
   private readonly onWindowScroll = (event: Event): void => {
     const menu = this.menuEl()?.nativeElement;
@@ -221,8 +261,20 @@ export class InventoryDetailContextMenu {
 
   readonly catalogCode = computed(() => this.target().code?.trim() || null);
 
+  readonly cancellableScanId = computed(() => {
+    const t = this.target();
+    if ((t.kind === 'asset' || t.kind === 'scanFeed') && t.canCancelScan && t.scanId) {
+      return t.scanId;
+    }
+    return null;
+  });
+
   readonly hasSecondaryActions = computed(
     () => Boolean(this.codeToCopy() || this.payloadToCopy() || this.catalogCode()),
+  );
+
+  readonly hasReconciliationOrSecondaryActions = computed(
+    () => Boolean(this.reconciliationTarget() || this.hasSecondaryActions()),
   );
 
   constructor() {
@@ -249,13 +301,40 @@ export class InventoryDetailContextMenu {
         }
       }
 
-      const focusKey = `${t.kind}|${t.code ?? ''}|${pos.x},${pos.y}`;
+      const scanIdPart = t.kind === 'asset' || t.kind === 'scanFeed' ? (t.scanId ?? '') : '';
+      const focusKey = `${t.kind}|${t.code ?? ''}|${scanIdPart}|${pos.x},${pos.y}`;
       if (focusKey !== this.lastFocusKey) {
         this.lastFocusKey = focusKey;
+        this.pendingConfirmFocus = false;
+        if (untracked(() => this.confirmingCancel())) {
+          this.confirmingCancel.set(false);
+        }
         const items = getEnabledMenuItems(menu);
         (items[0] ?? menu).focus();
+      } else if (this.pendingConfirmFocus) {
+        const confirmBtn = this.confirmCancelBtn()?.nativeElement;
+        if (confirmBtn?.isConnected) {
+          this.pendingConfirmFocus = false;
+          confirmBtn.focus();
+        }
       }
     });
+  }
+
+  onRequestCancelScan(): void {
+    this.suppressFocusOutClose = true;
+    this.pendingConfirmFocus = true;
+    this.confirmingCancel.set(true);
+    this.menuEl()?.nativeElement.focus();
+    this.suppressFocusOutClose = false;
+  }
+
+  onConfirmCancelScan(scanId: string): void {
+    this.confirmingCancel.set(false);
+    this.pendingConfirmFocus = false;
+    this.focusReturnTarget();
+    this.cancelScan.emit(scanId);
+    this.closed.emit();
   }
 
   onCopyCode(code: string): void {

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
   Component,
@@ -36,8 +37,10 @@ import {
   InventoryWorkspaceTab,
 } from '../../models/inventory.model';
 import { AuthService } from '../../services/auth.service';
+import { InventoryApiService } from '../../services/inventory-api.service';
 import { ScanAudioFeedbackService } from '../../services/scan-audio-feedback.service';
 import { ToastService } from '../../services/toast.service';
+import { extractApiErrorMessage } from '../../utils/api-error.util';
 import { FilterSidebar } from '../filter-sidebar/filter-sidebar';
 import { InventoryCompleteDialog } from '../inventory-complete-dialog/inventory-complete-dialog';
 import {
@@ -151,6 +154,7 @@ export class InventoryDesktopWorkspace {
 
   readonly store = inject(InventoryWorkspaceStore);
   protected readonly auth = inject(AuthService);
+  private readonly inventoryApi = inject(InventoryApiService);
   private readonly scanAudio = inject(ScanAudioFeedbackService);
   private readonly toast = inject(ToastService);
   private readonly route = inject(ActivatedRoute);
@@ -187,6 +191,8 @@ export class InventoryDesktopWorkspace {
   readonly tagsByEntryId = this.store.tagsByEntryId.asReadonly();
 
   private readonly reloadTick = signal(0);
+  private readonly inFlightCancelScans = new Set<string>();
+  private sessionGeneration = 0;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private exportReturnFocus: HTMLElement | null = null;
   private activeOutOfScopeToastId: number | null = null;
@@ -394,6 +400,8 @@ export class InventoryDesktopWorkspace {
         if (id !== this.lastSessionId) {
           const isInitialSession = this.lastSessionId === null;
           this.lastSessionId = id;
+          this.sessionGeneration += 1;
+          this.inFlightCancelScans.clear();
           if (!isInitialSession) {
             this.pendingUnscannedFallback = false;
           }
@@ -700,6 +708,66 @@ export class InventoryDesktopWorkspace {
 
   onScanSessionConflict(): void {
     this.store.silentRefresh();
+  }
+
+  readonly handleUndoFromToast = (scanId: string, expectedSessionId: string): void => {
+    this.cancelScan(scanId, expectedSessionId);
+  };
+
+  onContextCancelScan(scanId: string): void {
+    const id = this.lastSessionId;
+    this.closeContextMenu();
+    if (id) {
+      this.cancelScan(scanId, id);
+    }
+  }
+
+  cancelScan(scanId: string, expectedSessionId?: string): void {
+    const sessionId = expectedSessionId ?? this.lastSessionId;
+    if (!sessionId || this.lastSessionId !== sessionId || this.destroyed) {
+      return;
+    }
+    const lockKey = `${sessionId}::${scanId}`;
+    if (this.inFlightCancelScans.has(lockKey)) {
+      return;
+    }
+    const generation = this.sessionGeneration;
+    this.inFlightCancelScans.add(lockKey);
+
+    this.inventoryApi
+      .deleteScan(sessionId, scanId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (summary) => {
+          this.inFlightCancelScans.delete(lockKey);
+          if (this.destroyed || this.sessionGeneration !== generation || this.lastSessionId !== sessionId) {
+            return;
+          }
+          this.store.applySummary(summary);
+          this.reloadTick.update((n) => n + 1);
+          this.toast.showSuccess({ title: 'Скан скасовано' });
+        },
+        error: (err: unknown) => {
+          this.inFlightCancelScans.delete(lockKey);
+          if (this.destroyed || this.sessionGeneration !== generation || this.lastSessionId !== sessionId) {
+            return;
+          }
+          if (err instanceof HttpErrorResponse && err.status === 401) {
+            return;
+          }
+          if (err instanceof HttpErrorResponse && err.status === 404) {
+            this.refresh();
+            this.toast.showInfo({ title: 'Скан уже скасовано' });
+            return;
+          }
+          if (err instanceof HttpErrorResponse && (err.status === 403 || err.status === 409)) {
+            this.refresh();
+          }
+          this.toast.showError({
+            title: extractApiErrorMessage(err, 'Не вдалося скасувати скан.'),
+          });
+        },
+      });
   }
 
   openExportDialog(fromMenu: boolean): void {

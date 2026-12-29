@@ -299,8 +299,10 @@
       (sortChange)="toggleReconciliationSort($event)"
       (toggleExpand)="onToggleExpand($event)"
       (toggleExpandAll)="onToggleExpandAll()"
+      [currentUserId]="auth.currentUser()?.id ?? null"
       [expandedIds]="expandedIds()"
       [flashedIds]="flashedIds()"
+      [isAdmin]="auth.isAdmin()"
       [items]="store.reconciliationItems()"
       [loading]="store.loading()"
       [sessionStatus]="store.session()?.status ?? 'Open'"
@@ -312,8 +314,11 @@
     <app-inventory-scan-feed-table
       (rowContextMenu)="openRowContextMenu($event)"
       (sortToggle)="toggleScanFeedSort()"
+      [currentUserId]="auth.currentUser()?.id ?? null"
+      [isAdmin]="auth.isAdmin()"
       [items]="store.scanFeedItems()"
       [loading]="store.loading()"
+      [sessionStatus]="store.session()?.status ?? 'Open'"
       [sortDir]="queryState().sortDir"
     />
   }
@@ -426,6 +431,7 @@
 
 @if (contextMenu(); as menu) {
   <app-inventory-detail-context-menu
+    (cancelScan)="onContextCancelScan($event)"
     (closed)="closeContextMenu()"
     (copyCode)="onContextCopy($event, 'code')"
     (copyPayload)="onContextCopy($event, 'payload')"
@@ -441,6 +447,7 @@
     (closed)="closeScanModal()"
     (scanRecorded)="onScanRecorded()"
     (sessionConflict)="onScanSessionConflict()"
+    [onUndoScan]="handleUndoFromToast"
     [returnFocusTo]="scanReturnFocus()"
     [sessionId]="target.id"
     [sessionTitle]="target.title"

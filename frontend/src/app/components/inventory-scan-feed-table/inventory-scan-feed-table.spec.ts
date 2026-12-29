@@ -69,6 +69,8 @@ describe('InventoryScanFeedTable', () => {
         outcome: 'Matched',
         code: '10140001',
         payload: 'UA1:11111111222233334444555566667777',
+        scanId: 'scan-1',
+        canCancelScan: false,
       },
     });
   });

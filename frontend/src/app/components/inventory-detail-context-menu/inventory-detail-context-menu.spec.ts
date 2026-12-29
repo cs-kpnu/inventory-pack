@@ -192,4 +192,70 @@ describe('InventoryDetailContextMenu', () => {
       fixture.nativeElement.remove();
     }
   });
+
+  it('renders cancel scan action with 2-click inline confirmation and resets confirmation on target change', () => {
+    const fixture = setup({
+      kind: 'asset',
+      code: '10140001',
+      payload: 'UA1:11111111222233334444555566667777',
+      scanId: 'scan-1',
+      canCancelScan: true,
+    });
+    const cancelSpy = vi.fn();
+    const closeSpy = vi.fn();
+    fixture.componentInstance.cancelScan.subscribe(cancelSpy);
+    fixture.componentInstance.closed.subscribe(closeSpy);
+
+    try {
+      const el = fixture.nativeElement as HTMLElement;
+      const cancelBtn = el.querySelector<HTMLButtonElement>('[data-ctx-cancel-scan]')!;
+      expect(cancelBtn).not.toBeNull();
+      expect(cancelBtn.textContent).toContain('Скасувати скан');
+
+      // First click enters confirmation state without emitting or closing
+      cancelBtn.click();
+      fixture.detectChanges();
+      expect(cancelSpy).not.toHaveBeenCalled();
+      expect(closeSpy).not.toHaveBeenCalled();
+      const confirmBtn = el.querySelector<HTMLButtonElement>('[data-ctx-cancel-scan-confirm]')!;
+      expect(confirmBtn).not.toBeNull();
+      expect(confirmBtn.textContent).toContain('Підтвердити скасування');
+
+      // Target change resets confirmation state
+      fixture.componentRef.setInput('target', {
+        kind: 'scanFeed',
+        ledgerEntryId: 'entry-1',
+        outcome: 'Matched',
+        code: '10140001',
+        payload: 'UA1:11111111222233334444555566667777',
+        scanId: 'scan-2',
+        canCancelScan: true,
+      });
+      fixture.detectChanges();
+      expect(el.querySelector('[data-ctx-cancel-scan-confirm]')).toBeNull();
+      el.querySelector<HTMLButtonElement>('[data-ctx-cancel-scan]')!.click();
+      fixture.detectChanges();
+
+      // Second click emits cancelScan with scanId and closes menu
+      el.querySelector<HTMLButtonElement>('[data-ctx-cancel-scan-confirm]')!.click();
+      fixture.detectChanges();
+      expect(cancelSpy).toHaveBeenCalledWith('scan-2');
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+
+      // Hidden when canCancelScan is false or scanId is missing
+      fixture.componentRef.setInput('target', {
+        kind: 'scanFeed',
+        ledgerEntryId: 'entry-1',
+        outcome: 'Matched',
+        code: '10140001',
+        payload: 'UA1:11111111222233334444555566667777',
+        scanId: 'scan-2',
+        canCancelScan: false,
+      });
+      fixture.detectChanges();
+      expect(el.querySelector('[data-ctx-cancel-scan]')).toBeNull();
+    } finally {
+      fixture.nativeElement.remove();
+    }
+  });
 });
