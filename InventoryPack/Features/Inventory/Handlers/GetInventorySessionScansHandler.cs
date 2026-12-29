@@ -98,7 +98,8 @@ public sealed class GetInventorySessionScansHandler(AppDbContext db)
                 subaccount,
                 outcome,
                 scannedByName,
-                InventoryScopeEvaluator.SpecifyUtc(scan.ScannedAt)));
+                InventoryScopeEvaluator.SpecifyUtc(scan.ScannedAt),
+                scan.ScannedByUserId));
         }
 
         var sessionSummary = new InventorySessionProgressSummaryDto(
@@ -250,7 +251,8 @@ public sealed class GetInventorySessionScansHandler(AppDbContext db)
                 s.Subaccount,
                 s.Outcome.ToString(),
                 s.ScannedByName,
-                s.ScannedAt))
+                s.ScannedAt,
+                s.ScannedByUserId))
             .ToList();
 
         return new InventoryScanFeedResponse(
@@ -276,6 +278,7 @@ public sealed class GetInventorySessionScansHandler(AppDbContext db)
                 scan.Asset.CodeGroup.Code,
                 scan.Asset.RegisteredForMvo,
                 scan.Asset.RegisteredFromLedgerEntryId,
+                scan.ScannedByUserId,
                 scan.ScannedByUser.DisplayName,
                 scan.ScannedByUser.Email,
                 scan.ScannedAt));
@@ -314,6 +317,7 @@ public sealed class GetInventorySessionScansHandler(AppDbContext db)
         string Code,
         string? RegisteredForMvo,
         Guid? RegisteredFromLedgerEntryId,
+        Guid ScannedByUserId,
         string? ScannedByDisplayName,
         string? ScannedByEmail,
         DateTime ScannedAt
@@ -330,6 +334,7 @@ public sealed class GetInventorySessionScansHandler(AppDbContext db)
         string? Subaccount,
         ScanOutcome Outcome,
         string ScannedByName,
-        DateTime ScannedAt
+        DateTime ScannedAt,
+        Guid ScannedByUserId
     );
 }

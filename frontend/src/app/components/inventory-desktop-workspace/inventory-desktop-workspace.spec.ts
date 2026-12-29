@@ -34,9 +34,21 @@ describe('InventoryDesktopWorkspace', () => {
     recResp?: ReturnType<typeof makeReconciliationResponse>;
     feedResp?: ReturnType<typeof makeScanFeedResponse>;
     isAdmin?: boolean;
+    currentUserId?: string | null;
     reopenSessionImpl?: ReturnType<typeof vi.fn>;
+    deleteScanImpl?: ReturnType<typeof vi.fn>;
   }) {
     const isAdmin = signal(overrides?.isAdmin ?? false);
+    const currentUser = signal(
+      overrides?.currentUserId === null
+        ? null
+        : {
+            id: overrides?.currentUserId ?? 'user-1',
+            email: 'u@kpnu.edu.ua',
+            displayName: 'Користувач',
+            role: (overrides?.isAdmin ? 'Admin' : 'Operator') as 'Admin' | 'Operator',
+          },
+    );
     const queryMap$ = new BehaviorSubject(convertToParamMap(initialQuery));
     const getSessionItems = vi.fn().mockReturnValue(of(overrides?.recResp ?? makeReconciliationResponse()));
     const getSessionScans = vi.fn().mockReturnValue(of(overrides?.feedResp ?? makeScanFeedResponse()));
@@ -70,8 +82,20 @@ describe('InventoryDesktopWorkspace', () => {
           expectedLedgerRows: 12,
         }),
       );
+    const deleteScan =
+      overrides?.deleteScanImpl ??
+      vi.fn().mockReturnValue(
+        of<InventorySessionSummaryDto>({
+          id: 'session-1', title: 'Інвентаризація — Іванчук М.І.', scopeMvo: 'Іванчук М.І.',
+          scopeSubaccount: '1014', status: 'Open', createdByName: 'Адміністратор',
+          startedAt: '2026-12-26T10:00:00Z', completedAt: null,
+          totalScans: 2, matchedScans: 1, outOfScopeScans: 1, registeredInScopeAssets: 4,
+          expectedLedgerRows: 12,
+        }),
+      );
     let nextToastId = 10;
     const showSuccess = vi.fn((_input: ToastInput) => ++nextToastId);
+    const showInfo = vi.fn((_input: ToastInput) => ++nextToastId);
     const showWarning = vi.fn((_input: ToastInput) => ++nextToastId);
     const showError = vi.fn((_input: Omit<ToastInput, 'durationMs'>) => ++nextToastId);
     const dismiss = vi.fn();
@@ -80,7 +104,7 @@ describe('InventoryDesktopWorkspace', () => {
       imports: [InventoryDesktopWorkspace],
       providers: [
         provideRouter([]),
-        { provide: AuthService, useValue: { isAdmin } },
+        { provide: AuthService, useValue: { isAdmin, currentUser } },
         { provide: ActivatedRoute, useValue: { queryParamMap: queryMap$.asObservable() } },
         {
           provide: InventoryApiService,
@@ -89,12 +113,13 @@ describe('InventoryDesktopWorkspace', () => {
             getSessionScans,
             getItemTags,
             recordScan,
+            deleteScan,
             completeSession,
             reopenSession,
           },
         },
         { provide: ReportsApiService, useValue: { downloadSessionReport: vi.fn().mockReturnValue(of('r.xlsx')) } },
-        { provide: ToastService, useValue: { showSuccess, showWarning, showError, dismiss } },
+        { provide: ToastService, useValue: { showSuccess, showInfo, showWarning, showError, dismiss } },
       ],
     });
 
@@ -117,14 +142,17 @@ describe('InventoryDesktopWorkspace', () => {
         getSessionScans,
         getItemTags,
         recordScan,
+        deleteScan,
         completeSession,
         reopenSession,
         navigateSpy,
         showSuccess,
+        showInfo,
         showWarning,
         showError,
         dismiss,
         isAdmin,
+        currentUser,
       },
     };
   }
@@ -1252,5 +1280,111 @@ describe('InventoryDesktopWorkspace', () => {
 
     expect(spies.showSuccess).not.toHaveBeenCalled();
     expect(fixture.componentInstance.store.session()?.status).toBe('Completed');
+  });
+
+  it('cancels scan via context menu, refreshes summary/tags cache, handles 404/403/401, and guards A -> B -> A', () => {
+    const { fixture, component, spies } = setup({}, { isAdmin: true });
+    const el = fixture.nativeElement as HTMLElement;
+
+    // Expand row so tags are cached and verify clear+refetch after cancel
+    el.querySelector<HTMLTableRowElement>('[data-reconciliation-row]')!.click();
+    fixture.detectChanges();
+    expect(spies.getItemTags).toHaveBeenCalledTimes(1);
+
+    component.openRowContextMenu({
+      x: 120,
+      y: 140,
+      target: {
+        kind: 'scanFeed',
+        ledgerEntryId: 'entry-1',
+        outcome: 'Matched',
+        code: '10140001',
+        payload: 'UA1:11111111222233334444555566667777',
+        scanId: 'scan-1',
+        canCancelScan: true,
+      },
+    });
+    fixture.detectChanges();
+
+    // Mock refreshed /items response matching the post-cancel summary
+    spies.getSessionItems.mockReturnValueOnce(
+      of(makeReconciliationResponse({ session: makeSessionProgress({ totalScans: 2, matchedScans: 1, outOfScopeScans: 1 }) })),
+    );
+
+    el.querySelector<HTMLButtonElement>('[data-ctx-cancel-scan]')!.click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-ctx-cancel-scan-confirm]')!.click();
+    fixture.detectChanges();
+
+    expect(spies.deleteScan).toHaveBeenCalledWith('session-1', 'scan-1');
+    expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Скан скасовано' });
+    expect(component.store.session()?.totalScans).toBe(2);
+    expect(spies.getItemTags).toHaveBeenCalledTimes(2);
+
+    // 404 shows info toast and refreshes
+    spies.deleteScan.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    component.cancelScan('scan-missing');
+    expect(spies.showInfo).toHaveBeenCalledWith({ title: 'Скан уже скасовано' });
+
+    // 403 shows server error message when provided and refreshes
+    spies.deleteScan.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 403, error: { error: 'Заборонено' } })),
+    );
+    component.cancelScan('scan-forbidden');
+    expect(spies.showError).toHaveBeenCalledWith({
+      title: 'Заборонено',
+    });
+
+    // 409 shows server conflict error toast and refreshes
+    spies.deleteScan.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 409, error: { error: 'Інвентаризацію вже завершено.' } })),
+    );
+    component.cancelScan('scan-conflict');
+    expect(spies.showError).toHaveBeenCalledWith({
+      title: 'Інвентаризацію вже завершено.',
+    });
+
+    // 401 suppresses error toast
+    spies.showError.mockClear();
+    spies.deleteScan.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 401 })));
+    component.cancelScan('scan-unauth');
+    expect(spies.showError).not.toHaveBeenCalled();
+
+    // A -> B -> A ignores stale delete response from first visit to A
+    const staleDelete$ = new Subject<InventorySessionSummaryDto>();
+    spies.deleteScan.mockReturnValueOnce(staleDelete$);
+    spies.showSuccess.mockClear();
+    component.cancelScan('scan-stale', 'session-1');
+
+    spies.getSessionItems.mockReturnValue(of(makeReconciliationResponse({ session: makeSessionProgress({ id: 'session-2' }) })));
+    fixture.componentRef.setInput('sessionId', 'session-2');
+    fixture.detectChanges();
+    spies.getSessionItems.mockReturnValue(of(makeReconciliationResponse({ session: makeSessionProgress({ id: 'session-1' }) })));
+    fixture.componentRef.setInput('sessionId', 'session-1');
+    fixture.detectChanges();
+
+    staleDelete$.next({
+      id: 'session-1', title: 'S', scopeMvo: null, scopeSubaccount: null, status: 'Open',
+      createdByName: 'A', startedAt: '2026-12-26T10:00:00Z', completedAt: null,
+      totalScans: 0, matchedScans: 0, outOfScopeScans: 0, registeredInScopeAssets: 4,
+    });
+    expect(spies.showSuccess).not.toHaveBeenCalled();
+  });
+
+  it('triggers scan undo from desktop scan modal toast even after the modal is closed', () => {
+    const { fixture, component, spies } = setup({}, { isAdmin: true });
+    component.openScanModal();
+    fixture.detectChanges();
+
+    const modal = fixture.nativeElement.querySelector('app-inventory-scan-modal') as HTMLElement;
+    expect(modal).not.toBeNull();
+
+    // Invoke the exact callback wired to InventoryScanModal.onUndoScan after closing the modal
+    component.closeScanModal();
+    fixture.detectChanges();
+    component.handleUndoFromToast('scan-new', 'session-1');
+
+    expect(spies.deleteScan).toHaveBeenCalledWith('session-1', 'scan-new');
+    expect(spies.showSuccess).toHaveBeenCalledWith({ title: 'Скан скасовано' });
   });
 });

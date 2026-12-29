@@ -26,5 +26,8 @@ import { ScanFeedbackBanner } from '../../utils/inventory-scan.util';
 })
 export class InventoryMobileScanToast {
   readonly feedback = input.required<ScanFeedbackBanner>();
+  readonly canUndo = input<boolean>(false);
+  readonly undoing = input<boolean>(false);
   readonly dismiss = output<void>();
+  readonly undo = output<void>();
 }

@@ -339,4 +339,34 @@ describe('InventoryScanModal', () => {
       fixture.nativeElement.remove();
     }
   });
+
+  it('adds undo action on non-Duplicate scan toast when onUndoScan is wired, and omits it for Duplicate', () => {
+    const undoFn = vi.fn();
+    const recordScan = vi
+      .fn()
+      .mockReturnValueOnce(of(makeScanResponse('Matched', VALID_PAYLOAD)))
+      .mockReturnValueOnce(of(makeScanResponse('Duplicate', OTHER_PAYLOAD)));
+    const { fixture, component, toast } = setup(recordScan);
+    fixture.componentRef.setInput('onUndoScan', undoFn);
+    fixture.detectChanges();
+
+    try {
+      component.onPayloadInput(VALID_PAYLOAD);
+      component.submitManual(new Event('submit'));
+      const matchedToast = toast.toasts()[0];
+      expect(matchedToast.actionLabel).toBe('Скасувати');
+      expect(typeof matchedToast.onAction).toBe('function');
+
+      component.onPayloadInput(OTHER_PAYLOAD);
+      component.submitManual(new Event('submit'));
+      const duplicateToast = toast.toasts()[0];
+      expect(duplicateToast.actionLabel).toBeUndefined();
+      expect(duplicateToast.onAction).toBeUndefined();
+
+      matchedToast.onAction?.();
+      expect(undoFn).toHaveBeenCalledWith('scan-1', 'session-1');
+    } finally {
+      fixture.nativeElement.remove();
+    }
+  });
 });

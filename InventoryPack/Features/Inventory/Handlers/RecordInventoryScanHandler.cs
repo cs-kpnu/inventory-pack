@@ -176,7 +176,8 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
             scopeOutcome.ToString(),
             InventoryScopeEvaluator.FormatUserName(scanner.DisplayName, scanner.Email),
             InventoryScopeEvaluator.SpecifyUtc(newScan.ScannedAt),
-            subaccount);
+            subaccount,
+            scannedByUserId);
 
         return new RecordInventoryScanResult.Created(
             new RecordInventoryScanResponse(scopeOutcome.ToString(), scanDto));
@@ -192,6 +193,7 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
             .Where(scan => scan.SessionId == sessionId && scan.AssetId == assetId)
             .Select(scan => new ExistingScanProjection(
                 scan.Id,
+                scan.ScannedByUserId,
                 scan.ScannedByUser.DisplayName,
                 scan.ScannedByUser.Email,
                 scan.ScannedAt))
@@ -218,7 +220,8 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
             scopeOutcome.ToString(),
             InventoryScopeEvaluator.FormatUserName(existingScan.ScannedByDisplayName, existingScan.ScannedByEmail),
             InventoryScopeEvaluator.SpecifyUtc(existingScan.ScannedAt),
-            subaccount);
+            subaccount,
+            existingScan.ScannedByUserId);
 
         return new RecordInventoryScanResult.Duplicate(
             new RecordInventoryScanResponse(nameof(ScanOutcome.Duplicate), dto));
@@ -226,6 +229,7 @@ public sealed class RecordInventoryScanHandler(AppDbContext db)
 
     private sealed record ExistingScanProjection(
         Guid ScanId,
+        Guid ScannedByUserId,
         string? ScannedByDisplayName,
         string? ScannedByEmail,
         DateTime ScannedAt

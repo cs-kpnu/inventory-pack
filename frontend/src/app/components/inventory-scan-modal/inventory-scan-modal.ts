@@ -41,6 +41,7 @@ export type ScanModalTab = 'usb' | 'camera';
 const CAMERA_DEDUPE_MS = 1500;
 const RETICLE_FLASH_DURATION_MS = 1000;
 const SCAN_TOAST_DURATION_MS = 3500;
+const SCAN_UNDO_TOAST_DURATION_MS = 7000;
 const FOCUSABLE_SELECTOR = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 function isElementVisible(el: HTMLElement): boolean {
@@ -74,6 +75,7 @@ export class InventoryScanModal {
   readonly sessionId = input.required<string>();
   readonly sessionTitle = input<string>('');
   readonly returnFocusTo = input<HTMLElement | null>(null);
+  readonly onUndoScan = input<((scanId: string, sessionId: string) => void) | null>(null);
 
   readonly scanRecorded = output<RecordInventoryScanResponse>();
   readonly sessionConflict = output<void>();
@@ -278,6 +280,9 @@ export class InventoryScanModal {
 
   private emitScanToast(response: RecordInventoryScanResponse): void {
     const scan = response.scan;
+    const targetSessionId = this.sessionId();
+    const undoFn = this.onUndoScan();
+    const canUndo = response.outcome !== 'Duplicate' && undoFn !== null;
     const monoDetail =
       `${scan.code} · ${scan.payload}` +
       (isOutOfScopeScan(scan) && scan.subaccount ? ` · Рах. ${scan.subaccount}` : '');
@@ -286,7 +291,13 @@ export class InventoryScanModal {
       title,
       detail: scan.name,
       monoDetail,
-      durationMs: SCAN_TOAST_DURATION_MS,
+      durationMs: canUndo ? SCAN_UNDO_TOAST_DURATION_MS : SCAN_TOAST_DURATION_MS,
+      ...(canUndo
+        ? {
+            actionLabel: 'Скасувати',
+            onAction: () => undoFn(scan.scanId, targetSessionId),
+          }
+        : {}),
     };
 
     if (response.outcome === 'Matched') {

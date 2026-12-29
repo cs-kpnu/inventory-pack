@@ -26,6 +26,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddApplicationDatabase(builder.Configuration);
 builder.Services.AddAppAuth(builder.Environment);
 
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddKeyedSingleton<IAssetImporter, ExcelAssetImporter>(".xlsx");
 builder.Services.AddScoped<ImportAssetsHandler>();
 builder.Services.AddScoped<RegisterAssetsHandler>();

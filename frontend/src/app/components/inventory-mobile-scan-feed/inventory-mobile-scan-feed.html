@@ -126,10 +126,37 @@
         </div>
 
         <div
-          class="mt-1 font-mono text-[11px] text-[#737373] leading-tight break-all select-all"
-          data-mobile-scan-payload
+          class="mt-1 flex items-center justify-between gap-2"
         >
-          {{ scan.payload }}
+          <div
+            class="font-mono text-[11px] text-[#737373] leading-tight break-all select-all min-w-0 flex-1"
+            data-mobile-scan-payload
+          >
+            {{ scan.payload }}
+          </div>
+          @if (canCancel(scan)) {
+            @if (confirmingScanId() === scan.scanId) {
+              <button
+                (click)="onConfirmCancel(scan.scanId)"
+                [disabled]="cancelingScanId() !== null"
+                class="shrink-0 text-[11px] font-semibold text-[#DC2626] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                data-mobile-cancel-scan-confirm
+                type="button"
+              >
+                Точно?
+              </button>
+            } @else {
+              <button
+                (click)="onRequestCancel(scan.scanId)"
+                [disabled]="cancelingScanId() !== null"
+                class="shrink-0 text-[11px] font-medium text-[#737373] hover:text-[#DC2626] cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                data-mobile-cancel-scan-btn
+                type="button"
+              >
+                Скасувати
+              </button>
+            }
+          }
         </div>
       </article>
     } @empty {

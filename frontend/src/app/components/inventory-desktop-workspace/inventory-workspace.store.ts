@@ -293,6 +293,10 @@ export class InventoryWorkspaceStore {
   }
 
   markReopened(updated: InventorySessionSummaryDto): void {
+    this.applySummary(updated);
+  }
+
+  applySummary(updated: InventorySessionSummaryDto): void {
     this.session.update((current) =>
       current
         ? {

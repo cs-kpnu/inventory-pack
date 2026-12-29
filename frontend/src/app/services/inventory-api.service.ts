@@ -133,6 +133,12 @@ export class InventoryApiService {
     );
   }
 
+  deleteScan(sessionId: string, scanId: string): Observable<InventorySessionSummaryDto> {
+    return this.http.delete<InventorySessionSummaryDto>(
+      `${this.baseUrl}/${sessionId}/scans/${scanId}`,
+    );
+  }
+
   completeSession(sessionId: string): Observable<InventorySessionSummaryDto> {
     return this.http.patch<InventorySessionSummaryDto>(
       `${this.baseUrl}/${sessionId}/complete`,

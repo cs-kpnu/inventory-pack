@@ -8,6 +8,7 @@ import {
   inject,
   Injector,
   input,
+  output,
   signal,
   untracked,
   viewChild,
@@ -41,10 +42,12 @@ import {
   InventoryScanFeedResponse,
   InventoryScanOutcomeCountsDto,
   InventorySessionScansQuery,
+  InventorySessionStatus,
   ScanOutcome,
 } from '../../models/inventory.model';
 import { InventoryApiService } from '../../services/inventory-api.service';
 import { ToastService } from '../../services/toast.service';
+import { canCancelInventoryScan } from '../../utils/inventory-scan.util';
 import { MultiSelect, MultiSelectOption } from '../multi-select/multi-select';
 import { mergeSelectedFacetOptions } from '../../utils/facet-options.util';
 
@@ -120,6 +123,15 @@ export class InventoryMobileScanFeed {
   readonly sessionId = input.required<string>();
   readonly refreshVersion = input<number>(0);
   readonly emptySubtitle = input<string>('Наведіть камеру на QR-мітку UA1');
+  readonly sessionStatus = input<InventorySessionStatus>('Open');
+  readonly isAdmin = input<boolean>(false);
+  readonly currentUserId = input<string | null>(null);
+  readonly cancelingScanId = input<string | null>(null);
+
+  readonly cancelScan = output<string>();
+
+  readonly nowMs = signal(Date.now());
+  readonly confirmingScanId = signal<string | null>(null);
 
   readonly searchQuery = signal<string>('');
   readonly filtersOpen = signal<boolean>(false);
@@ -180,10 +192,38 @@ export class InventoryMobileScanFeed {
   private lastRefreshVersion = 0;
   private lastDispatchedSearch: string | null = '';
   private filtersReturnFocus: HTMLElement | null = null;
+  private confirmResetTimer: ReturnType<typeof setTimeout> | null = null;
+  private undoWindowTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.filtersReturnFocus = null;
+      this.clearConfirmResetTimer();
+      this.stopUndoWindowTimer();
+    });
+
+    effect(() => {
+      const shouldTick =
+        !this.isAdmin() &&
+        this.sessionStatus() === 'Open' &&
+        Boolean(this.currentUserId()) &&
+        this.items().some((scan) =>
+          canCancelInventoryScan({
+            sessionStatus: 'Open',
+            isAdmin: false,
+            currentUserId: this.currentUserId(),
+            scannedByUserId: scan.scannedByUserId ?? null,
+            scannedAt: scan.scannedAt,
+            nowMs: this.nowMs(),
+          }),
+        );
+      untracked(() => {
+        if (shouldTick) {
+          this.ensureUndoWindowTimer();
+        } else {
+          this.stopUndoWindowTimer();
+        }
+      });
     });
 
     this.searchInput$
@@ -330,6 +370,7 @@ export class InventoryMobileScanFeed {
         this.loading.set(false);
         this.loadingMore.set(false);
         this.error.set(null);
+        this.nowMs.set(Date.now());
 
         if (this.pendingSilentRefresh) {
           this.pendingSilentRefresh = false;
@@ -538,6 +579,34 @@ export class InventoryMobileScanFeed {
     this.triggerLoad('replace', this.searchQuery().trim(), 1);
   }
 
+  canCancel(scan: InventoryScanFeedItemDto): boolean {
+    return canCancelInventoryScan({
+      sessionStatus: this.sessionStatus(),
+      isAdmin: this.isAdmin(),
+      currentUserId: this.currentUserId(),
+      scannedByUserId: scan.scannedByUserId ?? null,
+      scannedAt: scan.scannedAt,
+      nowMs: this.nowMs(),
+    });
+  }
+
+  onRequestCancel(scanId: string): void {
+    this.clearConfirmResetTimer();
+    this.confirmingScanId.set(scanId);
+    this.confirmResetTimer = setTimeout(() => {
+      this.confirmResetTimer = null;
+      if (this.confirmingScanId() === scanId) {
+        this.confirmingScanId.set(null);
+      }
+    }, 4000);
+  }
+
+  onConfirmCancel(scanId: string): void {
+    this.clearConfirmResetTimer();
+    this.confirmingScanId.set(null);
+    this.cancelScan.emit(scanId);
+  }
+
   outcomeLabel(outcome: ScanOutcome): string {
     switch (outcome) {
       case 'Matched':
@@ -632,6 +701,31 @@ export class InventoryMobileScanFeed {
     this.loadingMore.set(false);
     this.hasLoadedOnce.set(false);
     this.error.set(null);
+    this.clearConfirmResetTimer();
+    this.confirmingScanId.set(null);
+  }
+
+  private clearConfirmResetTimer(): void {
+    if (this.confirmResetTimer !== null) {
+      clearTimeout(this.confirmResetTimer);
+      this.confirmResetTimer = null;
+    }
+  }
+
+  private ensureUndoWindowTimer(): void {
+    if (this.undoWindowTimer !== null) {
+      return;
+    }
+    this.undoWindowTimer = setInterval(() => {
+      this.nowMs.set(Date.now());
+    }, 1000);
+  }
+
+  private stopUndoWindowTimer(): void {
+    if (this.undoWindowTimer !== null) {
+      clearInterval(this.undoWindowTimer);
+      this.undoWindowTimer = null;
+    }
   }
 
   private extractErrorMessage(err: unknown, fallback: string): string {

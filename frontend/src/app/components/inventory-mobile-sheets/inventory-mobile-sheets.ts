@@ -67,10 +67,13 @@ export class InventoryMobileSheets {
   readonly loading = input(false);
   readonly completing = input(false);
   readonly isAdmin = input<boolean>(false);
+  readonly currentUserId = input<string | null>(null);
+  readonly cancelingScanId = input<string | null>(null);
 
   readonly closeSheet = output<void>();
   readonly scansSheetTabChange = output<'scans' | 'remaining'>();
   readonly prefillManualPayload = output<string>();
+  readonly cancelScan = output<string>();
   readonly manualPayloadChange = output<string>();
   readonly clearManualPayload = output<void>();
   readonly submitManualScan = output<Event>();

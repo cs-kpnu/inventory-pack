@@ -47,6 +47,7 @@ export interface InventoryScanItemDto {
   scannedByName: string;
   scannedAt: string;
   subaccount?: string | null;
+  scannedByUserId?: string | null;
 }
 
 export interface InventorySessionDetailDto {
@@ -174,6 +175,8 @@ export interface InventoryItemTagDto {
   isScanned: boolean;
   scannedByName: string | null;
   scannedAt: string | null;
+  scanId?: string | null;
+  scannedByUserId?: string | null;
 }
 
 export interface InventoryItemCodeTagsDto {
@@ -208,6 +211,7 @@ export interface InventoryScanFeedItemDto {
   outcome: ScanOutcome;
   scannedByName: string;
   scannedAt: string;
+  scannedByUserId?: string | null;
 }
 
 export interface InventoryScanOutcomeCountsDto {

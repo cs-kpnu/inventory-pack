@@ -304,7 +304,7 @@
                         <div class="pl-8 space-y-0.5 mt-0.5">
                           @for (asset of code.assets; track asset.assetId) {
                             <div
-                              (contextmenu)="onAssetContextMenu($event, code.code, asset.payload)"
+                              (contextmenu)="onAssetContextMenu($event, code.code, asset)"
                               class="flex items-center gap-4 px-2.5 py-1.5 rounded-md hover:bg-black/[0.04] transition-colors"
                               data-tag-row
                             >

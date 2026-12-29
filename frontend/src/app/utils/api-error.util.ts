@@ -9,10 +9,6 @@ export function extractApiErrorMessage(err: unknown, fallback: string): string {
     return 'Сервер не відповідає або зникло підключення до інтернету.';
   }
 
-  if (err.status === 403) {
-    return 'У вас немає прав для виконання цієї дії.';
-  }
-
   if (err.status >= 400 && err.status < 500 && typeof err.error === 'string') {
     const trimmed = err.error.trim();
     if (trimmed.length > 0 && !/^\s*</.test(trimmed)) {
@@ -35,6 +31,10 @@ export function extractApiErrorMessage(err: unknown, fallback: string): string {
         }
       }
     }
+  }
+
+  if (err.status === 403) {
+    return 'У вас немає прав для виконання цієї дії.';
   }
 
   return fallback;

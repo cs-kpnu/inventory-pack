@@ -1,9 +1,40 @@
 import {
   InventoryScanFeedOutcomeFilter,
   InventoryScanItemDto,
+  InventorySessionStatus,
 } from '../models/inventory.model';
 
 export const UA1_PAYLOAD_REGEX = /^UA1:[0-9A-Fa-f]{32}$/i;
+export const OPERATOR_SCAN_UNDO_WINDOW_MS = 30_000;
+
+export interface CanCancelInventoryScanParams {
+  sessionStatus: InventorySessionStatus | null | undefined;
+  isAdmin: boolean;
+  currentUserId: string | null | undefined;
+  scannedByUserId: string | null | undefined;
+  scannedAt: string | null | undefined;
+  nowMs: number;
+}
+
+export function canCancelInventoryScan(params: CanCancelInventoryScanParams): boolean {
+  if (params.sessionStatus !== 'Open') {
+    return false;
+  }
+  if (params.isAdmin) {
+    return true;
+  }
+  if (!params.currentUserId || !params.scannedByUserId || params.scannedByUserId !== params.currentUserId) {
+    return false;
+  }
+  if (!params.scannedAt) {
+    return false;
+  }
+  const scannedAtMs = Date.parse(params.scannedAt);
+  if (!Number.isFinite(scannedAtMs)) {
+    return false;
+  }
+  return params.nowMs - scannedAtMs <= OPERATOR_SCAN_UNDO_WINDOW_MS;
+}
 
 export type MobileScanSheet = 'scans' | 'manual' | 'actions' | null;
 

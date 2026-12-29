@@ -228,7 +228,10 @@
           @if (mobileToastVisible() && lastFeedback(); as feedback) {
             <app-inventory-mobile-scan-toast
               (dismiss)="dismissFeedback()"
+              (undo)="onUndoLastScan()"
+              [canUndo]="canUndoLastFeedback()"
               [feedback]="feedback"
+              [undoing]="cancelingScanId() !== null"
             />
           }
 
@@ -416,6 +419,7 @@
           <app-inventory-mobile-scan-feed
             [refreshVersion]="mobileRemainingRefreshVersion()"
             [sessionId]="current.id"
+            [sessionStatus]="'Completed'"
             emptySubtitle="У цій завершеній сесії не було зафіксовано жодного скану"
           />
         } @else {
@@ -431,6 +435,7 @@
     <!-- Mobile Overlay Sheets (Scans / Manual UA1 / Session Actions / Complete Confirmation) -->
     <app-inventory-mobile-sheets
       (cancelComplete)="cancelCompleteConfirmation()"
+      (cancelScan)="cancelScan($event)"
       (clearManualPayload)="clearManualPayloadInput()"
       (closeSheet)="closeMobileSheet()"
       (confirmComplete)="confirmCompleteSession()"
@@ -445,8 +450,10 @@
       (viewRemaining)="onViewRemainingFromComplete()"
       [activeSheet]="activeMobileSheet()"
       [canSubmitManualScan]="canSubmitManualScan()"
+      [cancelingScanId]="cancelingScanId()"
       [completing]="completing()"
       [confirmCompleteOpen]="confirmCompleteOpen()"
+      [currentUserId]="auth.currentUser()?.id ?? null"
       [isAdmin]="auth.isAdmin()"
       [lastSyncedAt]="lastSyncedAt()"
       [loading]="loading()"
