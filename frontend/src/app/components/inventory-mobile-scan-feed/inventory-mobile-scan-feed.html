@@ -1,21 +1,21 @@
-@if (scans().length > 0 || hasActiveFilter()) {
-  <div class="shrink-0 px-3.5 pt-2 pb-2.5 bg-white border-b border-[#F0F2F5] space-y-2">
-    <div class="relative">
+<div class="shrink-0 px-3.5 py-2 bg-white border-b border-[#EFEFEF]">
+  <div class="flex items-center gap-1.5">
+    <div class="relative flex-1 min-w-0">
       <svg
-        [size]="16"
+        [size]="14"
         aria-hidden="true"
-        class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#7C8796]"
+        class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#737373]"
         lucideSearch
       ></svg>
       <input
         (input)="onSearchInput($any($event.target).value)"
         [value]="searchQuery()"
-        aria-label="Пошук у стрічці сканів"
+        aria-label="Пошук у стрічці"
         autocomplete="off"
-        class="w-full text-base bg-[#F2F4F7] focus:bg-[#E9EDF2]/60 text-[#20262E] placeholder-[#7C8796] rounded-xl pl-9 pr-9 py-2 outline-none transition-colors"
+        class="w-full h-8 text-sm bg-white border border-[#D4D4D4] focus:border-[#171717] text-[#171717] placeholder-[#737373] rounded-md pl-8 pr-7 outline-none transition-colors"
         data-mobile-scan-search
         inputmode="search"
-        placeholder="Назва, інв. код, UA1, МВО…"
+        placeholder="Пошук…"
         spellcheck="false"
         type="text"
       />
@@ -23,125 +23,309 @@
         <button
           (click)="clearSearch()"
           aria-label="Очистити пошук"
-          class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-[#667085] hover:bg-black/5 flex items-center justify-center cursor-pointer"
+          class="absolute right-2 top-1/2 -translate-y-1/2 text-[#737373] hover:text-[#171717] inline-flex items-center justify-center cursor-pointer"
           data-mobile-scan-search-clear
           type="button"
         >
-          <svg [size]="15" lucideX></svg>
+          <svg [size]="13" lucideX></svg>
         </button>
       }
     </div>
 
-    <div
-      aria-label="Фільтр результатів сканування"
-      class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-      role="group"
+    <button
+      #filtersBtn
+      (click)="openFilters()"
+      [attr.aria-controls]="filtersOpen() ? 'mobile-scan-filters-panel' : null"
+      [attr.aria-expanded]="filtersOpen()"
+      [attr.aria-label]="activeFilterCount() > 0 ? 'Фільтри (' + activeFilterCount() + ')' : 'Фільтри'"
+      [class]="
+        (activeFilterCount() > 0 ? 'px-2 gap-1 ' : 'w-8 ') +
+        (activeFilterCount() > 0 || filtersOpen()
+          ? 'bg-[#171717] text-white border border-[#171717]'
+          : 'bg-white text-[#525252] border border-[#D4D4D4] hover:bg-[#F5F5F5]')
+      "
+      class="box-border h-8 rounded-md text-xs font-semibold tabular-nums inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+      data-mobile-scan-filters-btn
+      type="button"
     >
-      @for (option of outcomeOptions(); track option.value) {
-        <button
-          (click)="setOutcomeFilter(option.value)"
-          [attr.aria-pressed]="outcomeFilter() === option.value"
-          [attr.data-mobile-scan-filter]="option.value"
-          [class]="getFilterPillClasses(option.value)"
-          class="min-h-[32px] px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-          type="button"
-        >
-          <span>{{ option.label }}</span>
-          <span
-            [class]="outcomeFilter() === option.value ? 'text-white/85' : 'text-[#667085]'"
-            class="font-mono text-[11px] tabular-nums"
-          >
-            {{ option.count }}
-          </span>
-        </button>
+      <svg [size]="14" lucideFilter></svg>
+      @if (activeFilterCount() > 0) {
+        <span>{{ activeFilterCount() }}</span>
       }
-    </div>
-
-    @if (hasActiveFilter() && scans().length > 0) {
-      <div
-        class="flex items-center justify-between text-xs text-[#667085] pt-0.5"
-        data-mobile-scan-filtered-count
-      >
-        <span>Показано {{ filteredScans().length }} із {{ scans().length }}</span>
-        <button
-          (click)="resetFilters()"
-          class="font-semibold text-[#20262E] hover:underline cursor-pointer"
-          data-mobile-scan-reset-inline
-          type="button"
-        >
-          Скинути
-        </button>
-      </div>
-    }
+    </button>
   </div>
-}
+</div>
 
 <div
-  class="flex-1 min-h-0 overflow-y-auto divide-y divide-[#F0F2F5] no-scrollbar"
+  class="flex-1 min-h-0 overflow-y-auto divide-y divide-[#EFEFEF] no-scrollbar"
   data-mobile-scan-list
 >
-  @for (scan of filteredScans(); track scan.scanId) {
-    <div
-      [class]="
-        isOutOfScope(scan)
-          ? 'border-l-amber-500 bg-amber-50/35'
-          : 'border-l-transparent bg-white'
-      "
-      class="px-3.5 py-2.5 border-l-[3px]"
-    >
-      <div class="flex items-center justify-between gap-2">
-        @if (scan.outcome === 'Matched') {
-          <span
-            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-semibold"
-          >
-            <svg [size]="12" class="text-emerald-600 shrink-0" lucideCircleCheck></svg>
-            <span>Знайдено</span>
-          </span>
-        } @else {
-          <span
-            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 text-[10px] font-semibold truncate"
-          >
-            <svg [size]="12" class="text-amber-600 shrink-0" lucideTriangleAlert></svg>
-            <span class="truncate">{{ getOutcomeLabel(scan) }}</span>
-          </span>
-        }
-        <span class="font-mono text-[10px] text-[#667085] shrink-0">
-          {{ scan.scannedAt | date: 'HH:mm:ss' }}
-        </span>
-      </div>
-
-      <div class="mt-1 text-xs font-semibold text-[#20262E] leading-snug">
-        {{ scan.name }}
-      </div>
-      <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#667085]">
-        <span class="font-mono text-[#344054]">{{ scan.code }}</span>
-        <span class="text-[#C8D0D9]">·</span>
-        <span class="truncate">{{ scan.scannedByName }}</span>
-      </div>
-      <div class="mt-0.5 font-mono text-[10px] text-[#7C8796] truncate">
-        {{ scan.payload }}
-      </div>
-    </div>
-  } @empty {
-    @if (scans().length > 0 && hasActiveFilter()) {
-      <div class="py-12 px-4 text-center text-[#667085]" data-mobile-scan-empty-filtered>
-        <div class="text-xs font-semibold text-[#20262E]">
-          За обраними фільтрами сканів не знайдено
+  @if (loading() && items().length === 0) {
+    <div class="p-3.5 space-y-2.5" data-mobile-scan-loading>
+      @for (row of [1, 2, 3, 4]; track row) {
+        <div class="rounded-md bg-[#F5F5F5] p-3 animate-pulse space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="h-3 w-20 rounded bg-[#E5E5E5]"></div>
+            <div class="h-3 w-12 rounded bg-[#E5E5E5]"></div>
+          </div>
+          <div class="h-3.5 w-3/4 rounded bg-[#E5E5E5]"></div>
+          <div class="h-3 w-1/2 rounded bg-[#E5E5E5]"></div>
         </div>
+      }
+    </div>
+  } @else if (error() && items().length === 0) {
+    <div class="py-12 px-4 text-center" data-mobile-scan-error>
+      <div class="text-xs font-semibold text-[#171717]">Не вдалося завантажити стрічку</div>
+      <p class="mt-1 text-[11px] text-[#737373] leading-relaxed">{{ error() }}</p>
+      <button
+        (click)="retryLoad()"
+        class="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-xs font-semibold cursor-pointer transition-colors"
+        data-mobile-scan-retry
+        type="button"
+      >
+        <svg [size]="13" lucideRefreshCw></svg>
+        <span>Спробувати знову</span>
+      </button>
+    </div>
+  } @else {
+    @for (scan of items(); track scan.scanId) {
+      <article class="px-3.5 py-2.5 bg-white" data-mobile-scan-item>
+        <div class="flex items-center justify-between gap-2">
+          <span
+            [class]="outcomeTextClass(scan.outcome)"
+            class="text-xs font-medium truncate"
+            data-mobile-scan-outcome
+          >
+            {{ outcomeLabel(scan.outcome) }}
+          </span>
+          <span
+            class="font-mono text-[11px] text-[#737373] tabular-nums shrink-0"
+            data-mobile-scan-time
+          >
+            {{ scan.scannedAt | date: 'HH:mm:ss' }}
+          </span>
+        </div>
+
+        <div class="mt-1 text-[13px] font-semibold text-[#171717] leading-snug">
+          {{ scan.name }}
+        </div>
+
+        <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-[#737373]">
+          <span
+            class="px-1.5 py-0.5 rounded bg-[#F5F5F5] font-mono text-[11px] text-[#404040]"
+            data-mobile-scan-code-chip
+          >
+            {{ scan.code }}
+          </span>
+          <span class="text-[#D4D4D4] shrink-0">·</span>
+          <span class="truncate">{{ scan.scannedByName }}</span>
+        </div>
+
+        <div
+          class="mt-1 font-mono text-[11px] text-[#737373] leading-tight break-all select-all"
+          data-mobile-scan-payload
+        >
+          {{ scan.payload }}
+        </div>
+      </article>
+    } @empty {
+      @if (activeFilterCount() > 0) {
+        <div class="py-12 px-4 text-center text-[#737373]" data-mobile-scan-empty-filtered>
+          <div class="text-xs font-semibold text-[#171717]">
+            За обраними фільтрами сканів не знайдено
+          </div>
+          <button
+            (click)="resetFiltersAndSearch()"
+            class="mt-3 px-3.5 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-xs font-semibold cursor-pointer transition-colors"
+            data-mobile-scan-reset-filters
+            type="button"
+          >
+            Скинути фільтри
+          </button>
+        </div>
+      } @else if (normalizedQuery().length > 0) {
+        <div class="py-12 px-4 text-center text-[#737373]" data-mobile-scan-empty-search>
+          <div class="text-xs font-semibold text-[#171717]">За запитом сканів не знайдено</div>
+          <button
+            (click)="clearSearch()"
+            class="mt-3 px-3.5 py-2 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-xs font-semibold cursor-pointer transition-colors"
+            data-mobile-scan-reset-search
+            type="button"
+          >
+            Очистити пошук
+          </button>
+        </div>
+      } @else if (hasLoadedOnce()) {
+        <div class="py-12 px-4 text-center text-[#737373]" data-mobile-scan-empty-all>
+          <div class="text-xs font-semibold text-[#171717]">Сканів ще немає</div>
+          <div class="text-[11px] mt-0.5">{{ emptySubtitle() }}</div>
+        </div>
+      }
+    }
+
+    @if (hasMore()) {
+      <div class="px-3.5 py-3 bg-white">
         <button
-          (click)="resetFilters()"
-          class="mt-3 px-3.5 py-2 rounded-xl bg-[#202124] hover:bg-[#303134] text-white text-xs font-semibold cursor-pointer transition-colors"
-          data-mobile-scan-reset-filters
+          (click)="loadMore()"
+          [disabled]="loadingMore()"
+          class="w-full h-9 rounded-md border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-xs font-semibold text-[#171717] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+          data-mobile-scan-load-more
           type="button"
         >
-          Скинути фільтри
+          @if (loadingMore()) {
+            <svg [size]="13" class="animate-spin" lucideRefreshCw></svg>
+            <span>Завантаження…</span>
+          } @else {
+            <span>Завантажити ще</span>
+          }
         </button>
-      </div>
-    } @else {
-      <div class="py-12 px-4 text-center text-[#667085]">
-        <div class="text-xs font-semibold text-[#20262E]">Сканів ще немає</div>
-        <div class="text-[11px] mt-0.5">{{ emptySubtitle() }}</div>
       </div>
     }
   }
 </div>
+
+@if (filtersOpen()) {
+  <section
+    #filtersDrawerEl
+    (keydown)="onFiltersDrawerKeydown($event)"
+    aria-labelledby="mobile-scan-filters-title"
+    aria-modal="true"
+    class="absolute inset-0 z-30 bg-white flex flex-col animate-fade-in outline-none"
+    data-mobile-scan-filters-panel
+    id="mobile-scan-filters-panel"
+    role="dialog"
+    tabindex="-1"
+  >
+    <header
+      class="shrink-0 px-3.5 py-2.5 bg-white border-b border-[#EFEFEF] flex items-center justify-between gap-2"
+    >
+      <div class="flex items-center gap-2 min-w-0">
+        <button
+          (click)="closeFilters()"
+          aria-label="Назад до стрічки"
+          class="w-8 h-8 -ml-1 rounded-md text-[#525252] hover:bg-[#F5F5F5] hover:text-[#171717] inline-flex items-center justify-center cursor-pointer transition-colors"
+          data-mobile-scan-filters-back
+          type="button"
+        >
+          <svg [size]="18" lucideArrowLeft></svg>
+        </button>
+        <h2
+          class="text-sm font-semibold text-[#171717] truncate"
+          id="mobile-scan-filters-title"
+        >
+          Фільтри
+        </h2>
+      </div>
+
+      @if (activeFilterCount() > 0) {
+        <button
+          (click)="resetFilters()"
+          class="text-xs text-[#737373] hover:text-[#171717] underline cursor-pointer whitespace-nowrap"
+          data-mobile-scan-filters-reset
+          type="button"
+        >
+          Скинути все
+        </button>
+      }
+    </header>
+
+    <div
+      (focusin)="onFiltersBodyFocusIn($event)"
+      class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-5 bg-white"
+    >
+      <div class="space-y-2">
+        <div class="text-xs font-semibold text-[#171717]">Результат</div>
+        <div class="space-y-1" role="radiogroup" aria-label="Результат сканування">
+          @for (opt of outcomeOptions(); track opt.value) {
+            @let active = outcomeFilter() === opt.value;
+            <button
+              (click)="setOutcomeFilter(opt.value)"
+              (keydown)="onOutcomeRadioKeydown($event, $index)"
+              [attr.aria-checked]="active"
+              [attr.data-mobile-scan-outcome-filter]="opt.value"
+              [tabindex]="active ? 0 : -1"
+              class="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded text-sm cursor-pointer hover:bg-black/[0.03] transition-colors"
+              role="radio"
+              type="button"
+            >
+              <span class="flex items-center gap-2.5 min-w-0">
+                <span
+                  [class]="
+                    active
+                      ? 'border-[5px] border-[#059669] bg-white'
+                      : 'border border-[#A3A3A3] bg-white'
+                  "
+                  class="w-4 h-4 rounded-full shrink-0"
+                ></span>
+                <span
+                  [class]="active ? 'text-[#171717] font-semibold' : 'text-[#525252]'"
+                  class="truncate"
+                >
+                  {{ opt.label }}
+                </span>
+              </span>
+              <span
+                [class]="active ? 'text-[#171717] font-semibold' : 'text-[#737373]'"
+                class="font-mono text-[13px] tabular-nums shrink-0"
+              >
+                {{ opt.count }}
+              </span>
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="border-t border-[#EFEFEF]"></div>
+
+      <app-multi-select
+        (selectedChange)="setScannerFilter($event)"
+        [options]="scannerOptions()"
+        [selected]="selectedScanners()"
+        class="[&_[data-ms-panel]]:static [&_[data-ms-panel]]:shadow-none [&_[data-ms-panel]]:mt-1.5"
+        data-mobile-scan-filter-scanner
+        emptyText="Сканерів не знайдено"
+        label="Сканував"
+        labelVariant="form"
+        placeholder="Усі користувачі"
+      />
+
+      <app-multi-select
+        (selectedChange)="setMvoFilter($event)"
+        [options]="mvoOptions()"
+        [selected]="selectedMvos()"
+        class="[&_[data-ms-panel]]:static [&_[data-ms-panel]]:shadow-none [&_[data-ms-panel]]:mt-1.5"
+        data-mobile-scan-filter-mvo
+        emptyText="МВО не знайдено"
+        label="МВО"
+        labelVariant="form"
+        placeholder="Усі МВО"
+      />
+
+      <app-multi-select
+        (selectedChange)="setSubaccountFilter($event)"
+        [mono]="true"
+        [options]="subaccountOptions()"
+        [selected]="selectedSubaccounts()"
+        class="[&_[data-ms-panel]]:static [&_[data-ms-panel]]:shadow-none [&_[data-ms-panel]]:mt-1.5"
+        data-mobile-scan-filter-subaccount
+        emptyText="Рахунків не знайдено"
+        label="Рахунок"
+        labelVariant="form"
+        placeholder="Усі рахунки"
+      />
+    </div>
+
+    <footer
+      class="shrink-0 border-t border-[#EFEFEF] bg-[#FAFAFA] px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))]"
+    >
+      <button
+        (click)="closeFilters()"
+        class="w-full h-10 rounded-md bg-[#171717] hover:bg-[#262626] text-white text-sm font-semibold cursor-pointer transition-colors"
+        data-mobile-scan-filters-apply
+        type="button"
+      >
+        Показати ({{ totalCount() }})
+      </button>
+    </footer>
+  </section>
+}

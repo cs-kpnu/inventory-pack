@@ -132,7 +132,7 @@ export class InventoryScanPage {
 
   readonly activeMobileSheet = signal<MobileScanSheet>(null);
   readonly mobileScansSheetTab = signal<'scans' | 'remaining'>('scans');
-  readonly mobileCompletedTab = signal<'scans' | 'remaining'>('scans');
+  readonly mobileCompletedTab = signal<'scans' | 'remaining'>('remaining');
   readonly mobileRemainingRefreshVersion = signal<number>(0);
   readonly mobileCameraStopped = signal(false);
   readonly mobileToastVisible = signal(false);
@@ -192,6 +192,17 @@ export class InventoryScanPage {
     return current ? formatHudScopeSubtitle(current) : '';
   });
 
+  readonly completedHeaderSubtitle = computed(() => {
+    const current = this.session();
+    if (!current) {
+      return '';
+    }
+    if (current.registeredInScopeAssets > 0) {
+      return `Завершено · ${current.matchedScans}/${current.registeredInScopeAssets} (${this.progressPercent()}%)`;
+    }
+    return 'Завершено · Без міток';
+  });
+
   readonly scopeMvoList = computed(() => {
     const current = this.session();
     return current ? normalizeScopeList(current.scopeMvo, current.scopeMvos) : [];
@@ -228,7 +239,7 @@ export class InventoryScanPage {
       this.exportSession.set(null);
       this.activeMobileSheet.set(null);
       this.mobileScansSheetTab.set('scans');
-      this.mobileCompletedTab.set('scans');
+      this.mobileCompletedTab.set('remaining');
       this.mobileCameraStopped.set(false);
       this.reopening.set(false);
       this.pollError.set(null);
@@ -522,7 +533,7 @@ export class InventoryScanPage {
           this.activeMobileSheet.set(null);
           this.confirmCompleteOpen.set(false);
           this.mobileCameraStopped.set(false);
-          this.mobileCompletedTab.set('scans');
+          this.mobileCompletedTab.set('remaining');
           this.pollError.set(null);
           this.reopening.set(false);
           this.lastSyncedAt.set(new Date());
@@ -726,7 +737,7 @@ export class InventoryScanPage {
       const isMatched = response.outcome === 'Matched';
       const isForeign =
         response.outcome === 'OutOfScopeMvo' || response.outcome === 'OutOfScopeSubaccount';
-      matchedIncremented = isMatched;
+      matchedIncremented = isMatched || isForeign;
 
       return {
         ...current,
@@ -831,6 +842,7 @@ export class InventoryScanPage {
             previous &&
             previous.id === detail.id &&
             (previous.matchedScans !== detail.matchedScans ||
+              previous.outOfScopeScans !== detail.outOfScopeScans ||
               previous.registeredInScopeAssets !== detail.registeredInScopeAssets ||
               previous.scans.length !== detail.scans.length)
           ) {

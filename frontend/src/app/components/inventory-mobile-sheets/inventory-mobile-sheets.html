@@ -80,8 +80,8 @@
 
           @if (scansSheetTab() === 'scans') {
             <app-inventory-mobile-scan-feed
-              [resetKey]="current.id"
-              [scans]="current.scans"
+              [refreshVersion]="remainingRefreshVersion()"
+              [sessionId]="current.id"
               emptySubtitle="Наведіть камеру на QR-мітку UA1"
             />
           } @else {

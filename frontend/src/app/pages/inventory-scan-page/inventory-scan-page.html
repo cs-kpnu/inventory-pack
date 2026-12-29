@@ -352,7 +352,9 @@
               type="button"
             >
               <div class="text-xs font-semibold truncate">{{ current.title }}</div>
-              <div class="text-[10px] text-white/65 truncate">{{ hudScopeSubtitle() }}</div>
+              <div class="text-[10px] text-white/70 truncate tabular-nums" data-mobile-completed-subtitle>
+                {{ completedHeaderSubtitle() }}
+              </div>
             </button>
             <button
               (click)="openMobileSheet('actions')"
@@ -365,31 +367,6 @@
             </button>
           </div>
         </header>
-
-        <div
-          class="px-3.5 py-2 bg-[#FAFAFA] border-b border-[#EFEFEF] flex items-center justify-between gap-2 text-xs shrink-0"
-          data-mobile-completed-summary
-        >
-          <span class="min-w-0 truncate text-[#737373]">
-            <span class="font-medium">Завершено</span>
-            @if (current.completedAt) {
-              <span> · </span>
-              <span class="font-mono tabular-nums">{{ current.completedAt | date: 'dd.MM.yyyy HH:mm' }}</span>
-            }
-          </span>
-          <span class="shrink-0 whitespace-nowrap tabular-nums">
-            @if (current.registeredInScopeAssets > 0) {
-              <span class="font-mono font-medium text-[#171717]">
-                {{ current.matchedScans | number }}/{{ current.registeredInScopeAssets | number }} ({{ progressPercent() }}%)
-              </span>
-            } @else {
-              <span class="text-[#737373]">Без міток</span>
-            }
-            @if (current.outOfScopeScans > 0) {
-              <span class="font-medium text-[#B45309]"> · {{ current.outOfScopeScans }} поза межами</span>
-            }
-          </span>
-        </div>
 
         <div class="shrink-0 px-3.5 py-2 bg-white border-b border-[#EFEFEF]">
           <div
@@ -437,8 +414,8 @@
 
         @if (mobileCompletedTab() === 'scans') {
           <app-inventory-mobile-scan-feed
-            [resetKey]="current.id"
-            [scans]="current.scans"
+            [refreshVersion]="mobileRemainingRefreshVersion()"
+            [sessionId]="current.id"
             emptySubtitle="У цій завершеній сесії не було зафіксовано жодного скану"
           />
         } @else {

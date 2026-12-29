@@ -475,8 +475,11 @@ describe('InventoryScanPage', () => {
     });
     const el = fixture.nativeElement as HTMLElement;
 
-    // Duplicate KPI cards and export button are removed from the completed session body
-    expect(el.querySelector('[data-mobile-completed-summary]')?.textContent).toContain('1/4 (25%)');
+    // Flattened header subtitle replaces the separate summary strip; duplicate KPIs and export button are removed
+    expect(el.querySelector('[data-mobile-completed-summary]')).toBeNull();
+    expect(el.querySelector('[data-mobile-completed-subtitle]')?.textContent?.trim()).toBe(
+      'Завершено · 1/4 (25%)',
+    );
     expect(el.querySelector('[data-mobile-completed-session]')?.textContent).not.toContain('Експорт звіту');
     expect(el.querySelector('[data-mobile-completed-session]')?.textContent).not.toContain('За обліком');
 
@@ -523,13 +526,14 @@ describe('InventoryScanPage', () => {
     expect(el.querySelector('[data-mobile-autoscan-toggle]')).not.toBeNull();
     expect(component.anyMobileSheetOpen()).toBe(false);
 
-    // Opening Scans sheet via top progress pill pauses scanner
+    // Opening Scans sheet via top progress pill pauses scanner and loads PC scan feed API
     el.querySelector<HTMLButtonElement>('[data-mobile-progress-pill]')!.click();
     fixture.detectChanges();
     expect(component.activeMobileSheet()).toBe('scans');
     expect(component.anyMobileSheetOpen()).toBe(true);
+    expect(el.querySelector('[data-mobile-scans-sheet] app-inventory-mobile-scan-feed')).not.toBeNull();
     expect(el.querySelector('[data-mobile-scans-sheet]')?.textContent).toContain(
-      existingScan.payload,
+      'UA1:11111111222233334444555566667777',
     );
 
     component.closeMobileSheet();
@@ -603,10 +607,16 @@ describe('InventoryScanPage', () => {
     expect(el.querySelector('[data-fullscreen-camera]')).toBeNull();
     const completedView = el.querySelector('[data-mobile-completed-session]') as HTMLElement;
     expect(completedView).not.toBeNull();
-    expect(completedView.querySelector('[data-mobile-completed-summary]')?.textContent).toContain('Завершено');
+    expect(completedView.querySelector('[data-mobile-completed-summary]')).toBeNull();
+    expect(completedView.querySelector('[data-mobile-completed-subtitle]')?.textContent).toContain(
+      'Завершено',
+    );
     expect(completedView.textContent).not.toContain('Експорт звіту');
+    expect(completedView.textContent).toContain('Звірка');
     expect(completedView.textContent).toContain('Стрічка');
-    expect(completedView.textContent).toContain(existingScan.payload);
+    // Defaults to Звірка tab matching desktop workspace
+    expect(component.mobileCompletedTab()).toBe('remaining');
+    expect(completedView.querySelector('app-inventory-mobile-remaining-list')).not.toBeNull();
   });
 
   it('closes stale manual and complete-confirmation mobile sheets when a remote poll marks session Completed', () => {
@@ -802,26 +812,14 @@ describe('InventoryScanPage', () => {
     fixture.destroy();
   });
 
-  it('supports search and outcome filter pills in both active scans sheet and Completed mobile view', () => {
-    const outOfScopeScan: InventoryScanItemDto = {
-      scanId: 'scan-foreign',
-      assetId: 'asset-foreign',
-      payload: foreignPayload,
-      code: '1014999',
-      name: 'Проєктор Epson',
-      registeredForMvo: 'Свідрук О.О.',
-      outcome: 'OutOfScopeMvo',
-      scannedByName: 'Оператор',
-      scannedAt: '2026-12-13T10:07:00Z',
-    };
-
-    const multiScanSession: InventorySessionDetailDto = {
-      ...baseSession,
-      outOfScopeScans: 1,
-      scans: [existingScan, outOfScopeScan],
-    };
-
-    const { fixture, component } = setup({ session: multiScanSession });
+  it('opens PC-backed scan feed filter drawer in both active scans sheet and Completed mobile view', () => {
+    const { fixture, component, spies } = setup({
+      session: {
+        ...baseSession,
+        outOfScopeScans: 1,
+        scans: [existingScan],
+      },
+    });
     const el = fixture.nativeElement as HTMLElement;
 
     // 1. Active mobile scans sheet
@@ -830,37 +828,32 @@ describe('InventoryScanPage', () => {
 
     const scansSheet = el.querySelector('[data-mobile-scans-sheet]') as HTMLElement;
     expect(scansSheet).not.toBeNull();
+    expect(spies.getSessionScans).toHaveBeenCalledWith('session-1', {
+      page: 1,
+      pageSize: 50,
+      sortBy: 'scannedAt',
+      sortDir: 'desc',
+    });
 
-    const sheetSearch = scansSheet.querySelector('[data-mobile-scan-search]') as HTMLInputElement;
-    sheetSearch.value = 'epson';
-    sheetSearch.dispatchEvent(new Event('input'));
+    scansSheet.querySelector<HTMLButtonElement>('[data-mobile-scan-filters-btn]')!.click();
     fixture.detectChanges();
-
-    expect(scansSheet.querySelector('[data-mobile-scan-list]')?.textContent).toContain(
-      'Проєктор Epson',
-    );
-    expect(scansSheet.querySelector('[data-mobile-scan-list]')?.textContent).not.toContain(
-      'Стілець офісний',
-    );
-
+    expect(scansSheet.querySelector('[data-mobile-scan-filters-panel]')).not.toBeNull();
     scansSheet
-      .querySelector<HTMLButtonElement>('[data-mobile-scan-filter="matched"]')!
+      .querySelector<HTMLButtonElement>('[data-mobile-scan-outcome-filter="matched"]')!
       .click();
     fixture.detectChanges();
-    expect(scansSheet.querySelector('[data-mobile-scan-empty-filtered]')).not.toBeNull();
+    expect(spies.getSessionScans).toHaveBeenLastCalledWith('session-1', {
+      outcome: 'matched',
+      page: 1,
+      pageSize: 50,
+      sortBy: 'scannedAt',
+      sortDir: 'desc',
+    });
 
-    scansSheet
-      .querySelector<HTMLButtonElement>('[data-mobile-scan-reset-filters]')!
-      .click();
-    fixture.detectChanges();
-    expect(scansSheet.querySelector('[data-mobile-scan-list]')?.textContent).toContain(
-      'Стілець офісний',
-    );
-
-    // 2. Mobile Completed session view
+    // 2. Mobile Completed session view (switch from default Звірка to Стрічка)
     component.closeMobileSheet();
     component.session.set({
-      ...multiScanSession,
+      ...baseSession,
       status: 'Completed',
       completedAt: '2026-12-13T12:00:00Z',
     });
@@ -868,27 +861,24 @@ describe('InventoryScanPage', () => {
 
     const completedView = el.querySelector('[data-mobile-completed-session]') as HTMLElement;
     expect(completedView).not.toBeNull();
+    completedView.querySelector<HTMLButtonElement>('[data-mobile-completed-tab="scans"]')!.click();
+    fixture.detectChanges();
+    expect(completedView.querySelector('app-inventory-mobile-scan-feed')).not.toBeNull();
 
+    spies.getSessionScans.mockClear();
+    completedView.querySelector<HTMLButtonElement>('[data-mobile-scan-filters-btn]')!.click();
+    fixture.detectChanges();
     completedView
-      .querySelector<HTMLButtonElement>('[data-mobile-scan-filter="outofscope"]')!
+      .querySelector<HTMLButtonElement>('[data-mobile-scan-outcome-filter="outofscope"]')!
       .click();
     fixture.detectChanges();
-    expect(completedView.querySelector('[data-mobile-scan-list]')?.textContent).toContain(
-      'Проєктор Epson',
-    );
-    expect(completedView.querySelector('[data-mobile-scan-list]')?.textContent).not.toContain(
-      'Стілець офісний',
-    );
-
-    const completedSearch = completedView.querySelector(
-      '[data-mobile-scan-search]',
-    ) as HTMLInputElement;
-    completedSearch.value = 'свідрук';
-    completedSearch.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    expect(completedView.querySelector('[data-mobile-scan-filtered-count]')?.textContent).toContain(
-      'Показано 1 із 2',
-    );
+    expect(spies.getSessionScans).toHaveBeenCalledWith('session-1', {
+      outcome: 'outofscope',
+      page: 1,
+      pageSize: 50,
+      sortBy: 'scannedAt',
+      sortDir: 'desc',
+    });
   });
 
   it('opens remaining items tab from bottom dock, switches sheet tabs, and prefills manual UA1 payload', () => {
@@ -979,7 +969,7 @@ describe('InventoryScanPage', () => {
     expect(component.mobileRemainingRefreshVersion()).toBe(1);
   });
 
-  it('switches between Стрічка сканів and Залишилось tabs in Completed mobile view in read-only mode', () => {
+  it('defaults Completed mobile view to Звірка in read-only mode and switches cleanly to Стрічка', () => {
     const { fixture, component, spies } = setup({
       session: {
         ...baseSession,
@@ -998,9 +988,6 @@ describe('InventoryScanPage', () => {
       completedView.querySelector('[data-mobile-completed-tab="remaining"]')?.textContent?.trim(),
     ).toBe('Звірка');
 
-    completedView.querySelector<HTMLButtonElement>('[data-mobile-completed-tab="remaining"]')!.click();
-    fixture.detectChanges();
-
     expect(component.mobileCompletedTab()).toBe('remaining');
     expect(completedView.querySelector('app-inventory-mobile-remaining-list')).not.toBeNull();
     expect(spies.getSessionItems).toHaveBeenCalledWith('session-1', {
@@ -1010,6 +997,11 @@ describe('InventoryScanPage', () => {
       sortDir: 'desc',
     });
     expect(completedView.querySelectorAll('[data-mobile-remaining-manual-btn]').length).toBe(0);
+
+    completedView.querySelector<HTMLButtonElement>('[data-mobile-completed-tab="scans"]')!.click();
+    fixture.detectChanges();
+    expect(component.mobileCompletedTab()).toBe('scans');
+    expect(completedView.querySelector('app-inventory-mobile-scan-feed')).not.toBeNull();
   });
 
   it('shows unscanned warning with remaining count and percentage in mobile completion sheet and navigates to remaining tab', () => {
