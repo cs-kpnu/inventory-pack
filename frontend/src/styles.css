@@ -142,6 +142,7 @@ body {
   /* Hide app chrome during print */
   header,
   nav[aria-label="Мобільна навігація"],
+  app-toast-container,
   app-root > div > div,
   main > div,
   app-ledger-table,
@@ -227,5 +228,10 @@ body {
     color: #000000 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  .thermal-label-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
   }
 }
