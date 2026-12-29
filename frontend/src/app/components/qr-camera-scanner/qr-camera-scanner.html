@@ -122,128 +122,127 @@
           </div>
         </div>
       }
+      <!-- Right-Side Borderless Controls (Camera Controls + Projected Actions) -->
+      <div
+        (click)="$event.stopPropagation()"
+        class="absolute right-3 top-1/2 -translate-y-1/2 -mt-4 z-20 flex flex-col items-end gap-2.5"
+      >
+        @if (showStopButton()) {
+          <button
+            (click)="requestStopCamera.emit()"
+            aria-label="Вимкнути камеру"
+            class="w-10 h-10 rounded-full bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
+            data-stop-camera-btn
+            title="Вимкнути камеру"
+            type="button"
+          >
+            <svg [size]="18" lucideCameraOff></svg>
+          </button>
+        }
 
-      <!-- Right-Side Borderless Camera Controls (Stop Camera + Audio Mute + Torch + Switch Camera / Multi-Lens Picker) -->
-      @if (showStopButton() || showAudioToggle() || torchSupported() || cameras().length > 1) {
-        <div
-          (click)="$event.stopPropagation()"
-          class="absolute right-3 top-1/2 -translate-y-1/2 -mt-4 z-20 flex flex-col items-end gap-2.5"
-        >
-          @if (showStopButton()) {
-            <button
-              (click)="requestStopCamera.emit()"
-              aria-label="Вимкнути камеру"
-              class="w-10 h-10 rounded-full bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
-              data-stop-camera-btn
-              title="Вимкнути камеру"
-              type="button"
-            >
-              <svg [size]="18" lucideCameraOff></svg>
-            </button>
-          }
+        @if (showAudioToggle()) {
+          <button
+            (click)="toggleAudioMute($event)"
+            [attr.aria-label]="
+              scanAudio.muted() ? 'Увімкнути звук сканування' : 'Вимкнути звук сканування'
+            "
+            [attr.aria-pressed]="scanAudio.muted()"
+            [class]="
+              scanAudio.muted()
+                ? 'bg-white text-[#202124] hover:bg-white/90'
+                : 'bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white'
+            "
+            [title]="scanAudio.muted() ? 'Увімкнути звук' : 'Вимкнути звук'"
+            class="w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-all cursor-pointer"
+            data-audio-mute-btn
+            type="button"
+          >
+            @if (scanAudio.muted()) {
+              <svg [size]="18" lucideVolumeX></svg>
+            } @else {
+              <svg [size]="18" lucideVolume2></svg>
+            }
+          </button>
+        }
 
-          @if (showAudioToggle()) {
-            <button
-              (click)="toggleAudioMute($event)"
-              [attr.aria-label]="
-                scanAudio.muted() ? 'Увімкнути звук сканування' : 'Вимкнути звук сканування'
-              "
-              [attr.aria-pressed]="scanAudio.muted()"
-              [class]="
-                scanAudio.muted()
-                  ? 'bg-white text-[#202124] hover:bg-white/90'
-                  : 'bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white'
-              "
-              [title]="scanAudio.muted() ? 'Увімкнути звук' : 'Вимкнути звук'"
-              class="w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-all cursor-pointer"
-              data-audio-mute-btn
-              type="button"
-            >
-              @if (scanAudio.muted()) {
-                <svg [size]="18" lucideVolumeX></svg>
-              } @else {
-                <svg [size]="18" lucideVolume2></svg>
-              }
-            </button>
-          }
+        @if (torchSupported()) {
+          <button
+            (click)="toggleTorch($event)"
+            [attr.aria-label]="torchEnabled() ? 'Вимкнути ліхтарик' : 'Увімкнути ліхтарик'"
+            [attr.aria-pressed]="torchEnabled()"
+            [class]="
+              torchEnabled()
+                ? 'bg-amber-400 text-[#14161A] hover:bg-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+                : 'bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white'
+            "
+            [disabled]="starting() || paused() || torchBusy()"
+            [title]="torchEnabled() ? 'Вимкнути ліхтарик' : 'Увімкнути ліхтарик'"
+            class="w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-all cursor-pointer disabled:opacity-40"
+            data-torch-toggle-btn
+            type="button"
+          >
+            @if (torchEnabled()) {
+              <svg [size]="18" lucideFlashlight></svg>
+            } @else {
+              <svg [size]="18" lucideFlashlightOff></svg>
+            }
+          </button>
+        }
 
-          @if (torchSupported()) {
-            <button
-              (click)="toggleTorch($event)"
-              [attr.aria-label]="torchEnabled() ? 'Вимкнути ліхтарик' : 'Увімкнути ліхтарик'"
-              [attr.aria-pressed]="torchEnabled()"
-              [class]="
-                torchEnabled()
-                  ? 'bg-amber-400 text-[#14161A] hover:bg-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
-                  : 'bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white'
-              "
-              [disabled]="starting() || paused() || torchBusy()"
-              [title]="torchEnabled() ? 'Вимкнути ліхтарик' : 'Увімкнути ліхтарик'"
-              class="w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-all cursor-pointer disabled:opacity-40"
-              data-torch-toggle-btn
-              type="button"
-            >
-              @if (torchEnabled()) {
-                <svg [size]="18" lucideFlashlight></svg>
-              } @else {
-                <svg [size]="18" lucideFlashlightOff></svg>
-              }
-            </button>
-          }
-
-          @if (cameras().length > 1) {
-            <div class="relative flex items-center">
-              @if (lensMenuOpen() && cameras().length >= 3) {
-                <div
-                  class="absolute right-12 top-1/2 -translate-y-1/2 w-52 rounded-2xl bg-[#181B22]/96 p-1.5 shadow-2xl animate-fade-in"
-                  data-lens-picker-menu
-                  role="menu"
-                >
-                  <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/50">
-                    Об’єктив камери
-                  </div>
-                  @for (cam of cameras(); track cam.deviceId) {
-                    <button
-                      (click)="selectCameraLens(cam.deviceId)"
-                      [class]="
-                        cam.deviceId === selectedDeviceId()
-                          ? 'bg-white/15 text-white font-semibold'
-                          : 'text-white/80 hover:bg-white/10'
-                      "
-                      class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left text-xs cursor-pointer transition-colors"
-                      role="menuitemradio"
-                      [attr.aria-checked]="cam.deviceId === selectedDeviceId()"
-                      type="button"
-                    >
-                      <span class="truncate">{{ cam.label }}</span>
-                      @if (cam.deviceId === selectedDeviceId()) {
-                        <svg [size]="14" class="text-emerald-400 shrink-0" lucideCheck></svg>
-                      }
-                    </button>
-                  }
-                </div>
-              }
-
-              <button
-                (click)="onSwitchCameraClick($event)"
-                [attr.aria-expanded]="cameras().length >= 3 ? lensMenuOpen() : null"
-                [class]="
-                  lensMenuOpen()
-                    ? 'bg-white text-[#202124]'
-                    : 'bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white'
-                "
-                [disabled]="starting()"
-                aria-label="Перемкнути об’єктив камери"
-                class="w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-transform cursor-pointer disabled:opacity-40"
-                data-switch-camera-btn
-                type="button"
+        @if (cameras().length > 1) {
+          <div class="relative flex items-center">
+            @if (lensMenuOpen() && cameras().length >= 3) {
+              <div
+                class="absolute right-12 top-1/2 -translate-y-1/2 w-52 rounded-2xl bg-[#181B22]/96 p-1.5 shadow-2xl animate-fade-in"
+                data-lens-picker-menu
+                role="menu"
               >
-                <svg [size]="18" lucideSwitchCamera></svg>
-              </button>
-            </div>
-          }
-        </div>
-      }
+                <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/50">
+                  Об’єктив камери
+                </div>
+                @for (cam of cameras(); track cam.deviceId) {
+                  <button
+                    (click)="selectCameraLens(cam.deviceId)"
+                    [class]="
+                      cam.deviceId === selectedDeviceId()
+                        ? 'bg-white/15 text-white font-semibold'
+                        : 'text-white/80 hover:bg-white/10'
+                    "
+                    class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left text-xs cursor-pointer transition-colors"
+                    role="menuitemradio"
+                    [attr.aria-checked]="cam.deviceId === selectedDeviceId()"
+                    type="button"
+                  >
+                    <span class="truncate">{{ cam.label }}</span>
+                    @if (cam.deviceId === selectedDeviceId()) {
+                      <svg [size]="14" class="text-emerald-400 shrink-0" lucideCheck></svg>
+                    }
+                  </button>
+                }
+              </div>
+            }
+
+            <button
+              (click)="onSwitchCameraClick($event)"
+              [attr.aria-expanded]="cameras().length >= 3 ? lensMenuOpen() : null"
+              [class]="
+                lensMenuOpen()
+                  ? 'bg-white text-[#202124]'
+                  : 'bg-[#14161A]/80 hover:bg-[#14161A]/90 text-white'
+              "
+              [disabled]="starting()"
+              aria-label="Перемкнути об’єктив камери"
+              class="w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-transform cursor-pointer disabled:opacity-40"
+              data-switch-camera-btn
+              type="button"
+            >
+              <svg [size]="18" lucideSwitchCamera></svg>
+            </button>
+          </div>
+        }
+
+        <ng-content select="[scannerRightControls]" />
+      </div>
     }
   </div>
 } @else {
